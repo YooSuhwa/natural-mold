@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import httpcore
 import httpx
+import httpx2
 from httpx._utils import get_environment_proxies
 
 from app.http_ssl import get_outbound_ssl_context
@@ -101,14 +102,25 @@ def outbound_http_client(
     )
 
 
-def outbound_sync_http_client(*, timeout: float | httpx.Timeout = DEFAULT_TIMEOUT) -> httpx.Client:
-    """Sync twin for SDKs that need one (model clients): same trust store and proxies."""
+def outbound_model_http_clients(*, timeout: float) -> tuple[httpx2.Client, httpx2.AsyncClient]:
+    """The sync and async pair for the OpenAI SDK, which is built on ``httpx2`` since 3.0.
+
+    Same trust store, proxies and destination guard as ``outbound_http_client``.
+    """
 
     ctx = get_outbound_ssl_context()
-    return httpx.Client(
-        timeout=timeout,
-        transport=httpx.HTTPTransport(verify=ctx),
-        mounts=_proxy_mounts(lambda proxy: httpx.HTTPTransport(verify=ctx, proxy=proxy)),
+
+    def guarded(proxy: str | None = None) -> httpx2.AsyncBaseTransport:
+        inner = cast(Any, httpx2.AsyncHTTPTransport(verify=ctx, proxy=proxy))
+        return cast(Any, GuardTransport(inner))
+
+    return (
+        httpx2.Client(
+            timeout=timeout,
+            transport=httpx2.HTTPTransport(verify=ctx),
+            mounts=_proxy_mounts(lambda proxy: httpx2.HTTPTransport(verify=ctx, proxy=proxy)),
+        ),
+        httpx2.AsyncClient(timeout=timeout, transport=guarded(), mounts=_proxy_mounts(guarded)),
     )
 
 
@@ -133,5 +145,5 @@ __all__ = [
     "DEFAULT_TIMEOUT",
     "local_docker_image_available",
     "outbound_http_client",
-    "outbound_sync_http_client",
+    "outbound_model_http_clients",
 ]

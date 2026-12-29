@@ -343,17 +343,20 @@ def finalize(body: OfficeRequest, data: bytes) -> bytes:
     return result
 
 
+def charts_enabled(body: OfficeRequest) -> bool:
+    doc = body.document
+    if isinstance(doc, Sheet) and doc.chart:
+        return settings.document_sheet_charts_enabled
+    if isinstance(doc, Slides) and any(slide.chart for slide in doc.slides):
+        return settings.document_slide_charts_enabled
+    return True
+
+
 async def build_document(body: OfficeRequest) -> bytes:
     ext = body.document.kind
     source, payload = prepare(body)
     doc = body.document
-    if isinstance(doc, Sheet) and doc.chart and not settings.document_sheet_charts_enabled:
-        raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
-    if (
-        isinstance(doc, Slides)
-        and any(slide.chart for slide in doc.slides)
-        and not settings.document_slide_charts_enabled
-    ):
+    if not charts_enabled(body):
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
     image = settings.document_engine_image
     result = await document_engine.run("create", source, ext, payload)

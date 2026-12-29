@@ -8,7 +8,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-import httpx
+import httpx2
 import openai
 import pytest
 from pydantic import ValidationError
@@ -42,13 +42,13 @@ def _error_frame(message: str) -> dict[str, Any]:
 async def test_sdk_stream_error_keeps_structured_body_without_http_failure(
     message: str, status: int | None
 ) -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: httpx2.Request) -> httpx2.Response:
         assert request.method == "POST" and request.url.path == "/v1/chat/completions"
-        return httpx.Response(
+        return httpx2.Response(
             200, headers=SSE_HEADERS, content=_sse(_error_frame(message), done=True)
         )
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as http:
         client = openai.AsyncOpenAI(
             api_key="fixture",
             base_url="https://gateway.invalid/v1",
@@ -71,10 +71,10 @@ async def test_sdk_stream_error_keeps_structured_body_without_http_failure(
 
 @pytest.mark.parametrize("status_code", [401, 403])
 async def test_http_auth_failure_is_never_a_gateway_stream_error(status_code: int) -> None:
-    def respond(_: httpx.Request) -> httpx.Response:
-        return httpx.Response(status_code, json=_error_frame(CONCURRENCY_LIMIT))
+    def respond(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status_code, json=_error_frame(CONCURRENCY_LIMIT))
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as http:
         client = openai.AsyncOpenAI(
             api_key="fixture",
             base_url="https://gateway.invalid/v1",
@@ -183,7 +183,7 @@ async def test_leased_sdk_sends_once_for_disabled_unknown_or_denied_calls(
     ],
 )
 def test_classified_body_cannot_override_contradictory_fields(extra: dict[str, object]) -> None:
-    request = httpx.Request("POST", "https://gateway.invalid/v1/chat/completions")
+    request = httpx2.Request("POST", "https://gateway.invalid/v1/chat/completions")
     body = {"message": CONCURRENCY_LIMIT, **extra}
     assert gateway_stream_status(openai.APIError(CONCURRENCY_LIMIT, request, body=body)) is None
 

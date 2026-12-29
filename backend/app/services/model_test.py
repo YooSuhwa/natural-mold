@@ -367,8 +367,10 @@ _RATE_LIMIT_HINTS = (
 def _classify(exc: Exception) -> ModelTestError:
     """Bucket a provider exception into one of the five known kinds."""
 
-    raw = str(exc) or exc.__class__.__name__
-    cleaned = _clean_error_message(raw)
+    from app.llm_gateway.errors import provider_error_text
+
+    raw = provider_error_text(exc) or exc.__class__.__name__
+    cleaned = _clean_error_message(str(exc) or raw)
     status = _status_code_of(exc)
     lower = raw.lower()
 

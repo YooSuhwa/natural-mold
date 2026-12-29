@@ -570,6 +570,12 @@ async def execute(ctx, directory, command):
             result = await export_png(p.Path(tmp), root, args)
         if result.startswith("Error:"):
             return result
+    elif adapter == "verified_document":
+        from app.skills.execution.skill_adapters import verified_document
+
+        result = await verified_document.run(target, root, ctx)
+        if result.startswith("Error:"):
+            return result
     elif adapter == "image":
         from app.skills.execution.skill_images import relay
 

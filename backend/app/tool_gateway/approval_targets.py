@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.credential_binding_scope import (
@@ -226,19 +226,25 @@ async def _connection(
             )
     if credential_id is None:
         return None, None, None
-    stmt = select(Credential).where(
+    allowed = (
+        private_scope_predicate(Credential, replace(actor, user_id=scope.account_id))
+        if resource.credential_mode == "per_user"
+        else true()
+    )
+    stmt = select(Credential, allowed).where(
         Credential.id == credential_id,
         or_(
             Credential.tenant_id == scope.tenant_id,
             Credential.tenant_id.is_(None) & Credential.is_system.is_(True),
         ),
     )
-    if resource.credential_mode == "per_user":
-        stmt = stmt.where(
-            private_scope_predicate(Credential, replace(actor, user_id=scope.account_id))
-        )
-    row = await db.scalar(stmt.execution_options(populate_existing=True))
-    if row is None or has_expired(row):
+    found = (await db.execute(stmt.execution_options(populate_existing=True))).one_or_none()
+    if found is None:
+        return str(credential_id), None, None
+    row, usable = found
+    if has_expired(row):
+        return None, None, None
+    if not usable:
         return str(credential_id), None, None
     revision = _fingerprint(f"{credential_id}:{row.updated_at.isoformat()}")
     return str(account or credential_id), revision, (label or row.name)[:80]

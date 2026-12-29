@@ -1,21 +1,13 @@
-import { AIMessage } from '@langchain/core/messages'
 import { getDefaultStore } from 'jotai'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '../../../../tests/test-utils'
 import { SubagentCard } from '../subagent-card'
+import type { AgUiSubagentSnapshot } from '@/lib/ag-ui/chat-history-children'
 import { chatSubagentNamesAtom } from '@/lib/stores/chat-subagent-names'
 
 const mocks = vi.hoisted(() => ({
-  useMessages: vi.fn(),
-  useToolCalls: vi.fn(),
   useSubagentInlinePolicy: vi.fn(),
   useSubagentSnapshot: vi.fn(),
-  useSubagentStream: vi.fn(),
-}))
-
-vi.mock('@langchain/react', () => ({
-  useMessages: mocks.useMessages,
-  useToolCalls: mocks.useToolCalls,
 }))
 
 vi.mock('@/components/chat/conversation-context', () => ({
@@ -26,12 +18,9 @@ vi.mock('@/lib/chat/langgraph-runtime/subagent-runtime', () => ({
   useRequiresProjectedSubagent: () => false,
   useSubagentInlinePolicy: mocks.useSubagentInlinePolicy,
   useSubagentSnapshot: mocks.useSubagentSnapshot,
-  useSubagentStream: mocks.useSubagentStream,
 }))
 
-const streamToken = { stream: 'shared' }
-
-const researcherSnapshot = {
+const researcherSnapshot: AgUiSubagentSnapshot = {
   id: 'tc-task-1',
   name: 'researcher',
   namespace: ['tools:tc-task-1'],
@@ -43,6 +32,19 @@ const researcherSnapshot = {
   error: undefined,
   startedAt: new Date('2026-06-13T00:00:00Z'),
   completedAt: new Date('2026-06-13T00:01:00Z'),
+  subagentRunId: 'run-1',
+  parentMessageId: 'message-1',
+  outcome: 'completed',
+  transcript: [{ id: 'detail-1', text: '세부 메시지' }],
+  tools: [],
+}
+
+const runningSnapshot: AgUiSubagentSnapshot = {
+  ...researcherSnapshot,
+  status: 'running',
+  outcome: 'running',
+  completedAt: null,
+  output: undefined,
 }
 
 function renderCard() {
@@ -59,9 +61,6 @@ describe('SubagentCard', () => {
     vi.clearAllMocks()
     getDefaultStore().set(chatSubagentNamesAtom, {})
     mocks.useSubagentSnapshot.mockReturnValue(researcherSnapshot)
-    mocks.useSubagentStream.mockReturnValue(streamToken)
-    mocks.useMessages.mockReturnValue([new AIMessage('세부 메시지')])
-    mocks.useToolCalls.mockReturnValue([])
     mocks.useSubagentInlinePolicy.mockReturnValue({
       defaultExpanded: false,
       canRenderInlineDetails: true,
@@ -104,17 +103,10 @@ describe('SubagentCard', () => {
 
     expect(screen.getByText('researcher')).toBeInTheDocument()
     expect(screen.queryByText('세부 메시지')).not.toBeInTheDocument()
-    expect(mocks.useMessages).not.toHaveBeenCalled()
-    expect(mocks.useToolCalls).not.toHaveBeenCalled()
   })
 
-  it('mounts scoped detail selectors for default-expanded live cards', () => {
-    mocks.useSubagentSnapshot.mockReturnValue({
-      ...researcherSnapshot,
-      status: 'running',
-      completedAt: null,
-      output: undefined,
-    })
+  it('shows scoped details in default-expanded live cards', () => {
+    mocks.useSubagentSnapshot.mockReturnValue(runningSnapshot)
     mocks.useSubagentInlinePolicy.mockReturnValue({
       defaultExpanded: true,
       canRenderInlineDetails: true,
@@ -123,53 +115,11 @@ describe('SubagentCard', () => {
 
     renderCard()
 
-    expect(mocks.useMessages).toHaveBeenCalledWith(streamToken, {
-      ...researcherSnapshot,
-      status: 'running',
-      completedAt: null,
-      output: undefined,
-    })
     expect(screen.getByText('세부 메시지')).toBeInTheDocument()
   })
 
-  it('redacts private reasoning parts from expanded scoped messages', () => {
-    mocks.useSubagentSnapshot.mockReturnValue({
-      ...researcherSnapshot,
-      status: 'running',
-      completedAt: null,
-      output: undefined,
-    })
-    mocks.useSubagentInlinePolicy.mockReturnValue({
-      defaultExpanded: true,
-      canRenderInlineDetails: true,
-      overflowedLiveDetails: false,
-    })
-    mocks.useMessages.mockReturnValue([
-      new AIMessage({
-        content: [
-          { type: 'text', text: '보이는 세부 메시지' },
-          { type: 'reasoning', text: 'hidden chain' },
-          { type: 'thinking', text: 'private thought' },
-          { type: 'text', reasoning: 'raw private reason', text: '안전한 후속 메시지' },
-        ],
-      }),
-    ])
-
-    renderCard()
-
-    expect(screen.getByText('보이는 세부 메시지안전한 후속 메시지')).toBeInTheDocument()
-    expect(screen.queryByText(/hidden chain/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/private thought/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/raw private reason/)).not.toBeInTheDocument()
-  })
-
-  it('does not mount scoped detail selectors for overflow live cards', () => {
-    mocks.useSubagentSnapshot.mockReturnValue({
-      ...researcherSnapshot,
-      status: 'running',
-      completedAt: null,
-      output: undefined,
-    })
+  it('keeps scoped details out of overflow live cards', () => {
+    mocks.useSubagentSnapshot.mockReturnValue(runningSnapshot)
     mocks.useSubagentInlinePolicy.mockReturnValue({
       defaultExpanded: false,
       canRenderInlineDetails: false,
@@ -180,8 +130,6 @@ describe('SubagentCard', () => {
 
     expect(screen.getByText('researcher')).toBeInTheDocument()
     expect(screen.queryByText('세부 메시지')).not.toBeInTheDocument()
-    expect(mocks.useMessages).not.toHaveBeenCalled()
-    expect(mocks.useToolCalls).not.toHaveBeenCalled()
   })
 
   it('substitutes the runtime name with the conversation display name when mapped', () => {
@@ -197,7 +145,6 @@ describe('SubagentCard', () => {
 
   it('keeps rail action buttons outside clickable subagent pill buttons', () => {
     mocks.useSubagentSnapshot.mockReturnValue(null)
-    mocks.useSubagentStream.mockReturnValue(null)
     mocks.useSubagentInlinePolicy.mockReturnValue({
       defaultExpanded: false,
       canRenderInlineDetails: false,

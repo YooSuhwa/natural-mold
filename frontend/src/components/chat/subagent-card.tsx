@@ -1,13 +1,7 @@
 'use client'
 
-import {
-  useMessages,
-  useToolCalls,
-  type AnyStream,
-  type SubagentDiscoverySnapshot,
-} from '@langchain/react'
-import type { BaseMessage } from '@langchain/core/messages'
-import { AgUiSubagentDetails, childFailure, isAgUiSubagentSnapshot } from './ag-ui-subagent-details'
+import type { AgUiSubagentSnapshot } from '@/lib/ag-ui/chat-history-children'
+import { AgUiSubagentDetails, childFailure } from './ag-ui-subagent-details'
 import { PanelRightOpenIcon } from 'lucide-react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
@@ -17,7 +11,6 @@ import {
   useRequiresProjectedSubagent,
   useSubagentInlinePolicy,
   useSubagentSnapshot,
-  useSubagentStream,
 } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import { chatSubagentNamesAtom, resolveSubagentDisplayName } from '@/lib/stores/chat-subagent-names'
@@ -35,50 +28,10 @@ interface SubagentCardProps {
   readonly turnToolCallIds?: readonly string[]
 }
 
-const SNAPSHOT_STATUS: Record<SubagentDiscoverySnapshot['status'], PillStatus> = {
+const SNAPSHOT_STATUS: Record<AgUiSubagentSnapshot['status'], PillStatus> = {
   running: 'loading',
   complete: 'success',
   error: 'error',
-}
-
-function formatUnknown(value: unknown): string {
-  if (value == null) return ''
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
-    return String(value)
-  }
-  return JSON.stringify(value)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function safeDisplaySummary(part: Record<string, unknown>): string {
-  if (typeof part.summary === 'string') return part.summary
-  if (typeof part.status === 'string') return part.status
-  return ''
-}
-
-function textFromPart(part: unknown): string {
-  if (typeof part === 'string') return part
-  if (!isRecord(part)) return ''
-
-  const type = typeof part.type === 'string' ? part.type : undefined
-  if (type === 'reasoning' || type === 'thinking') return safeDisplaySummary(part)
-  if (type === 'text' && typeof part.text === 'string') return part.text
-  return safeDisplaySummary(part)
-}
-
-function formatMessage(message: BaseMessage): string {
-  const content = message.content
-  if (typeof content === 'string') return content
-  if (Array.isArray(content)) return content.map(textFromPart).filter(Boolean).join('')
-  return ''
-}
-
-function scopedMessageKey(message: BaseMessage, subagentId: string, index: number): string {
-  return `${message.id ?? `${subagentId}-message`}:${index}`
 }
 
 const OUTPUT_SUMMARY_MAX_CHARS = 140
@@ -116,69 +69,6 @@ function SubagentHeaderMeta({
   )
 }
 
-function SubagentDetails({
-  stream,
-  subagent,
-}: {
-  readonly stream: AnyStream
-  readonly subagent: SubagentDiscoverySnapshot
-}) {
-  const t = useTranslations('chat.toolUi.subAgent')
-  const messages = useMessages(stream, subagent)
-  const toolCalls = useToolCalls(stream, subagent)
-  const output = formatUnknown(subagent.output)
-  const hasDetails = messages.length > 0 || toolCalls.length > 0 || output || subagent.error
-
-  return (
-    <div className="space-y-2 border-t border-border/60 px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>{t('messageCount', { count: messages.length })}</span>
-        <span aria-hidden>·</span>
-        <span>{t('toolCount', { count: toolCalls.length })}</span>
-      </div>
-      {subagent.error ? (
-        <p className="rounded-md border border-status-danger/30 bg-status-danger/5 px-2 py-1.5 text-xs text-status-danger">
-          {subagent.error}
-        </p>
-      ) : null}
-      {messages.length > 0 ? (
-        <div className="space-y-1">
-          {messages.map((message, index) => (
-            <p
-              key={scopedMessageKey(message, subagent.id, index)}
-              className="rounded-md bg-muted/45 px-2 py-1.5 text-xs leading-relaxed text-foreground/85"
-            >
-              {formatMessage(message)}
-            </p>
-          ))}
-        </div>
-      ) : null}
-      {toolCalls.length > 0 ? (
-        <div className="flex flex-wrap gap-1">
-          {toolCalls.map((toolCall) => (
-            <span
-              key={toolCall.callId}
-              className="rounded-md border border-border/60 bg-background px-2 py-1 font-mono text-xs text-muted-foreground"
-            >
-              {toolCall.name}
-            </span>
-          ))}
-        </div>
-      ) : null}
-      {output ? (
-        <p className="line-clamp-3 rounded-md border border-border/60 bg-card px-2 py-1.5 text-xs text-muted-foreground">
-          {output}
-        </p>
-      ) : null}
-      {!hasDetails ? (
-        <p className="rounded-md border border-dashed border-border/60 bg-muted/30 px-2 py-1.5 text-xs text-muted-foreground">
-          {t('waiting')}
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
 export function SubagentCard({
   fallback,
   toolCallId,
@@ -190,46 +80,39 @@ export function SubagentCard({
   const conversationId = useChatConversationId()
   const subagent = useSubagentSnapshot(toolCallId, parentMessageId)
   const inlinePolicy = useSubagentInlinePolicy(toolCallId, turnToolCallIds, parentMessageId)
-  const stream = useSubagentStream()
   const subagentNames = useAtomValue(chatSubagentNamesAtom)
   const requiresProjection = useRequiresProjectedSubagent()
-  const projected = isAgUiSubagentSnapshot(subagent) ? subagent : null
-  if (requiresProjection && !projected) return null
+  if (requiresProjection && !subagent) return null
   const rawAgentName = subagent?.name ?? fallback.agentName
   const agentName = resolveSubagentDisplayName(
     conversationId ? subagentNames[conversationId] : undefined,
     rawAgentName,
     t('fallbackName'),
   )
-  const input = subagent?.taskInput ?? (projected ? '' : fallback.input)
+  const input = subagent ? (subagent.taskInput ?? '') : fallback.input
   const status =
-    projected?.outcome === 'cancelled'
+    subagent?.outcome === 'cancelled'
       ? 'cancelled'
       : subagent
         ? SNAPSHOT_STATUS[subagent.status]
         : fallback.status
-  const hasSummary =
-    subagent?.status === 'complete' && (!projected || typeof subagent.output === 'string')
-  const failure = projected && childFailure(projected)
+  const failure = subagent && childFailure(subagent)
   const summary = failure
     ? t(failure)
-    : hasSummary
-      ? outputSummaryLine(formatUnknown(subagent.output))
+    : subagent?.status === 'complete' && subagent.output
+      ? outputSummaryLine(subagent.output)
       : ''
   const canRenderScopedDetails =
-    subagent !== null &&
-    (stream !== null || projected !== null) &&
-    !projected?.childTaskId &&
-    inlinePolicy.canRenderInlineDetails
+    subagent !== null && !subagent.childTaskId && inlinePolicy.canRenderInlineDetails
   const openRail = () =>
     setRail({
       mode: 'subagent',
-      subagent: projected
+      subagent: subagent
         ? {
             conversationId,
             toolCallId,
-            subagentRunId: projected.subagentRunId,
-            childTaskId: projected.childTaskId,
+            subagentRunId: subagent.subagentRunId,
+            childTaskId: subagent.childTaskId,
             agentName: '',
           }
         : { conversationId, toolCallId, agentName, input },
@@ -245,11 +128,9 @@ export function SubagentCard({
       defaultExpanded={canRenderScopedDetails ? inlinePolicy.defaultExpanded : false}
       onClick={canRenderScopedDetails ? undefined : openRail}
       renderBody={
-        canRenderScopedDetails && projected
-          ? () => <AgUiSubagentDetails child={projected} showFailure={false} />
-          : canRenderScopedDetails && stream
-            ? () => <SubagentDetails stream={stream} subagent={subagent} />
-            : undefined
+        canRenderScopedDetails
+          ? () => <AgUiSubagentDetails child={subagent} showFailure={false} />
+          : undefined
       }
       trailing={
         <button

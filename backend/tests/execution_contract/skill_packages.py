@@ -63,18 +63,19 @@ async def attach(db, run, ctx, service, verdicts, slug, adapter, engine):
     db.add(skill)
     await db.flush()
     db.add(AgentSkillLink(agent_id=run.agent_id, skill_id=skill.id))
-    spec = {"adapter": adapter, "adapter_version": 1, "image_digest": engine}
-    db.add(
-        SkillProfile(
-            source_item_id=source.id,
-            source_version_id=version.id,
-            distribution_sha256=sha,
-            installed_sha256=sha,
-            hash_version=1,
-            spec=spec,
-            state="active",
+    if adapter:
+        spec = {"adapter": adapter, "adapter_version": 1, "image_digest": engine}
+        db.add(
+            SkillProfile(
+                source_item_id=source.id,
+                source_version_id=version.id,
+                distribution_sha256=sha,
+                installed_sha256=sha,
+                hash_version=1,
+                spec=spec,
+                state="active",
+            )
         )
-    )
     assert skill.current_revision_id
     verdict = intake.Inspection(
         uuid4(),

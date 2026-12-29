@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import anthropic
 import httpx
+import httpx2
 import openai
 import pytest
 from langchain_core.language_models import BaseChatModel
@@ -121,23 +122,18 @@ def install_wire(monkeypatch: pytest.MonkeyPatch) -> Wire:
 
 @contextmanager
 def one_wire_for_both_paths(
-    monkeypatch: pytest.MonkeyPatch, respond: Callable[[httpx.Request], httpx.Response]
+    monkeypatch: pytest.MonkeyPatch, respond: Callable[[httpx2.Request], httpx2.Response]
 ) -> Iterator[None]:
     """Let ``respond`` answer the chat's own model and the leased one."""
 
-    wire = httpx.MockTransport(respond)
+    wire = httpx2.MockTransport(respond)
     monkeypatch.setattr(
         model_provider_builders,
-        "outbound_http_client",
-        lambda **_: httpx.AsyncClient(transport=wire),
+        "outbound_model_http_clients",
+        lambda **_: (httpx2.Client(transport=wire), httpx2.AsyncClient(transport=wire)),
     )
-    monkeypatch.setattr(
-        model_provider_builders,
-        "outbound_sync_http_client",
-        lambda **_: httpx.Client(transport=wire),
-    )
-    monkeypatch.setattr(owned_module, "_new_async_transport", lambda _: wire)
-    monkeypatch.setattr(owned_module, "_new_sync_transport", lambda _: wire)
+    for name in ("_new_async_transport", "_new_sync_transport"):
+        monkeypatch.setattr(owned_module, name, lambda lib: lib.MockTransport(respond))
     clear_model_cache()
     try:
         yield

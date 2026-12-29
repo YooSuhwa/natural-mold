@@ -121,6 +121,8 @@ class Provider:
             body = json.loads(request.content)
             self.sent.append((request.url.host, body, dict(request.headers)))
             step = self.script.pop(0) if len(self.script) > 1 else self.script[0]
+            if step is Cut:
+                raise lib.RemoteProtocolError("peer closed connection", request=request)
             if isinstance(step, type) and issubclass(step, Exception):
                 raise cast(Any, step)("broken", request=request)
             if isinstance(step, tuple):

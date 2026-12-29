@@ -22,6 +22,7 @@ from tests.authz.d04_support import add_tool
 from tests.authz.e01_support import seed
 from tests.authz.f05_support import (
     CALLER,
+    OWNER,
     bind,
     enforce,
     per_user_server,
@@ -131,26 +132,38 @@ async def test_expired_run_connection_is_available_only_for_masking(
     assert ready["credential_id"] == str(saved.id)
 
 
-@pytest.mark.parametrize("mode", ["shared", "per_user"])
+@pytest.mark.parametrize(
+    ("contract", "mode", "usable"),
+    [
+        ("enforce", "shared", True),
+        ("enforce", "per_user", True),
+        ("enforce", "lent", False),
+        ("off", "shared", True),
+        ("off", "per_user", True),
+        ("off", "lent", True),
+    ],
+)
 async def test_a_key_that_expires_during_a_run_is_not_sent_again(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, mode: str
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, contract: str, mode: str, usable: bool
 ) -> None:
     from app.agent_runtime.tool_factory import create_tool_for_runtime
+    from app.config import settings
     from app.credentials import boundary
     from app.models import ConversationRun
     from app.tool_gateway import dispatch
     from tests.authz.g03_support import seed_conversation
     from tests.tool_gateway.dispatch_policy import allow_registered_call
 
+    monkeypatch.setattr(settings, "execution_contract_mode", contract)
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
     await require_links(db, agent)
     tool.parameters = {"method": "GET", "url": "https://inventory.example.test/count"}
     tool.risk_tier = 1
-    saved = await secret(db, CALLER, "day-fixture")
+    saved = await secret(db, CALLER if mode == "per_user" else OWNER, "day-fixture")
     saved.expires_on = datetime.now(UTC).date() + timedelta(days=1)
     if mode == "shared":
-        tool.credential_mode, tool.credential_id, tool.user_id = mode, saved.id, CALLER
+        tool.credential_mode, tool.credential_id, tool.user_id = mode, saved.id, OWNER
     else:
         await bind(db, CALLER, "tool", tool.id, saved)
     user = f"user:{CALLER}"
@@ -191,15 +204,17 @@ async def test_a_key_that_expires_during_a_run_is_not_sent_again(
             config={"configurable": {"moldy_run_id": str(run.id)}},
         )
 
-    await call(1)
-    assert sent == ["day-fixture"]
-
     asked: list[str | None] = []
     monkeypatch.setattr(dispatch, "reask", lambda _call, decision: asked.append(decision.reask))
+    await call(1)
+    first = ["day-fixture"] if usable else []
+    assert sent == first and bool(asked) is not usable
+
+    asked.clear()
     later = SimpleNamespace(now=lambda zone: datetime.now(zone) + timedelta(days=2))
     monkeypatch.setattr(boundary, "datetime", later)
     await call(2)
-    assert sent == ["day-fixture"] and asked == ["account_changed"]
+    assert sent == first and asked == ["account_changed"]
     with pytest.raises(AppError) as resumed:
         await run_config(db, agent, authz)
     assert resumed.value.code == "credential_expired"

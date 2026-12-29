@@ -17,6 +17,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+import httpx2
 import pytest
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -28,7 +29,7 @@ from app.llm_authz.contract import GATEWAY, KEY, MODEL, PATH, REASON
 from app.llm_authz.tokens import issue_token
 from app.llm_gateway import transports
 from app.llm_gateway.contracts import CallSpec, LogicalCall, Route, RouteCall, Ticket
-from app.llm_gateway.errors import classify
+from app.llm_gateway.errors import classify, provider_error_text
 from app.llm_gateway.guard import GatewayGuard
 from app.llm_gateway.ledger import PostgresLedger
 from app.models.conversation_run import ConversationRun
@@ -235,16 +236,16 @@ async def test_access_log_links_the_application_trace_only_for_traced_calls(
 ) -> None:
     path = "/openai/v1/chat/completions"
     sent: list[str | None] = []
-    transmit = httpx.AsyncHTTPTransport.handle_async_request
+    transmit = httpx2.AsyncHTTPTransport.handle_async_request
 
     async def capture(
-        transport: httpx.AsyncHTTPTransport, request: httpx.Request
-    ) -> httpx.Response:
-        if request.url == httpx.URL(stack.url + path):
+        transport: httpx2.AsyncHTTPTransport, request: httpx2.Request
+    ) -> httpx2.Response:
+        if request.url == httpx2.URL(stack.url + path):
             sent.append(request.headers.get("traceparent"))
         return await transmit(transport, request)
 
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", capture)
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", capture)
     with (stack.logs / "agw.log").open() as log:
         for purpose in ("chat", "private_chat", "room_router"):
             spec = company.spec
@@ -436,8 +437,9 @@ async def test_without_the_authorization_server_nothing_is_sent(
 ) -> None:
     stack.authz.kill()
     await stack.authz.wait()
-    with pytest.raises(Exception, match="authorization failed") as caught:
+    with pytest.raises(Exception, match="503|authorization failed") as caught:
         await company.model(provider).ainvoke("재고")
+    assert "authorization failed" in provider_error_text(caught.value)
     assert classify(caught.value).kind == "gateway"
     attempts = await company.attempts()
     assert [(a.error_kind, a.http_status) for a in attempts] == [("gateway", 503)] * 3
