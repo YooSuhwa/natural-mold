@@ -5,7 +5,7 @@
     "node": "22.x"
   },
   "dependencies": {
-    "kordoc": "4.26.3",
+    "kordoc": "4.26.12",
     "sharp": "0.35.6"
   }
 }
