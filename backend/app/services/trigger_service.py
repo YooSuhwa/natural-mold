@@ -30,7 +30,7 @@ from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation import Conversation
 from app.schemas.conversation_scope import ConversationPolicyTarget
-from app.schemas.trigger import TriggerCreate, TriggerUpdate
+from app.schemas.trigger import TriggerCreate, TriggerResponse, TriggerUpdate
 from app.services.agent_execution_owner import (
     ExecutionEnvelopeRef,
     OwnedExecutionRequest,
@@ -89,6 +89,10 @@ from app.services.trigger_schedule_service import (
     sync_scheduler_for_trigger,
 )
 
+_JOINED = frozenset(
+    {"agent_name", "schedule_conversation_title", "schedule_conversation_unread_count"}
+)
+
 
 def _serialize_trigger(
     trigger: AgentTrigger,
@@ -97,29 +101,9 @@ def _serialize_trigger(
     conversation_title: str | None = None,
     conversation_unread_count: int = 0,
 ) -> dict[str, Any]:
+    """Read every stored field of the response: a missed one would show its schema default."""
     return {
-        "id": trigger.id,
-        "agent_id": trigger.agent_id,
-        "name": trigger.name,
-        "trigger_type": trigger.trigger_type,
-        "schedule_config": trigger.schedule_config,
-        "input_message": trigger.input_message,
-        "timezone": trigger.timezone,
-        "conversation_policy": trigger.conversation_policy,
-        "schedule_conversation_id": trigger.schedule_conversation_id,
-        "target_conversation_id": trigger.target_conversation_id,
-        "status": trigger.status,
-        "last_run_at": trigger.last_run_at,
-        "next_run_at": trigger.next_run_at,
-        "last_status": trigger.last_status,
-        "last_error": trigger.last_error,
-        "run_count": trigger.run_count,
-        "failure_count": trigger.failure_count,
-        "max_runs": trigger.max_runs,
-        "end_at": trigger.end_at,
-        "auto_pause_after_failures": trigger.auto_pause_after_failures,
-        "created_at": trigger.created_at,
-        "updated_at": trigger.updated_at,
+        **{name: getattr(trigger, name) for name in TriggerResponse.model_fields.keys() - _JOINED},
         "agent_name": agent_name,
         "schedule_conversation_title": conversation_title,
         "schedule_conversation_unread_count": conversation_unread_count,
