@@ -164,5 +164,5 @@ def langsmith_bodies(*, chat: bool) -> Iterator[None]:
     if chat or _bodies is None:
         yield
         return
-    with tracing_context(client=_bodies):
+    with tracing_context(client=_bodies, project_name=settings.langsmith_project or None):
         yield

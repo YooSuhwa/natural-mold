@@ -137,6 +137,22 @@ async def test_other_runs_send_text_only_when_asked_for(
     assert sent and (PROMPT.encode() in body, ANSWER.encode() in body) == (leaves, leaves)
 
 
+@pytest.mark.parametrize("source", ["chat", "trigger"])
+async def test_every_run_is_recorded_in_the_configured_project(
+    monkeypatch: pytest.MonkeyPatch, sent: list[bytes], source: str
+) -> None:
+    monkeypatch.setattr(settings, "langsmith_project", "our-project")
+    monkeypatch.setattr(settings, "langsmith_capture_input_output", True)
+    configure_langsmith()
+    context = langfuse.build_langfuse_run_context(config(), run_id=RUN, source=source)
+    with context.activate():
+        await GenericFakeChatModel(messages=iter([AIMessage(ANSWER)])).ainvoke(PROMPT)
+    wait_for_all_tracers()
+    if ours._bodies:
+        ours._bodies.flush()
+    assert set(re.findall(rb'"session_name":"([^"]*)"', b"".join(sent))) == {b"our-project"}
+
+
 @pytest.mark.parametrize(("template", "leaves"), [("kr-minimum", False), ("", True)])
 async def test_a_schedule_sends_its_text_only_when_no_rules_protect_it(
     db: Any,
