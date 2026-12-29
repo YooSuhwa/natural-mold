@@ -31,7 +31,11 @@ from app.agent_runtime.model_provider_registry import (
     is_gpt5_family,
     local_provider_key,
 )
-from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI, prompt_cache_options
+from app.agent_runtime.openai_prompt_cache import (
+    ConversationCacheChatOpenAI,
+    prompt_cache_options,
+    stored_answer_options,
+)
 from app.agent_runtime.tool_choice import CLAUDE_CURRENT, CLAUDE_VERSION
 from app.config import settings
 from app.exceptions import AppError
@@ -169,6 +173,8 @@ def create_chat_model(
         kwargs.update(
             prompt_cache_options(provider, kwargs.get("base_url"), extra.get("prompt_cache_key"))
         )
+    if cls is GatewayChatOpenAI:
+        kwargs.update(stored_answer_options(provider, kwargs.get("base_url")))
 
     single_send = extra.get("_moldy_single_send") is True
     if single_send:

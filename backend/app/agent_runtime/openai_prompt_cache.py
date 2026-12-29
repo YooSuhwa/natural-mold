@@ -75,6 +75,13 @@ def prompt_cache_options(provider: str, base_url: object, configured_key: object
     return options
 
 
+def stored_answer_options(provider: str, base_url: object) -> dict[str, Any]:
+    """OpenAI rejects the field that asks a gateway for an answer it has not stored."""
+    if provider != "openai_compatible" or _official_openai_base(base_url):
+        return {}
+    return {"stores_answers": True}
+
+
 class ConversationCacheChatOpenAI(GatewayChatOpenAI):
     """Add routing only to the outgoing payload, never the shared model defaults."""
 

@@ -1,15 +1,21 @@
-"""Read the price of a single gateway response without copying headers into chat traces."""
+"""What a model gateway tells about one response, and what it is asked for in return.
+
+Headers are read here and never copied into chat traces.
+"""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 import httpx
 import openai
+from langchain_core.language_models import LanguageModelInput
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI
+from pydantic import Field
 
 from app.agent_runtime.tool_choice import OptionalToolChoice
 
@@ -60,7 +66,27 @@ def _preserve_cost(message: object, raw: object) -> None:
             usage["moldy_cost_usd_e8"] = int(cost * 100_000_000)
 
 
+def _regenerating() -> bool:
+    from app.chat_recovery.fence import current_run_fence
+
+    fence = current_run_fence()
+    return fence is not None and fence.fork_source == "regenerate"
+
+
 class GatewayChatOpenAI(OptionalToolChoice, ChatOpenAI):
+    """A gateway may answer the same request with a stored answer; a regenerated one must not."""
+
+    stores_answers: bool = Field(default=False, exclude=True, repr=False)
+
+    def _get_request_payload(
+        self, input_: LanguageModelInput, *, stop: list[str] | None = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        if self.stores_answers and _regenerating():
+            extra_body = payload.get("extra_body") or {}
+            payload["extra_body"] = {**extra_body, "cache": {"no-cache": True}}
+        return payload
+
     def _convert_chunk_to_generation_chunk(
         self, chunk: dict, default_chunk_class: type, base_generation_info: dict | None
     ) -> ChatGenerationChunk | None:
