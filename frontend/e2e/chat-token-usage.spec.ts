@@ -42,6 +42,7 @@ const FAKE_CONVERSATION = {
   last_read_at: ISO,
   last_unread_at: null,
   last_activity_source: 'assistant',
+  last_activity_at: ISO,
   created_at: ISO,
   updated_at: ISO,
 }

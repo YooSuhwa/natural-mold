@@ -8,6 +8,7 @@ importing this module first a circular import).
 from __future__ import annotations
 
 import uuid
+from datetime import UTC
 
 from sqlalchemy import inspect, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -140,7 +141,11 @@ async def transition_run(
                 Conversation.last_activity_source == "user",
                 Conversation.agent_lifecycle_state != "purged",
             )
-            .values(unread_count=Conversation.unread_count + 1, last_unread_at=run.completed_at)
+            .values(
+                unread_count=Conversation.unread_count + 1,
+                last_unread_at=run.completed_at,
+                last_activity_at=(run.completed_at or now).replace(tzinfo=UTC),
+            )
         )
     await observe_room_run(db, run, previous_status=previous_status)
     await wake.announce(db, run.id)

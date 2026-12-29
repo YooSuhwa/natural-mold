@@ -1790,7 +1790,7 @@
       "sort": {
         "recent": "최근 사용",
         "created": "생성순",
-        "updated": "업데이트순"
+        "updated": "최근 활동순"
       },
       "session": {
         "fallbackTitle": "새 대화",

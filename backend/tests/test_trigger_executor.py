@@ -531,6 +531,7 @@ async def test_execute_trigger_creates_conversation():
         assert convs[0].title is not None
         assert "스케줄:" in convs[0].title
         assert convs[0].unread_count == 1
+        assert convs[0].last_activity_at.replace(tzinfo=None) == convs[0].last_unread_at
         assert convs[0].last_activity_source == "schedule"
 
 

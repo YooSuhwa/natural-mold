@@ -218,12 +218,12 @@ async def search_conversations(
     if term:
         filters.append(func.lower(title).like(_like(term), escape="\\"))
     rows = await db.execute(
-        select(Conversation.id, title, Conversation.updated_at)
+        select(Conversation.id, title, Conversation.last_activity_at)
         .where(*filters)
-        .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+        .order_by(Conversation.last_activity_at.desc(), Conversation.id.desc())
         .limit(max(1, min(limit, MAX_RESULTS)))
     )
-    return [ConversationHit(row.id, row.title or "", row.updated_at) for row in rows]
+    return [ConversationHit(row.id, row.title or "", row.last_activity_at) for row in rows]
 
 
 async def list_artifacts(

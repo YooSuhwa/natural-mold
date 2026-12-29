@@ -281,6 +281,7 @@ export interface Conversation {
   last_read_at: string | null
   last_unread_at: string | null
   last_activity_source: string
+  last_activity_at: string
   created_at: string
   updated_at: string
   active_run?: ConversationRun | null

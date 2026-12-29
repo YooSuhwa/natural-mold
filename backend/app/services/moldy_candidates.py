@@ -273,6 +273,7 @@ async def _ordered(
                         None,
                         conv.updated_at,
                         f"/agents/{conv.agent_id}/conversations/{conv.id}",
+                        used=conv.last_activity_at,
                     )
                 if needle and (
                     needle in normalized(conv.title) or contains_terms(terms, conv.title)

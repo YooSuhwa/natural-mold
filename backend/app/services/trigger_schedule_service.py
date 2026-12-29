@@ -268,7 +268,7 @@ async def finish_trigger_run(
             conversation.unread_count += 1
             conversation.last_unread_at = finished_at
             conversation.last_activity_source = "schedule"
-            conversation.updated_at = finished_at
+            conversation.last_activity_at = finished_at.replace(tzinfo=UTC)
         if trigger.trigger_type == "one_time" or (
             trigger.max_runs is not None and trigger.run_count >= trigger.max_runs
         ):

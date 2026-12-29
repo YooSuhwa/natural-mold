@@ -215,7 +215,7 @@ async def _seed_conversation_with_title(
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
             agent_name_snapshot=agent.name,
-            last_activity_at=datetime.now(UTC),
+            last_activity_at=updated_at or datetime.now(UTC),
             title=title,
             is_pinned=is_pinned,
             source=source,

@@ -1790,7 +1790,7 @@
       "sort": {
         "recent": "Recently used",
         "created": "Created",
-        "updated": "Updated"
+        "updated": "Recent activity"
       },
       "session": {
         "fallbackTitle": "New conversation",

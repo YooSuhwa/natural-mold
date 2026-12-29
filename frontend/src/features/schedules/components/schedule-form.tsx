@@ -175,7 +175,7 @@ function ConversationCombobox({
                       <span className="block truncate text-caption text-muted-foreground">
                         {conversation.unread_count > 0
                           ? t('unreadCount', { count: conversation.unread_count })
-                          : formatConversationDate(conversation.updated_at)}
+                          : formatConversationDate(conversation.last_activity_at)}
                       </span>
                     </span>
                     <CheckIcon

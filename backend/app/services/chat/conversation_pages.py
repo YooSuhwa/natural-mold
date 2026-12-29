@@ -44,7 +44,7 @@ def _escape_like(term: str) -> str:
 def _conversation_sort_column(sort: ConversationSort) -> InstrumentedAttribute[datetime]:
     match sort:
         case "updated":
-            return Conversation.updated_at
+            return Conversation.last_activity_at
         case "created":
             return Conversation.created_at
         case unreachable:
@@ -54,7 +54,7 @@ def _conversation_sort_column(sort: ConversationSort) -> InstrumentedAttribute[d
 def _conversation_sort_value(conversation: Conversation, sort: ConversationSort) -> datetime:
     match sort:
         case "updated":
-            return conversation.updated_at
+            return conversation.last_activity_at
         case "created":
             return conversation.created_at
         case unreachable:
@@ -94,8 +94,9 @@ def _decode_conversation_cursor(
             raise ValueError("conversation cursor scope or sort mismatch")
         is_pinned = bool(payload["is_pinned"]) if scope == "agent" else None
         timestamp = datetime.fromisoformat(str(payload["timestamp"]))
-        if timestamp.tzinfo is not None:
-            timestamp = timestamp.astimezone(UTC).replace(tzinfo=None)
+        timestamp = timestamp.astimezone(UTC) if timestamp.tzinfo else timestamp.replace(tzinfo=UTC)
+        if expected_sort == "created":
+            timestamp = timestamp.replace(tzinfo=None)
         return ConversationPageCursor(
             scope=expected_scope,
             sort=expected_sort,

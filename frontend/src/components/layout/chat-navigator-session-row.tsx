@@ -59,7 +59,7 @@ export function ChatNavigatorSessionRow({
 
   const t = useTranslations('sidebar.agents')
   const tActions = useTranslations('sidebar.agents.conversationActions')
-  const time = formatSessionTime(conversation.updated_at, locale)
+  const time = formatSessionTime(conversation.last_activity_at, locale)
   const tRunStatus = useTranslations('sidebar.agents.session.status')
   const runtimeStatuses = useAtomValue(conversationRuntimeStatusAtom)
   const shortcutPreviewActive = useAtomValue(shortcutPreviewActiveAtom)
@@ -150,7 +150,7 @@ export function ChatNavigatorSessionRow({
             <TooltipTrigger
               render={
                 <time
-                  dateTime={conversation.updated_at}
+                  dateTime={conversation.last_activity_at}
                   aria-label={time.long}
                   className="whitespace-nowrap text-right text-xs text-muted-foreground"
                 />
