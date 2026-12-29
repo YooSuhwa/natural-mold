@@ -43,7 +43,7 @@ from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
-from app.conversation_gate.room_instructions import read_run_instructions
+from app.conversation_gate.room_instructions import earlier_instructions, read_run_instructions
 from app.credentials.run_resolution import connections_collected
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found, conversation_not_found
@@ -374,6 +374,7 @@ async def resolve_agent_context(
         system_prompt=effective_prompt,
         user_profile_context=profile,
         room_instructions=await read_run_instructions(db, context) if room else None,
+        room_instructions_placed=await earlier_instructions(db, context) if room else (),
         tools_config=runtime.tools_config,
         conversation_gate=room_text_policy,
         access_plan=runtime.plan,

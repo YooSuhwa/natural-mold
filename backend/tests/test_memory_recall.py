@@ -196,7 +196,8 @@ async def test_every_line_carries_its_origin_and_cannot_close_the_block(
     await db.flush()
     stated = await _save(db, "세션 이름은 내가 정한다", origin="user_stated")
     now = datetime.now(UTC).replace(tzinfo=None)
-    lines = {r.id: memory_recall.render_line(r, now, limit=300) for r in (planted, stated)}
+    lines = {r.id: memory_recall.render_line(r, UTC, limit=300) for r in (planted, stated)}
+    assert not any(str(ident) in line for ident, line in lines.items())
     assert "외부 내용에서 나옴" in lines[planted.id] and "사람이 확인함" in lines[stated.id]
     block = memory_recall.render_block(list(lines.values()), now)
     assert block.count("</recalled_memories>") == 1 and block.endswith("</recalled_memories>")

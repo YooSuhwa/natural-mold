@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import runtime_config
 from app.agent_runtime.prepared_run_input_builder import _freeze_agents_md
 from app.agent_runtime.runtime.memory_context import load_memory_context_in, memory_write_policy_in
+from app.agent_runtime.runtime.placed_context import PlacedRecall
 from app.agent_runtime.runtime.shared_memo import memo_proposals_enabled
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
@@ -87,11 +88,13 @@ async def test_room_memory_on_normal_and_prepared_paths(
     monkeypatch.setattr(memory_service, "resolve_effective_policy", lookup)
     for session in (None, db):
         cfg.memory_recall_block = "private-autorecall"
+        cfg.memory_recalls_placed = (PlacedRecall("q1", "2026-12-28", ()),)
         cfg.memory_search_scopes = "both"
         cfg.recalled_memories = [{"content": "private-event"}]
         prompt, briefs = await load_memory_context_in(cfg, session)
         assert briefs == [] and cfg.memory_search_scopes is None
         assert cfg.memory_recall_block is None and cfg.recalled_memories is None
+        assert cfg.memory_recalls_placed == ()
         assert ("<shared_agent_notes>" in prompt) is framed
         assert ("owner-approved-shared-note" in prompt) is framed
         assert "other-agent-note" not in prompt and "private-" not in prompt

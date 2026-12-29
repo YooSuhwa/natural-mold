@@ -346,6 +346,6 @@ async def test_a_lease_is_told_its_memory_tiers(
     await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
     (prompt,) = prompts
     assert prompt.startswith("## Remembered")
-    assert "- 읽기: 사용자 개인 기억, 이 에이전트에서의 기억 (프로필)." in prompt
+    assert "- 읽기: 사용자 개인 기억, 이 에이전트에서의 기억 (프로필, 자동 회상)." in prompt
     assert "- 저장: 이번 실행은 기억을 저장하지 않습니다." in prompt
     assert "search_memory" not in prompt

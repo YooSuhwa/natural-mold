@@ -278,11 +278,11 @@ async def _prepare(
         checkpoint_id=checkpoint_id,
         payload=payload,
     )
-    transform = (
-        partial(with_regeneration_guidance, target_msg=previous_answer)
-        if run.source == "regenerate"
-        else None
-    )
+    transform = None
+    if run.source == "regenerate":
+        history = fork_input["messages"].value
+        transform = partial(with_regeneration_guidance, target_msg=previous_answer, history=history)
+        cfg = transform(cfg)
     return _Dispatch(run, current_user, cfg, fork_input, attachments, transform)
 
 

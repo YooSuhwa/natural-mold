@@ -28,6 +28,8 @@ from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
+from tests.sqlite_test_engine import TestSession
+from tests.test_memory_run_paths import _cfg
 
 
 async def _empty_steers(*_args):
@@ -320,3 +322,62 @@ async def test_approval_resume_inherits_the_automatic_tools_restriction(
     assert resumed is not None
     assert (resumed.metadata_json or {}).get(worker.INPUT_KEY) == str(claimed.input.id)
     assert await worker.automatic_run_can_start(db, resumed, context)
+
+
+async def test_each_wording_of_the_goal_stays_with_the_question_it_was_told_with(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    conversation, goal = await _seed(db, monkeypatch)
+    assert conversation.agent_id is not None
+    cfg = _cfg(conversation.agent_id, "chat")
+
+    async def turn(question: str) -> ConversationRun:
+        run = await _accept(db, conversation)
+        await worker.configure_goal_runtime(db, run, cfg)
+        if cfg.goal_keep_question:
+            await cfg.goal_keep_question(question)
+        await runs.transition_run(db, run, "running", worker_instance_id="goal-worker")
+        await runs.transition_run(db, run, "completed")
+        await db.commit()
+        return run
+
+    await turn("q1")
+    assert cfg.goal_context and "Create report" in cfg.goal_context and cfg.goal_placed == ()
+
+    goal.title = "Create a short report"
+    await db.commit()
+    await turn("q2")
+    assert "short report" in cfg.goal_context
+    assert [(at, "short" in text) for at, text in cfg.goal_placed] == [("q1", False)]
+
+    goal.status = "blocked"
+    await db.commit()
+    last = await turn("q3")
+    assert cfg.goal_context is None
+    assert [(at, "short" in text) for at, text in cfg.goal_placed] == [("q1", False), ("q2", True)]
+
+    monkeypatch.setattr(settings, "conversation_goals_enabled", False)
+    await worker.configure_goal_runtime(db, last, cfg)
+    assert cfg.goal_placed == ()
+
+
+async def test_a_question_of_an_attempt_is_recorded_once(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An approval resume is told the same goal, and another person's request changes nothing."""
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    conversation, _ = await _seed(db, monkeypatch)
+    await _accept(db, conversation)
+    attempt = await db.scalar(select(GoalAttempt.id))
+    assert attempt is not None
+    stranger = unit_context(uuid4())
+    for context, question in (
+        (stranger, "stranger"),
+        (unit_context(TEST_USER_ID), "q1"),
+        (unit_context(TEST_USER_ID), "q2"),
+    ):
+        await worker.keep_goal_question(context, attempt, f"goal for {question}", question)
+
+    kept = await db.execute(select(GoalAttempt.question_message_id, GoalAttempt.goal_text))
+    assert kept.tuples().all() == [("q1", "goal for q1")]

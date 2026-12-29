@@ -1,5 +1,6 @@
 """Restore the immutable, admitted instruction version captured by a room assignment."""
 
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import select
@@ -259,3 +260,78 @@ async def read_run_instructions(db: AsyncSession, context: RoomExecutionContext)
         db, context.tenant_id, context.org_id, context.room_id, context.instruction_version_id
     )
     return "\n\n".join(filter(None, (version.body, instruction)))
+
+
+async def _earlier_direction(
+    db: AsyncSession, context: RoomExecutionContext, assignment: RoomAssignment
+) -> str | None:
+    from app.authz.room_peer_sender import handoff_sender, peer_sender
+    from app.services.room_collaboration import planned_step
+
+    if step := await planned_step(db, assignment.request_id, assignment.id):
+        if step.purpose != "opinion":
+            return STEP_INSTRUCTIONS[step.purpose]
+        role = await db.scalar(
+            select(RoomAgent.role).where(
+                RoomAgent.tenant_id == context.tenant_id,
+                RoomAgent.org_id == context.org_id,
+                RoomAgent.room_id == context.room_id,
+                RoomAgent.id == context.room_agent_id,
+            )
+        )
+        return _OPINION_BY_ROLE.get(role or "")
+    if await peer_sender(db, assignment.id, context.room_id) is not None:
+        return PEER_REPLY
+    if (
+        assignment.attempt_no > 1
+        and await handoff_sender(db, assignment.id, context.room_id) is not None
+    ):
+        return HANDOFF
+    return None
+
+
+async def earlier_instructions(
+    db: AsyncSession, context: RoomExecutionContext
+) -> tuple[tuple[str, str], ...]:
+    """What each earlier turn of this Room chat was told, with the id of its question.
+
+    Nothing extra is stored: an assignment keeps its instruction version and its input keeps
+    the id. A version that the current policy no longer admits is left out.
+    """
+    from app.models.conversation_run_input import ConversationRunInput
+    from app.models.room_work_execution import RoomDelivery
+
+    rows = await db.execute(
+        select(RoomAssignment, ConversationRunInput.input_payload)
+        .join(RoomDelivery, RoomDelivery.assignment_id == RoomAssignment.id)
+        .join(ConversationRunInput, ConversationRunInput.id == RoomDelivery.input_id)
+        .where(
+            RoomAssignment.binding_id == context.binding_id,
+            RoomAssignment.room_id == context.room_id,
+            RoomAssignment.org_id == context.org_id,
+            RoomAssignment.tenant_id == context.tenant_id,
+            RoomAssignment.attempt_no < context.attempt_no,
+        )
+        .order_by(RoomAssignment.attempt_no)
+    )
+    told: list[tuple[str, str]] = []
+    for assignment, payload in rows.tuples():
+        try:
+            version = (
+                await _approved_version(
+                    db,
+                    context.tenant_id,
+                    context.org_id,
+                    context.room_id,
+                    assignment.instruction_version_id,
+                )
+                if assignment.instruction_version_id
+                else None
+            )
+        except GateRejected:
+            continue
+        direction = await _earlier_direction(db, context, assignment)
+        text = "\n\n".join(filter(None, (version.body if version else None, direction)))
+        if text and text != (told[-1][1] if told else None):
+            told.append((str(cast(Any, payload["messages"])[0]["id"]), text))
+    return tuple(told)

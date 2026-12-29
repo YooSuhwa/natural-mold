@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from app.agent_runtime.chat_steer_protocol import ChatSteerStore
     from app.agent_runtime.room_actor_policy import RoomActorPolicy
     from app.agent_runtime.room_skill_connections import RoomSkillConnection
+    from app.agent_runtime.runtime.placed_context import PlacedRecall
     from app.authz.execution_pins import CredentialPin
     from app.authz.runtime_access_planner import RuntimeAccessPlan
     from app.conversation_gate.policy import GatePolicy
@@ -97,6 +98,10 @@ class AgentConfig:
     )
     goal_context: str | None = field(default=None, kw_only=True)
     goal_followup: bool = field(default=False, kw_only=True)
+    goal_placed: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
+    goal_keep_question: Callable[[str], Awaitable[None]] | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
     model_params: dict[str, Any] | None = None
     model_catalog: dict[str, Any] = field(default_factory=dict, kw_only=True, repr=False)
     staged_models: StagedModels | None = field(
@@ -153,6 +158,9 @@ class AgentConfig:
     workflow_tools: list[Any] = field(default_factory=list, kw_only=True)
     tool_grants: frozenset[str] = field(default_factory=frozenset, kw_only=True)
     memory_recall_block: str | None = field(default=None, kw_only=True)
+    memory_recalls_placed: tuple[PlacedRecall, ...] = field(default=(), kw_only=True, repr=False)
+    regeneration_note: str | None = field(default=None, kw_only=True, repr=False)
+    regenerated_question: str | None = field(default=None, kw_only=True)
     memory_search_scopes: str | None = field(default=None, kw_only=True)
     output_schema: dict[str, Any] | None = field(default=None, kw_only=True)
     past_conversations: bool = field(default=False, kw_only=True)
@@ -161,6 +169,9 @@ class AgentConfig:
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
     room_peer_targets: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
     room_instructions: str | None = field(default=None, kw_only=True, repr=False)
+    room_instructions_placed: tuple[tuple[str, str], ...] = field(
+        default=(), kw_only=True, repr=False
+    )
     room_resume_signature: bytes | None = field(default=None, kw_only=True, repr=False)
     connection_requirements: list[dict[str, Any]] = field(
         default_factory=list, kw_only=True, repr=False
