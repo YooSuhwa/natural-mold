@@ -130,7 +130,7 @@ def matching_lines(source: str, question: str, limit: int) -> tuple[str, str] | 
         if len("\n".join(lines[a : b + 1]).encode()) > limit:
             break
         start, end = a, b
-    return "\n".join(lines[start : end + 1]), f"L{start + 1}–{end + 1}"
+    return "\n".join(lines[start : end + 1]), f"L{start + 1}–L{end + 1}"
 
 
 def requested_page(messages: list[Any]) -> int | None:
@@ -829,7 +829,7 @@ class DocumentTools:
                 file,
                 text,
                 first if pdf else None,
-                (f"pp. {first}–{last}" if first != last else None) if pdf else f"L{first}–{last}",
+                (f"p{first}–p{last}" if first != last else None) if pdf else f"L{first}–L{last}",
             )
 
         @tool
