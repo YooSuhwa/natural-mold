@@ -34,11 +34,14 @@ from ko_pii.dictionaries.titles import is_title
 
 from app.guardrails.escaped_text import texts_after, texts_in_json, unescaped
 from app.guardrails.ordinary_values import (
+    LABEL_NAMES,
+    MASKED_VALUES,
     Span,
     assigned_spans,
     below_label,
     chosen_by_people,
     describes,
+    goes_on_past,
     in_open_quote,
     is_value,
     looks_secret,
@@ -82,7 +85,7 @@ _PROVIDER_KEY = re.compile(
 )
 _CUT_OFF_LOGIN = re.compile(r"(?i:[a-z][a-z\d+.-]{0,31})://[^\s:/@]{0,64}:[^\s/@]{256,}\Z")
 _SECRET_PATTERNS += (_AWS_KEY, _PROVIDER_KEY, _CUT_OFF_LOGIN)
-_SECRET_KEY = re.compile(r"password|passwd|비밀번호|패스워드|api[ _-]?(?:key|키)", re.IGNORECASE)
+_SECRET_KEY = re.compile(LABEL_NAMES, re.IGNORECASE)
 _SETTING = r"AWS_SECRET_ACCESS_KEY|GOOGLE_APPLICATION_CREDENTIALS"
 _SETTING_NAME = re.compile(rf"(?:{_SETTING})\s*[:=]")
 _NO_VALUE = re.compile(r"[ \t]*(?:\"\"|''|[,;}]|\r?\n|[\"']\[비밀값\])")
@@ -107,7 +110,11 @@ _QUOTED_BELOW = re.compile(r"\s*[\"']")
 _QUOTED_TWICE = re.compile(r"[ \t]*([\"'])\1(?=[^\s,;)\]}])")
 _NEXT_SETTING = re.compile(r"\s*(?:export[ \t]+)?[\w.-]+[ \t]*=(?!=*[ \t]*(?:\r?\n|\Z))")
 _NUMBER = re.compile(r"[\s:\[,](-?\d[\d.eE+-]*)[\]}]+\Z")
-_OPEN_FIELD = re.compile(rf"{_FIELD}[ \t]*(?:[\"'][ \t]*)?(?:[:=][^\r\n]*)?\Z", re.IGNORECASE)
+_OPEN_FIELD = re.compile(
+    rf"{_FIELD}[ \t]*(?:[\"'][ \t]*)?"
+    r"(?:[:=][^\r\n]*(?:(?:\r?\n[ \t]*){1,2}(?:```[\w-]*[ \t]*\r?\n)?[^\r\n]{0,60})?)?\Z",
+    re.IGNORECASE,
+)
 _VALUE_START = re.compile(
     rf"{_NAME}\s*(?:[\"']\s*)?(?:[:=]|\Z)|api[ _-]?(?:ke?)?\Z|-----BEGIN",
     re.IGNORECASE,
@@ -121,6 +128,7 @@ _OPEN_PLACEHOLDER = re.compile(r"[?&#]\w+=<[^<>\r\n]{0,80}\Z")
 _SPACES = " \t\n\r\f\v"
 _SPACED_WORD = re.compile(rf"[^{_SPACES}]+")
 _LONGEST_NUMBERS = 128
+_LONGEST_LABEL = 64
 _LONGEST_NOTE = 300
 _DEEPEST_JSON = 4
 _WORD = "".join(map(chr, (*range(0x21, 0x7F), *range(0xFF10, 0xFF1A))))
@@ -735,6 +743,42 @@ def argument_findings(path: tuple[object, ...], text: str, found: list[Finding])
 def names_secret(text: str) -> bool:
     """Whether a text holds the label of a password or a key, which may come later on."""
     return any(_LABEL.search(reading) for reading, _ in _readings(text))
+
+
+def end_of_stream(text: str, longest: int) -> str:
+    """The last ``longest`` characters shown, below the label of the list that goes on there."""
+    since = len(text) - longest
+    if since <= 0:
+        return text
+    for reading, places in _readings(text):
+        *_, label = (None, *_LABEL.finditer(reading))
+        if label is None or places[label.start()] >= since:
+            continue
+        end = reading.find("\n", label.end())
+        if end < 0 or not _all_masked(reading[end + 1 :]):
+            continue
+        cut = reading.find("\n", bisect_left(places, since))
+        cut = cut if cut >= 0 else reading.rfind("\n")
+        return text[places[label.start()] : places[end]] + text[places[cut] :]
+    return text[since:]
+
+
+def _all_masked(lines: str) -> bool:
+    """Whether a list holds nothing but hidden values up to the line that a stream stops in."""
+    return all(
+        goes_on_past(line) or any(mask in line for mask in MASKED_VALUES)
+        for line in lines.split("\n")[:-1]
+    )
+
+
+def outside_label(text: str, cut: int) -> int:
+    """``cut``, or the start of the label that it would part from its colon: ``API 키`` ``: …``."""
+    for reading, places in _readings(text):
+        at = bisect_left(places, cut)
+        for label in _LABEL.finditer(reading, max(0, at - _LONGEST_LABEL), at + _LONGEST_LABEL):
+            if label.start() < at < label.end():
+                cut = min(cut, places[label.start()])
+    return cut
 
 
 def last_word_start(text: str) -> int:

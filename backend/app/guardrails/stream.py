@@ -25,6 +25,7 @@ a word on the line of a masked value or the next one, which may hold another in 
 from __future__ import annotations
 
 import string
+from itertools import islice
 from typing import Any, ClassVar
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
@@ -32,8 +33,15 @@ from langgraph.stream import StreamTransformer
 
 from app.agent_runtime.write_failure import UnconfirmedEffectText, WriteFailureText
 from app.guardrails.actions import Applied, block_notice
-from app.guardrails.detectors import last_word_start, names_secret, open_end, settled_end
-from app.guardrails.ordinary_values import MASKED_VALUES
+from app.guardrails.detectors import (
+    end_of_stream,
+    last_word_start,
+    names_secret,
+    open_end,
+    outside_label,
+    settled_end,
+)
+from app.guardrails.ordinary_values import MASKED_VALUES, goes_on_past
 from app.guardrails.public_sources import OMITTED, has_signed_link, safe_tool_result
 from app.guardrails.rules import RuleSet, Stage
 
@@ -91,9 +99,12 @@ class StreamRedactor:
             return OMITTED
         before = self._shown.get(key, "")
         by_word = _checks_words(self.guard.rules, stage)
-        if by_word and (settled := settled_end(held)):
-            lines = before.rsplit("\n", 2)[-2:]
-            in_list = any(mask in line for line in lines for mask in MASKED_VALUES)
+        *above, line = before.split("\n")
+        listed = (row for row in reversed(above) if not goes_on_past(row))
+        nearest = [line, *islice(listed, 1)]
+        in_list = any(mask in line for line in nearest for mask in MASKED_VALUES)
+        may_follow = not in_list and any(names_secret(line) for line in nearest)
+        if by_word and not may_follow and (settled := settled_end(held)):
             applied, begin = await self._judge(before if in_list else "", held[:settled], stage)
             if applied.blocked:
                 return self._block(key, applied, stage)
@@ -116,6 +127,7 @@ class StreamRedactor:
             end_is_masked = not checked.endswith(held[-8:])
             if end_is_masked:
                 self._hidden.add(key)
+        cut = outside_label(checked, cut)
         return self._show(key, checked[:cut], checked[cut:])
 
     async def _judge(self, before: str, text: str, stage: Stage) -> tuple[Applied, int]:
@@ -128,7 +140,7 @@ class StreamRedactor:
         return applied, len(before)
 
     def _show(self, key: tuple[Any, ...], text: str, rest: str) -> str:
-        self._shown[key] = (self._shown.get(key, "") + text)[-CONTEXT:]
+        self._shown[key] = end_of_stream(self._shown.get(key, "") + text, CONTEXT)
         self._held[key] = rest
         return text
 
