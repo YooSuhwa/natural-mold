@@ -48,7 +48,7 @@ import {
   type MainContext,
   type MoldyRunOptions,
 } from './moldy-agent-input'
-import { composerCommandId } from './web-command-id'
+import { composerCommandId, digitFreeId } from './web-command-id'
 import {
   QUEUE_RECEIPT_MEDIA_TYPE,
   readAcceptance,
@@ -366,7 +366,6 @@ export class MoldyAgUiAgent extends HttpAgent {
         input,
         session.options.conversationId,
         session.options.workflowDraftRevision?.(),
-        webCommandId,
         session.options.main,
         revision,
       ),
@@ -756,12 +755,9 @@ export class MoldyAgUiAgent extends HttpAgent {
       parameters?.resume?.length || initialRunId
         ? undefined
         : composerCommandId(parameters?.context)
-    const commandId = initialRunId ?? this.webCommandId
+    const runId = initialRunId ?? this.webCommandId ?? digitFreeId(parameters?.runId)
     try {
-      return await super.runAgent(
-        commandId ? { ...parameters, runId: commandId } : parameters,
-        subscriber,
-      )
+      return await super.runAgent({ ...parameters, runId }, subscriber)
     } finally {
       this.webCommandId = undefined
       this.finishReader()

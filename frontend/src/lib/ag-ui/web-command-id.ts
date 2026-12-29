@@ -9,6 +9,10 @@ export function newWebCommandId(): string {
   return 'moldy-' + digits.replace(/[\da-f]/g, (digit) => consonants[parseInt(digit, 16)])
 }
 
+export function digitFreeId(id?: string): string {
+  return id && !/\d/.test(id) ? id : newWebCommandId()
+}
+
 export const webComposerContext: NonNullable<UseAgUiRuntimeOptions['getRunContext']> = ({
   messages,
   runConfig,
