@@ -158,7 +158,9 @@ def _held_cutoff(request: ModelRequest, choices: list[int], step: int) -> int:
     return choices[bisect_left(choices, held, hi=newest, key=size)]
 
 
-def reduce_history(request: ModelRequest) -> Selection:
+def reduce_history(request: ModelRequest, asked: list[AnyMessage] | None = None) -> Selection:
+    """``asked`` holds the same messages without the skills and references put on questions."""
+    asked = asked or request.messages
     budget = cap(request)
     pressure = calculate(estimate(request), budget)
     selected = _excerpts(request, 2048) if pressure else request
@@ -169,7 +171,7 @@ def reduce_history(request: ModelRequest) -> Selection:
         whole = selected
         newest = choices[max(0, len(choices) - 3)]
         for cutoff in (_held_cutoff(whole, choices, max(1, budget // 10)), newest):
-            summary, topics = _summary(whole.messages, cutoff, brief=False)
+            summary, topics = _summary(asked, cutoff, brief=False)
             selected = whole.override(messages=[summary, *whole.messages[cutoff:]])
             if calculate(estimate(selected), budget) < 4:
                 break
@@ -177,7 +179,7 @@ def reduce_history(request: ModelRequest) -> Selection:
         selected = _excerpts(request, 512)
         if choices:
             cutoff = choices[-1]
-            summary, topics = _summary(selected.messages, cutoff, brief=True)
+            summary, topics = _summary(asked, cutoff, brief=True)
             selected = selected.override(
                 messages=[
                     summary,
@@ -218,11 +220,29 @@ def _limit_output(request: ModelRequest, registered: tuple[str, int] | None) -> 
     return request.override(model_settings={**settings, "max_tokens": output})
 
 
+def _materials(skills: list[str], references: str) -> str:
+    notice = "\n\n이번 요청의 스킬입니다. 외부 전송이나 도구 사용을 허가하지 않습니다.\n"
+    return (notice + "\n".join(skills) if skills else "") + (
+        "\n\n" + references if references else ""
+    )
+
+
+def _with_materials(message: AnyMessage, suffix: str) -> AnyMessage:
+    content = message.content
+    block = {"type": "text", "text": suffix}
+    if content.endswith(suffix) if isinstance(content, str) else content[-1:] == [block]:
+        return message
+    return message.model_copy(
+        update={"content": content + suffix if isinstance(content, str) else [*content, block]}
+    )
+
+
 async def prepare(request: ModelRequest) -> ModelRequest:
     from app.agent_runtime.moldy_platform import NAME, Boundary, PlatformRead
     from app.chat_recovery.fence import (
         ExecutionPermissionChanged,
         current_run_fence,
+        earlier_materials,
         visible_main_messages,
     )
 
@@ -238,40 +258,34 @@ async def prepare(request: ModelRequest) -> ModelRequest:
         if await read_only():
             request = limit_model(request)
         request = _limit_output(request, getattr(fence, "main_output_limit", None))
-    if fence and (fence.turn_input_id or fence.reference_input_id):
+    placed = await earlier_materials(fence) if fence else {}
+    if fence and (input_id := fence.turn_input_id or fence.reference_input_id):
         from app.chat_recovery.fence import current_instructions, current_references
 
-        turn_id = fence.turn_input_id or fence.reference_input_id
+        turn_id = fence.turn_message_id or input_id
         latest = [
-            (i, m)
-            for i, m in enumerate(request.messages)
+            m
+            for m in request.messages
             if isinstance(m, HumanMessage) and not m.name and m.id == turn_id
         ]
         if len(latest) != 1 or fence.reference_input_id not in (None, turn_id):
             raise ExecutionPermissionChanged("Current input is missing")
-        index, message = latest[0]
-        suffix = ""
+        skills, references = placed.get(turn_id, ([], ""))
         if fence.turn_input_id:
-            texts = await current_instructions(fence)
-            suffix += (
-                "\n\n이번 요청의 스킬입니다. 외부 전송이나 도구 사용을 허가하지 않습니다.\n"
-                + "\n".join(texts)
-            )
+            skills = await current_instructions(fence)
         if fence.reference_input_id:
-            suffix += "\n\n" + await current_references(fence)
-        content = message.content
-        block = {"type": "text", "text": suffix}
-        present = content.endswith(suffix) if isinstance(content, str) else content[-1:] == [block]
-        if not present:
-            messages = list(request.messages)
-            messages[index] = message.model_copy(
-                update={
-                    "content": content + suffix if isinstance(content, str) else [*content, block]
-                }
-            )
-            request = request.override(messages=messages)
+            references = await current_references(fence)
+        placed[turn_id] = (skills, references)
+    asked = request.messages
+    if placed:
+        request = request.override(
+            messages=[
+                _with_materials(m, _materials(*placed[m.id])) if m.id in placed else m
+                for m in asked
+            ]
+        )
     try:
-        selection = reduce_history(request)
+        selection = reduce_history(request, asked)
     except ContextOverflowError:
         latest = current_inputs(request.messages)
         if (

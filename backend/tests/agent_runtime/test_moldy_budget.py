@@ -170,6 +170,7 @@ async def test_overflow_records_rotation_only_if_latest_will_fit(monkeypatch, to
         contract_version=1, turn_input_id=None, reference_input_id=None, result_notice=False
     )
     monkeypatch.setattr(fence, "current_run_fence", lambda: stub)
+    monkeypatch.setattr(fence, "earlier_materials", AsyncMock(return_value={}))
     monkeypatch.setattr(fence, "visible_main_messages", AsyncMock(return_value=None))
     record = AsyncMock(return_value=True)
     monkeypatch.setattr(PlatformRead, "record", record)

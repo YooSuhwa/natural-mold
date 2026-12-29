@@ -81,6 +81,7 @@ class RunFence:
     retry_origin: MainRetry | None = field(default=None, kw_only=True)
     turn_input_id: str | None = None
     reference_input_id: str | None = None
+    turn_message_id: str | None = field(default=None, kw_only=True)
 
     def matches_chat_resume(self, cfg: AgentConfig, run_id: str | None) -> bool:
         """Only the admitted continuation may deliver a decision to its existing thread."""
@@ -196,6 +197,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         turn_input_id=(run.metadata_json or {}).get("moldy_selection_input")
         if (run.metadata_json or {}).get("moldy_turn_instructions")
         else None,
+        turn_message_id=metadata.get("moldy_fork_question"),
         selection_input_id=(run.metadata_json or {}).get("moldy_selection_input"),
         retry_origin=MainRetry(current, origin[0], origin[1])
         if isinstance(origin, list)
@@ -563,3 +565,25 @@ async def current_references(fence: RunFence) -> str:
             ValueError,
         ) as exc:
             raise ExecutionPermissionChanged("Selected references are unavailable") from exc
+
+
+async def earlier_materials(fence: RunFence) -> dict[str, tuple[list[str], str]]:
+    """Skills and references that earlier questions of this chat were sent with, by message."""
+    from fastapi import HTTPException
+
+    from app.exceptions import AppError
+    from app.services import moldy_turn_references, moldy_turn_skills
+    from app.services.execution_contract.identity import ContractError
+
+    if not (fence.main_tool_owner or fence.main_view):
+        return {}
+    async with open_run_session(fence) as db:
+        try:
+            turns = await moldy_turn_skills.earlier_turns(db, fence)
+            skills = await moldy_turn_skills.earlier(db, fence, turns)
+            references = await moldy_turn_references.earlier(db, fence, turns)
+        except (AppError, HTTPException) as exc:
+            raise ExecutionAuthorityUnavailable("Earlier materials unavailable") from exc
+        except ContractError as exc:
+            raise ExecutionPermissionChanged("Earlier materials are not readable") from exc
+    return {key: (skills.get(key, []), references.get(key, "")) for key in {*skills, *references}}

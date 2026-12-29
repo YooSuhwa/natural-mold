@@ -8,17 +8,18 @@ from uuid import UUID, uuid4
 import pytest
 from deepagents.graph import DeepAgentState
 from httpx import AsyncClient
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.moldy_access import READ_RULE
 from app.agent_runtime.moldy_budget import prepare
 from app.agent_runtime.moldy_draft_tool import tool as draft_tool
-from app.agent_runtime.moldy_platform import ReadRequest, proposal_tool
+from app.agent_runtime.moldy_platform import PlatformRead, ReadRequest, proposal_tool
 from app.agent_runtime.moldy_platform import tool as platform_tool
 from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
 from app.chat_recovery.fence import RunFence, claim_run_owner, fence_for_run, run_fence_scope
@@ -26,6 +27,7 @@ from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.skill import AgentSkillLink, Skill
 from app.schemas.chat_resource_context import ChatResourceContextRequest
 from app.schemas.moldy import MainContext
 from app.schemas.moldy_selection import ComposerRefs
@@ -46,6 +48,7 @@ from app.tenancy.checkpoint_audit import run_configurable
 from tests.agent_runtime.test_moldy_budget import prompt
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.skill_intake.test_workflow import TEXT
 from tests.test_ag_ui_command_http import _body, _endpoint
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_ag_ui_fork_branch import ForkGraphInput, ask_fork
@@ -176,6 +179,115 @@ async def sent(fence: RunFence, *messages) -> list:
         return (await prepare(prompt(list(messages)))).messages
 
 
+async def test_the_next_turn_sends_the_same_words_with_the_earlier_question(chat):
+    await chat.link()
+    first, fence = await chat.ask("무엇을 할 수 있나요?", referred=True)
+    question = HumanMessage(id=first, content="무엇을 할 수 있나요?")
+    before = await sent(fence, question)
+    assert "한글 메모" in before[0].content
+    await chat.finish(fence)
+
+    second, fence = await chat.ask("고마워요")
+    history = [question, AIMessage("답변"), HumanMessage(id=second, content="고마워요")]
+    after = await sent(fence, *history)
+    assert after[0] == before[0]
+    assert after[1:] == history[1:]
+
+
+async def test_a_chosen_skill_stays_with_its_question_until_it_changes(chat, tmp_path):
+    first, fence = await chat.ask("/memo 오늘의 메모", chosen=True)
+    question = HumanMessage(id=first, content="/memo 오늘의 메모")
+    before = await sent(fence, question)
+    assert TEXT["content"] in before[0].content
+    await chat.finish(fence)
+
+    second, fence = await chat.ask("고마워요")
+    history = [question, AIMessage("답변"), HumanMessage(id=second, content="고마워요")]
+    assert (await sent(fence, *history))[0] == before[0]
+
+    chat.check.return_value = SimpleNamespace(allowed=False)
+    assert await sent(fence, *history) == history
+    chat.check.return_value = SimpleNamespace(allowed=True)
+    assert (await sent(fence, *history))[0] == before[0]
+
+    skill = await chat.db.get_one(Skill, UUID(chat.skill))
+    (tmp_path / skill.storage_path).write_text("changed")
+    assert await sent(fence, *history) == history
+
+
+async def test_a_newer_version_of_a_skill_is_not_put_on_an_earlier_question(chat):
+    first, fence = await chat.ask("/memo 오늘의 메모", chosen=True)
+    await chat.finish(fence)
+    asked = await chat.db.get_one(ConversationRun, fence.run_id)
+    asked.metadata_json = {**asked.metadata_json, "moldy_turn_instructions": {chat.skill: "old"}}
+    second, fence = await chat.ask("고마워요")
+    history = [
+        HumanMessage(id=first, content="/memo 오늘의 메모"),
+        AIMessage("답변"),
+        HumanMessage(id=second, content="고마워요"),
+    ]
+    assert await sent(fence, *history) == history
+
+
+@pytest.mark.parametrize(
+    "belongs", ["user_id", "org_id", "tenant_id", "agent_id", "conversation_id"]
+)
+async def test_records_of_another_owner_agent_or_chat_are_not_read(chat, belongs):
+    await chat.link()
+    first, fence = await chat.ask("무엇을 할 수 있나요?", referred=True)
+    await chat.finish(fence)
+    second, fence = await chat.ask("고마워요")
+    history = [
+        HumanMessage(id=first, content="무엇을 할 수 있나요?"),
+        AIMessage("답변"),
+        HumanMessage(id=second, content="고마워요"),
+    ]
+    assert "한글 메모" in (await sent(fence, *history))[0].content
+    earlier = (
+        await chat.db.scalars(
+            select(ConversationRun).where(
+                ConversationRun.id.not_in((fence.run_id, chat.parent.id)),
+            )
+        )
+    ).one()
+    setattr(earlier, belongs, uuid4())
+    await chat.db.commit()
+    assert await sent(fence, *history) == history
+
+
+async def test_an_unlinked_reference_is_left_out_without_stopping_the_chat(chat):
+    await chat.link()
+    first, fence = await chat.ask("무엇을 할 수 있나요?", referred=True)
+    await chat.finish(fence)
+    second, fence = await chat.ask("고마워요")
+    history = [
+        HumanMessage(id=first, content="무엇을 할 수 있나요?"),
+        AIMessage("답변"),
+        HumanMessage(id=second, content="고마워요"),
+    ]
+    assert "한글 메모" in (await sent(fence, *history))[0].content
+    await chat.db.delete((await chat.db.scalars(select(AgentSkillLink))).one())
+    await chat.db.commit()
+    assert await sent(fence, *history) == history
+
+
+async def test_a_topic_excerpt_leaves_out_the_text_put_on_the_question(chat, monkeypatch):
+    first, fence = await chat.ask("/memo 오늘의 메모", chosen=True)
+    await chat.finish(fence)
+    second, fence = await chat.ask("고마워요")
+    history = [HumanMessage(id=first, content="/memo 오늘의 메모"), AIMessage("답변 " * 2000)]
+    for number in range(4):
+        history += [HumanMessage(id=f"q{number}", content="다음"), AIMessage("답변 " * 600)]
+    history.append(HumanMessage(id=second, content="고마워요"))
+    monkeypatch.setattr(PlatformRead, "record", AsyncMock(return_value=True))
+    reading = prompt(history, limit=8_000).override(tools=[platform_tool(AsyncMock())])
+    with run_fence_scope(fence):
+        summary = (await prepare(reading)).messages[0]
+    assert "주제 발췌" in summary.content
+    assert "/memo 오늘의 메모" in summary.content
+    assert "이번 요청의 스킬" not in summary.content
+
+
 @dataclass
 class Branches:
     """Run edits and new answers of the chat through the public command and a real graph."""
@@ -245,6 +357,29 @@ async def branches(chat, monkeypatch, detached_reader, concurrent_sqlite_session
     builder.add_edge(START, "answer")
     builder.add_edge("answer", END)
     return Branches(chat, builder.compile(checkpointer=saver), saver, started)
+
+
+async def test_a_skill_follows_its_question_through_an_edit_and_a_new_answer(chat, branches):
+    first, fence = await chat.ask("/memo 오늘의 메모", chosen=True)
+    await branches.answer(fence.run_id, [HumanMessage(id=first, content="/memo 오늘의 메모")])
+    await chat.finish(fence)
+
+    head, *_, start = await branches.points()
+    edit = {"role": "user", "id": "edited", "content": "/memo 내일의 메모"}
+    run, fence, history = await branches.start("edit", start, head, [edit])
+    edited = await sent(fence, *history.value)
+    assert [m.content for m in history.value] == ["/memo 내일의 메모"]
+    assert TEXT["content"] in edited[0].content
+    await branches.settle(run, history)
+
+    head, before_answer, *_ = await branches.points()
+    run, fence, history = await branches.start("regenerate", before_answer, head, [])
+    assert await sent(fence, *history.value) == edited
+    await branches.settle(run, history)
+
+    last, fence = await chat.ask("고마워요")
+    later = [*history.value, AIMessage("답변"), HumanMessage(id=last, content="고마워요")]
+    assert (await sent(fence, *later))[0] == edited[0]
 
 
 @pytest.fixture

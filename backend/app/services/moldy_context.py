@@ -293,6 +293,7 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
         return
     reference_pin = None
     parent = None
+    question = (run.metadata_json or {}).get("moldy_fork_question")
     if run.source == "resume" and run.parent_run_id:
         parent = await db.get(ConversationRun, run.parent_run_id)
         if not parent or parent.conversation_id != run.conversation_id:
@@ -306,6 +307,7 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
         ):
             raise stale_context()
         choice_id = (parent.metadata_json or {}).get("moldy_selection_input")
+        question = (parent.metadata_json or {}).get("moldy_fork_question")
         current_tools = (parent.metadata_json or {}).get("moldy_main_tools_v1") is True
         origin = (parent.metadata_json or {}).get("moldy_fork_origin")
         marker = (parent.metadata_json or {}).get("moldy_fork_branch") or (
@@ -390,6 +392,7 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
         **(run.metadata_json or {}),
         **({"moldy_selection_input": choice_id} if choice_id else {}),
         **({"moldy_fork_origin": origin} if origin else {}),
+        **({"moldy_fork_question": question} if question else {}),
         **({"moldy_turn_instructions": skill_pins} if skill_pins else {}),
         **({"moldy_turn_references": reference_pin} if reference_pin else {}),
         NAME: marker,

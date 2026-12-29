@@ -7,6 +7,7 @@ from app.authz.conversation_input_scope import owned_input_predicate
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import RunFence, lock_run_fence
 from app.error_codes import conversation_not_found
+from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.schemas.chat_resource_context import FrozenChatResourceContext
@@ -103,3 +104,49 @@ async def references(db: AsyncSession, fence: RunFence) -> str:
     checked = await checked_references(policy, frozen, direction="egress")
     await lock_run_fence(db, fence)
     return resource_context_text(FrozenChatResourceContext.model_validate(checked))
+
+
+async def earlier(db: AsyncSession, fence: RunFence, turns: list[dict]) -> dict[str, str]:
+    """Give each earlier question the stored references it was sent with, if still readable."""
+    from fastapi import HTTPException
+
+    from app.conversation_gate.policy import read_private_text_policy
+    from app.conversation_gate.web_content import checked_references
+    from app.services.chat_resource_context import ChatResourceContextResolver
+    from app.services.chat_resource_context_errors import ResourceContextNotFoundError
+    from app.services.chat_resource_context_sources import ResourceContextScope
+    from app.skills.execution import execution_plans
+
+    agent_id = fence.main_tool_owner or fence.main_view
+    pinned = {
+        pin["input_id"]: pin
+        for meta in turns
+        if isinstance(pin := meta["moldy_turn_references"], dict)
+    }
+    pinned.pop(fence.reference_input_id, None)
+    if not pinned or not agent_id:
+        return {}
+    await execution_plans.authorize(db, fence, "read")
+    run = await lock_run_fence(db, fence)
+    policy = await read_private_text_policy(db, fence.tenant.tenant_id)
+    scope = ResourceContextScope(fence.tenant, agent_id, run.conversation_id)
+    placed: dict[str, str] = {}
+    for question, pin in pinned.items():
+        queued = await _input(db, fence.tenant, run, question)
+        if not queued or str(queued.run_id) != pin["origin_id"]:
+            continue
+        try:
+            frozen = frozen_resource_context_from_payload(queued.input_payload)
+            if not frozen or pin["digest"] != ag_ui_request_digest(frozen.model_dump(mode="json")):
+                continue
+            await ChatResourceContextResolver(db, scope).reauthorize(frozen)
+            checked = await checked_references(policy, frozen, direction="egress")
+            placed[question] = resource_context_text(
+                FrozenChatResourceContext.model_validate(checked)
+            )
+        except (ResourceContextNotFoundError, ValueError):
+            continue
+        except (AppError, HTTPException) as exc:
+            if (exc.status if isinstance(exc, AppError) else exc.status_code) >= 500:
+                raise
+    return placed
