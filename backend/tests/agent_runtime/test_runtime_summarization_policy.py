@@ -84,7 +84,7 @@ def test_auto_uses_complete_deepagents_defaults_without_overriding_omitted_keys(
     assert middleware._backend is backend
     expected_trigger = ("fraction", 0.85) if uses_profile_defaults else ("tokens", 170_000)
     expected_keep = ("fraction", 0.10) if uses_profile_defaults else ("messages", 6)
-    expected_truncate_trigger = ("fraction", 0.85) if uses_profile_defaults else ("messages", 20)
+    expected_truncate_trigger = ("fraction", 0.85) if uses_profile_defaults else ("tokens", 170_000)
     expected_truncate_keep = ("fraction", 0.10) if uses_profile_defaults else ("messages", 20)
     assert middleware._lc_helper.trigger == expected_trigger
     assert middleware._lc_helper.keep == expected_keep

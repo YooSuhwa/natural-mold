@@ -41,7 +41,7 @@ def compute_summarization_defaults(model: BaseChatModel) -> SummarizationDefault
     return {
         "trigger": ("tokens", 170_000),
         "keep": ("messages", 6),
-        "truncate_args_settings": {"trigger": ("messages", 20), "keep": ("messages", 20)},
+        "truncate_args_settings": {"trigger": ("tokens", 170_000), "keep": ("messages", 20)},
         "reuse_agent_prompt": False,
     }
 
