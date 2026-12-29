@@ -252,7 +252,6 @@ AS_RETURNED = pytest.mark.parametrize(
         '{"password:": "", "page": 2}',
         "비밀번호: 관리자 초기화 → INC0012345 티켓 참고",
         "비밀번호: 변경 완료 → INC0012345",
-        "비밀번호: 변경 완료 → harbor2231 서버부터 적용",
         "비밀번호: 이미지 변경 → nginx@1.27.3",
         "비밀번호: 강조 색 변경 → #3f9a1c",
         "비밀번호: 문의 → #help-desk-2026",
@@ -392,7 +391,6 @@ AS_RETURNED = pytest.mark.parametrize(
         "Password:\n(venv) ops2@web01:~$ ls",
         "Password:\nbash-4.2# id",
         "Password: servers below are excluded.\n- user01",
-        "Password: deprecated, kerberos5 clients only",
         "Password: see below, Table2-1",
         "비밀번호: 아래 계정은 비밀번호를 바꿔야 합니다.\n- kim2024\n- lee2023",
         "비밀번호: 아래 PR에 반영했습니다.\n- orders-api#482",
@@ -407,6 +405,29 @@ AS_RETURNED = pytest.mark.parametrize(
         "비밀번호: 재설정 요청 → SM-S928N",
         "패스워드: 규칙 강화 → Q1-2027 적용",
         "API 키: 검증 실패 → E40125 오류",
+        "비밀번호: 변경 완료 → 3f9a1c2 커밋 참고",
+        "비밀번호: 재설정 완료 → OPS2231 티켓",
+        "계정: ops_admin2 | 비밀번호: 별도 공유 | 담당: kim2024",
+        "| 비밀번호: 없음 | 계정: ops_admin2 |",
+        "비밀번호: 별도 공유 → 문의: kim2024",
+        "비밀번호: 정책 변경 → 창구: kim2024",
+        "비밀번호: 정책 변경 | region = kim2024",
+        "비밀번호: 매월 변경, 창구 | kim2024",
+        "비밀번호: 매월 변경 / 창구 | kim2024",
+        "비밀번호: 매월 변경. 창구 | kim2024",
+        "비밀번호: 매월 변경 - 창구 | kim2024",
+        "비밀번호: 변경 완료 → web-prod-01:\n- 재시작 완료",
+        "비밀번호: 오류 5회 시 잠김 | 창구 kim2024",
+        "비밀번호: 부서별.\n감사합니다.",
+        "비밀번호: 재설정 필요 | 최종 수정: kim2024",
+        "비밀번호: 별도 공유, 시리얼 | R9TX30ABCDE",
+        "비밀번호: 변경 완료 | SSID=HC_5G_A1B2",
+        "비밀번호: 변경 완료 | commit=a1b2c3d4",
+        "Password: not required | user=kim2024",
+        "비밀번호: 미변경 계정 목록\n- kim2024\n- lee2023",
+        "비밀번호: 초기화 대상 목록\n- user1023",
+        "비밀번호: 아래 장비 목록을 확인하세요\n- 운영: ap2024",
+        "Password: these are rotated every quarter.\n- ldap-kr-01",
     ],
 )
 def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[str], str]) -> None:
@@ -606,6 +627,20 @@ def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[
         ("비밀번호: 아래와 같습니다.\n| 본사 | Zx81kLmN2pQ9 |", "Zx81kLmN2pQ9"),
         ("비밀번호: 재설정 → 2023-copper", "2023-copper"),
         ("비밀번호: 정책 변경 | harbor2231 |", "harbor2231"),
+        ("비밀번호: 변경 완료 | 관리자: harbor2231", "harbor2231"),
+        ("비밀번호: 변경 완료 → KIM2024 이슈 없음", "KIM2024"),
+        ("비밀번호: 재설정 필요 (예: Summer2026)", "Summer2026"),
+        ("비밀번호: 아래 변경 내역\n- 운영 서버: harbor2231", "harbor2231"),
+        ("비밀번호: 변경 목록입니다.\n- 운영 서버: harbor2231", "harbor2231"),
+        ("Password: here are the new passwords\n- 운영 서버: harbor2231", "harbor2231"),
+        ("비밀번호: 아래와 같습니다\n- 빌드: Falcon%8812", "Falcon%8812"),
+        ("비밀번호: 아래와 같습니다\n- BUILD=Rk7!mZq2Lp", "Rk7!mZq2Lp"),
+        ("비밀번호: 변경 완료 → Harbor=!2231", "Harbor=!2231"),
+        (
+            "API 키: 확인 " * 6 + "비밀번호: 서버별 목록\n- 운영: harbor2231",
+            "harbor2231",
+        ),
+        ("비밀번호: 정책 변경 (Falcon=8812!)", "Falcon=8812!"),
         ("비밀번호: 아래와 같습니다.\nharbor2231", "harbor2231"),
         ("비밀번호:\nharbor2231 / 다음 주 만료", "harbor2231"),
         ("비밀번호:\nharborv2", "harborv2"),
@@ -672,6 +707,24 @@ def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[
         ("- 비밀번호: 서버별 목록\n- 운영 서버: harbor2231", "harbor2231"),
         ("비밀번호: 아래 계정으로 로그인해 주세요\nadmin:hanbit12", "hanbit12"),
         ("비밀번호:\nHanbit2024#", "Hanbit2024#"),
+        ("비밀번호: 은하수별\n- 계정: admin", "은하수별"),
+        ("비밀번호: 변경 완료 → harbor2231 서버부터 적용", "harbor2231"),
+        ("비밀번호: 변경 완료 → moonstone81 참고 부탁드립니다", "moonstone81"),
+        ("비밀번호: 변경 완료 → moonstone81 오류 없음", "moonstone81"),
+        ("비밀번호: 변경 완료 → facade2024 서버 공통", "facade2024"),
+        ("비밀번호: 재설정 완료 (topaz-3391 계정은 그대로)", "topaz-3391"),
+        ("Password: deprecated → harbor2231 service only", "harbor2231"),
+        ("비밀번호: 별도 공유 (new=harbor2231)", "harbor2231"),
+        ("Password: not required, temp=harbor2231", "harbor2231"),
+        ("비밀번호: 정책 변경 | new=harbor2231 |", "harbor2231"),
+        ("비밀번호: 아래와 같습니다\n- 슬랙 채널: Falcon!8812", "Falcon!8812"),
+        ("비밀번호: 아래와 같습니다\n- 빌드: Falcon!8812", "Falcon!8812"),
+        ("비밀번호: 변경 내역\n- 본사: Xk29!aabQ7z", "Xk29!aabQ7z"),
+        ("비밀번호: 요청하신 목록입니다.\n- 본사: Xk29!aabQ7z", "Xk29!aabQ7z"),
+        ("Password: here are the values\n- HQ: Xk29!aabQ7z", "Xk29!aabQ7z"),
+        ("비밀번호: 신규발급분\n- 운영: harbor2231", "harbor2231"),
+        ("서버 목록 비밀번호: 아래와 같습니다\n- harbor2231", "harbor2231"),
+        ("비밀번호: 계정 목록\n- admin: Xk29!aabQ7z", "Xk29!aabQ7z"),
     ],
 )
 def test_the_credential_itself_is_still_a_secret(
@@ -689,6 +742,78 @@ def test_the_credential_itself_is_still_a_secret(
 def test_only_the_value_of_a_named_item_is_hidden(row: str, name: str) -> None:
     listed = "비밀번호: 서버별 목록\n" + row.format(name, "Xk29!aabQ7z")
     assert mask_secret_spans(listed) == listed.replace("Xk29!aabQ7z", "[비밀값]")
+
+
+def test_what_a_hidden_value_spells_says_nothing_of_the_list_below() -> None:
+    masked = "비밀번호: [비밀값]\n- DB: R9TX30ABCDE"
+    assert mask_secret_spans(masked.replace("[비밀값]", "은하수별2024")) == masked
+    assert mask_secret_spans(masked) == masked
+
+
+@pytest.mark.parametrize("fence", ["", "```text\n"], ids=["list", "fenced"])
+@pytest.mark.parametrize(
+    "head",
+    [
+        "비밀번호: 지점별",
+        "비밀번호: (서버별)",
+        "비밀번호: 고객사별로",
+        "API 키: 서비스별:",
+        "Password: below",
+        "Password: see below.",
+        "Password: as follows:",
+        "Password: (per site)",
+    ],
+)
+def test_a_line_that_only_heads_a_list_is_shown_and_the_list_is_hidden(
+    head: str, fence: str
+) -> None:
+    listed = f"{head}\n{fence}- 본사: {{}}\n- 판교: {{}}\n"
+    written = listed.format("Xk29!aabQ7z", "Kp83!zzwR4t")
+    assert mask_secret_spans(written) == listed.format("[비밀값]", "[비밀값]")
+
+
+@pytest.mark.parametrize("state", ["변경 완료", "없음"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "담당",
+        "담당자명",
+        "문의",
+        "연락처",
+        "작성자",
+        "계정",
+        "아이디",
+        "부서",
+        "소속",
+        "사번",
+        "서버 이름",
+        "호스트",
+        "기기",
+        "장비",
+        "기종",
+        "모델",
+        "티켓 번호",
+        "Owner",
+        "username",
+        "account",
+        "hostname",
+        "server",
+        "model",
+        "ticket",
+        "requested by",
+    ],
+)
+def test_another_thing_on_the_line_of_a_password_is_no_password(name: str, state: str) -> None:
+    line = f"비밀번호: {state} | {name}: kim2024"
+    assert mask_secret_spans(line) == line
+
+
+@pytest.mark.parametrize("place", ["VPN", "DB", "admin"])
+@pytest.mark.parametrize(
+    "line", ["비밀번호: 변경 완료 | {}={}", "비밀번호: 없음 ({}={})", "Password: see wiki; {}={}"]
+)
+def test_a_password_named_for_its_place_is_hidden(line: str, place: str) -> None:
+    assert "harbor2231" not in mask_secret_spans(line.format(place, "harbor2231"))
 
 
 @pytest.mark.parametrize(
@@ -996,6 +1121,10 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "비밀번호: " + " " * 20_000,
         "비밀번호:\n" + "\t" * 20_000 + "x",
         "비밀번호: 변경 완료 (" + "분기별" * 90 + " x",
+        "비밀번호: " + "분기별로 다름 " * 24 + "x",
+        "비밀번호: 변경 완료 → a" + "1" * 20_000 + " 서버",
+        "비밀번호: 변경 완료 → " + "a1" * 10_000 + " 서버",
+        ("비밀번호: 변경 " * 30 + "\n" + "- 서버: web-prod-01\n" * 199) * 4,
     ],
     ids=[
         "spaces",
@@ -1028,6 +1157,10 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "spaces after a label",
         "tabs below a label",
         "one word",
+        "one note",
+        "one number",
+        "letters and digits",
+        "labels above a list",
     ],
 )
 def test_judging_a_value_stays_linear_on_a_long_line(text: str) -> None:
@@ -1307,6 +1440,20 @@ async def test_a_list_longer_than_the_window_is_streamed_as_the_whole_answer_rea
         assert "끝. 끝." in shown and not any(value in whole for value in values)
 
 
+@pytest.mark.parametrize("template", ["kr-minimum", "common-basic", "kr-default"])
+@pytest.mark.parametrize("head", ["비밀번호: 지점별", "Password: (per site)"])
+async def test_a_long_list_below_a_mere_heading_is_streamed_as_the_whole_answer_reads(
+    head: str, template: str
+) -> None:
+    values = [f"t{hashlib.shake_256(bytes([n])).hexdigest(3)}XgHD" for n in range(30)]
+    rows = "".join(f"- {('본사', '판교', '부산')[n % 3]}: {v}\n" for n, v in enumerate(values))
+    answer = f"접속 정보입니다.\n{head}\n{rows}" + "끝. " * 200
+    whole = mask_secret_spans(answer)
+    shown = await _in_pieces(answer, BUILTIN_TEMPLATES[template])
+    assert head in whole and whole.count("[비밀값]") == len(values)
+    assert "끝. 끝." in shown and whole.startswith(shown)
+
+
 @pytest.mark.parametrize(
     ("template", "step"), [("kr-minimum", 10), ("common-basic", 2), ("kr-default", 40)]
 )
@@ -1358,11 +1505,15 @@ def test_an_answer_is_read_again_from_a_bounded_part_of_what_is_shown(shown: str
 @pytest.mark.parametrize("label", ["비밀번호:", "API 키 :", "비밀번호: 서버별 목록"])
 async def test_a_list_is_hidden_wherever_its_answer_is_parted(label: str, template: str) -> None:
     values = [f"Xk{n}!{hashlib.shake_256(bytes([n])).hexdigest(6)}" for n in range(14)]
-    rows = "".join(f"- 운영: {value}\n" for value in values)
+    rows = "".join(
+        f"- {('운영', '신규 (ops-01)')[n % 2]}: {value}\n" for n, value in enumerate(values)
+    )
     answer = "설명입니다. " * 20 + f"\n{label}\n{rows}" + "끝. " * 90
+    whole = mask_secret_spans(answer)
+    assert not any(value in whole for value in values)
     for at in range(answer.index(label), answer.index("끝.")):
         shown = await _in_pieces((answer[:at], answer[at:]), BUILTIN_TEMPLATES[template])
-        assert "끝. 끝." in shown and not any(value[:6] in shown for value in values), at
+        assert "끝. 끝." in shown and whole.startswith(shown), at
 
 
 @pytest.mark.parametrize("seed", range(6))

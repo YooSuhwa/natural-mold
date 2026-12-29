@@ -892,14 +892,14 @@ def _fields(text: str, after: Callable[[int], int] = lambda _: 0) -> _Fields:
     for match in _matches(_AWS_KEY_BELOW, text, after):
         fields["value below", match.start()] = [match.span(1)]
     for match in _matches(_LABEL, text, after):
-        at, end, label, unset = match.start(), match.end(), match[0], None
+        at, end, label, explained = match.start(), match.end(), match[0], None
         if ("value", at) not in fields and not _QUOTED_TWICE.match(text, end):
             fields["value", at] = in_open_quote(text, end, label)
         if label.endswith("=") and not _QUOTED_BELOW.match(text, end):
             if _NEXT_SETTING.match(text, end):
                 continue
-            unset = True
-        if spans := below_label(text, end, label, explained=unset):
+            explained = True
+        if spans := below_label(text, end, label, explained=explained):
             fields["value below", at] = spans
     for match in _matches(_QUOTED_LABEL, text, after):
         at, end = match.start(), match.start(1)
