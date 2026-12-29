@@ -11,7 +11,7 @@ from typing import Any, Required, TypedDict, TypeGuard
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
-from app.agent_runtime.protocol_usage_normalization import estimated_usage_cost
+from app.agent_runtime.protocol_usage_normalization import cache_writes, estimated_usage_cost
 from app.schemas.conversation import MessageResponse, TokenUsageBreakdown
 from app.schemas.conversation_graph_input import agent_inbox_metadata, public_steer_metadata
 from app.schemas.conversation_refs import JsonValue
@@ -231,10 +231,8 @@ def extract_usage_breakdown(
     재사용. user/tool 메시지나 usage_metadata가 없는 chunk는 ``None``.
 
     단가가 주어지면 ``estimated_cost`` 도 함께 채운다. ``input_tokens``는
-    LangChain 1.x에서 cache 토큰을 모두 포함한 총 input이므로 단순히
-    ``prompt × cost_per_input + completion × cost_per_output``로 계산.
-    cache_read는 정확한 단가가 다를 수 있으나 fetch 경로의 표시값은 근사로
-    충분 (정확한 누적은 Daily Spend / token_usages가 별도 path로 추적).
+    LangChain 1.x에서 cache 토큰을 모두 포함한 총 input이므로, ``InputRate``가
+    아는 캐시 단가로 읽기와 쓰기를 따로 계산해 하루 합계와 맞춘다.
     """
     meta = getattr(msg, "usage_metadata", None)
     if not meta:
@@ -242,7 +240,7 @@ def extract_usage_breakdown(
     input_details = meta.get("input_token_details") or {}
     prompt = int(meta.get("input_tokens", 0))
     completion = int(meta.get("output_tokens", 0))
-    cache_creation = int(input_details.get("cache_creation", 0))
+    cache_creation = cache_writes(meta)[0]
     cache_read = int(input_details.get("cache_read", 0))
     if prompt == 0 and completion == 0 and cache_creation == 0 and cache_read == 0:
         return None
@@ -256,6 +254,8 @@ def extract_usage_breakdown(
             meta,
             prompt_tokens=prompt,
             completion_tokens=completion,
+            cache_creation_tokens=cache_creation,
+            cache_read_tokens=cache_read,
             cost_per_input_token=cost_per_input_token,
             cost_per_output_token=cost_per_output_token,
         ),

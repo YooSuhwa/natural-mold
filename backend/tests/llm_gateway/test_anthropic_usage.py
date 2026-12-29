@@ -217,4 +217,4 @@ async def test_cache_creation_broken_down_by_ttl_is_counted_once(
         async for _ in model("anthropic", notes).astream("가상 재고"):
             pass
     [outcome] = notes.closed
-    assert outcome.usage == Usage(14, 3, 2, 5)
+    assert outcome.usage == Usage(14, 3, 2, 5, cache_write_hour=3)

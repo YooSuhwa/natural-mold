@@ -104,6 +104,7 @@ def usage_of(message: Any) -> Usage | None:
         created or five_minutes + one_hour,
         None if cost is None else Decimal(cost) / 10**8,
         (getattr(message, "response_metadata", None) or {}).get("model_name"),
+        one_hour,
     )
 
 
@@ -566,6 +567,7 @@ class GatewayGuard(LeaseSendGuard):
             known.cache_read if known else 0,
             known.cache_write if known else 0,
             provider_cost=known.provider_cost if known else None,
+            cache_write_hour=known.cache_write_hour if known else 0,
         )
         return Outcome(
             "cancelled" if cancelled else "failed",

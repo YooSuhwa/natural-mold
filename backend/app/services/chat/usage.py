@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.protocol_usage_normalization import InputRate
 from app.authz.conversation_run_scope import settled_chat_charge_predicate
 from app.models.agent import Agent
 from app.models.conversation import Conversation
@@ -37,7 +38,12 @@ async def _resolve_agent_model_pricing(
     받으면 ``estimated_cost``를 채우지 않는다.
     """
     result = await db.execute(
-        _select(Model.cost_per_input_token, Model.cost_per_output_token)
+        _select(
+            Model.cost_per_input_token,
+            Model.cost_per_output_token,
+            Model.cost_per_cache_read_token,
+            Model.cost_per_cache_write_token,
+        )
         .join(Agent, Agent.model_id == Model.id)
         .where(Agent.id == conversation.agent_id)
         .limit(1)
@@ -45,9 +51,9 @@ async def _resolve_agent_model_pricing(
     row = result.first()
     if row is None:
         return None, None
-    cost_in, cost_out = row
+    cost_in, cost_out, cache_read, cache_write = row
     return (
-        float(cost_in) if cost_in is not None else None,
+        InputRate.of(cost_in, cache_read=cache_read, cache_write=cache_write),
         float(cost_out) if cost_out is not None else None,
     )
 

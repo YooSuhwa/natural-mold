@@ -40,6 +40,7 @@ from app.team.model_budget import delivery_reservation
 from app.tenancy.company_charges import accounting
 
 from .contracts import (
+    ONE_HOUR_WRITE,
     BudgetExceeded,
     CallSpec,
     Failure,
@@ -71,10 +72,13 @@ def price(route: Route, usage: Usage) -> tuple[Decimal, str]:
     plain = max(0, usage.tokens_in - usage.cache_read - usage.cache_write)
     read = route.input_price if route.cache_read_price is None else route.cache_read_price
     write = route.input_price if route.cache_write_price is None else route.cache_write_price
+    hour = min(usage.cache_write_hour, usage.cache_write)
+    hour_write = write if route.cache_write_price is None else route.input_price * ONE_HOUR_WRITE
     total = (
         plain * route.input_price
         + usage.cache_read * read
-        + usage.cache_write * write
+        + (usage.cache_write - hour) * write
+        + hour * hour_write
         + usage.tokens_out * route.output_price
     )
     return total.quantize(UNIT, ROUND_UP), "catalog"

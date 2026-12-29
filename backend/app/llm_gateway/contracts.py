@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 from app.execution_digest import digest
 
 Sent = Literal["no", "maybe"]
+ONE_HOUR_WRITE = 2
+"""How many plain input tokens a token costs that stays in the cache for an hour."""
 
 if TYPE_CHECKING:
     from app.credentials.balance_notices import BalanceNotice
@@ -117,6 +119,8 @@ class Usage:
     cache_write: int = 0
     provider_cost: Decimal | None = None
     response_model: str | None = None
+    cache_write_hour: int = 0
+    """The part of ``cache_write`` that stays for an hour."""
 
 
 @dataclass(slots=True)

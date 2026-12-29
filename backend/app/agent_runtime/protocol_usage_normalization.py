@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, TypedDict
+from typing import Any, Self, TypedDict
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent
+from app.llm_gateway.contracts import ONE_HOUR_WRITE
 
 MAX_STORED_TOKENS = (1 << 31) - 1
 
@@ -131,6 +132,7 @@ def usage_candidate_from_mapping(
         "cache_creation_tokens",
         strict=bounded_usage,
     )
+    cache_creation_tokens = cache_creation_tokens or cache_writes(usage)[0]
     cache_read_tokens = _nonnegative_int_from_mappings(
         (input_details, prompt_details, usage),
         "cache_read",
@@ -154,6 +156,8 @@ def usage_candidate_from_mapping(
         usage,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
+        cache_creation_tokens=cache_creation_tokens,
+        cache_read_tokens=cache_read_tokens,
         cost_per_input_token=cost_per_input_token,
         cost_per_output_token=cost_per_output_token,
         bounded_usage=bounded_usage,
@@ -260,29 +264,76 @@ def _nonnegative_int_from_mappings(
     return 0
 
 
+class InputRate(float):
+    """The price of a plain input token that also knows what cached tokens cost."""
+
+    cache_read: float | None = None
+    cache_write: float | None = None
+
+    @classmethod
+    def of(cls, plain: Any, *, cache_read: Any = None, cache_write: Any = None) -> Self | None:
+        if plain is None:
+            return None
+        rate = cls(plain)
+        rate.cache_read = None if cache_read is None else float(cache_read)
+        rate.cache_write = None if cache_write is None else float(cache_write)
+        return rate
+
+
+def cache_writes(usage: Mapping[str, Any]) -> tuple[int, int]:
+    """All cache writes, and the part that stays for an hour.
+
+    LangChain leaves the total at zero once the provider tells the two apart.
+    """
+    details = _mapping_value(usage.get("input_token_details"))
+    total, five_minutes, hour = (
+        value if type(value := details.get(key)) is int and value > 0 else 0
+        for key in ("cache_creation", "ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+    )
+    total = total or five_minutes + hour
+    return total, min(hour, total)
+
+
+def _input_cost(rate: float, tokens: int, *, read: int, written: int, hour: int) -> float:
+    """The same sum as the ledger's ``price``."""
+    read_rate, write_rate = getattr(rate, "cache_read", None), getattr(rate, "cache_write", None)
+    return (
+        max(0, tokens - read - written) * rate
+        + read * (rate if read_rate is None else read_rate)
+        + (written - hour) * (rate if write_rate is None else write_rate)
+        + hour * (rate if write_rate is None else rate * ONE_HOUR_WRITE)
+    )
+
+
 def estimated_usage_cost(
     usage: Mapping[str, Any],
     *,
     prompt_tokens: int,
     completion_tokens: int,
+    cache_creation_tokens: int = 0,
+    cache_read_tokens: int = 0,
     cost_per_input_token: float | None,
     cost_per_output_token: float | None,
     bounded_usage: bool = False,
 ) -> float | None:
-    """Use catalog rates only when they cover all tokens, or use a reported total."""
+    """Take the gateway's price, else catalog rates that cover all tokens, else a reported total."""
+    reported = usage.get("moldy_cost_usd_e8")
+    if type(reported) is int and 0 <= reported < 999_999_999_950:
+        return reported / 100_000_000
     has_rates = (
         (cost_per_input_token is not None or cost_per_output_token is not None)
         and (not prompt_tokens or cost_per_input_token is not None)
         and (not completion_tokens or cost_per_output_token is not None)
     )
     if has_rates and (cost_per_input_token or cost_per_output_token):
-        cost = (prompt_tokens * (cost_per_input_token or 0)) + (
-            completion_tokens * (cost_per_output_token or 0)
-        )
+        cost = _input_cost(
+            cost_per_input_token or 0,
+            prompt_tokens,
+            read=cache_read_tokens,
+            written=cache_creation_tokens,
+            hour=cache_writes(usage)[1],
+        ) + completion_tokens * (cost_per_output_token or 0)
         return round(cost, 8) if cost > 0 else 0.0
-    reported = usage.get("moldy_cost_usd_e8")
-    if type(reported) is int and 0 <= reported < 999_999_999_950:
-        return reported / 100_000_000
     if has_rates:
         return 0.0
     return _nonnegative_float(usage, "estimated_cost", "cost_usd", bounded=bounded_usage)
