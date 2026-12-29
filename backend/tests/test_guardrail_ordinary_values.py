@@ -234,6 +234,7 @@ AS_RETURNED = pytest.mark.parametrize(
         "비밀번호: 정책 변경 → 2026-12-ab",
         "비밀번호: 재설정됨 → 3f9a1c2 서버에서 확인",
         "비밀번호: 정책 변경 → 운영 web-prod-01",
+        "비밀번호: 정책 변경 → hanbit-stg-01",
         "비밀번호: 형식 변경 → [A-Z]{4}[0-9]{4}",
         "비밀번호: 형식 변경 → [a-z]\\d{4}",
         "비밀번호:\n^(?=.*[A-Z]).{8,}$",
@@ -293,6 +294,16 @@ AS_RETURNED = pytest.mark.parametrize(
         'api_key:\n  os.environ["OPENAI_API_KEY2"]',
         "API_KEY=\nBUILD_TAG=Zx81kLmN2pQ9",
         "PASSWORD=\nkim2024",
+        "비밀번호:\n호스트: orders-db.c9akciq3xyz.ap-northeast-2.rds.amazonaws.com",
+        "비밀번호: 별도 공유\n주소: cluster0.a1b2c.mongodb.net",
+        "비밀번호: 별도 공유\n모델: qwen2.5:14b",
+        "비밀번호: 별도 공유\n인스턴스: i-0a1b2c3d4e5f67890",
+        "비밀번호: 담당자에게 문의\n파드: orders-api-7d9f8b6c5-x2k4q",
+        "비밀번호: 별도 문의\n예) Abcd1234!",
+        "API 키: 별도 공유\ntrace 4bf92f3577b34da6a3ce929d0e0e4736",
+        "api_key:\n  model: gpt-4o-2024-08-06",
+        "Password:\nops@bastion-01:~$ docker compose restart app2",
+        "비밀번호: 해시 방식 변경 → pbkdf2-sha256",
     ],
 )
 def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[str], str]) -> None:
@@ -455,6 +466,9 @@ def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[
         ("비밀번호: 정책 변경 → hanbit2247(초기)", "hanbit2247"),
         ("비밀번호: 정책 변경 → 담당자에게 받은 값: hanbit2247", "hanbit2247"),
         ("비밀번호: 신규발급분\nXk29!aabQ7z", "Xk29!aabQ7z"),
+        ("비밀번호:\n• hanbit2247", "hanbit2247"),
+        ("비밀번호:\n1) hanbit2247", "hanbit2247"),
+        ("비밀번호:\n2. hanbit2247 로 바꿨습니다", "hanbit2247"),
         ("비밀번호: 변경 완료 → Harbor!2231\n요청 req_7Kq2mZx9 처리", "Harbor!2231"),
         ("API 키: 만료되어 교체함 → RldYaYDxJKYQUIH7", "RldYaYDxJKYQUIH7"),
         ("비밀번호: hunter22 / 예비 falcon8812", "falcon8812"),
@@ -475,6 +489,15 @@ def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[
         ("PASSWORD=\nXk29!aabQ7z", "Xk29!aabQ7z"),
         ("API_KEY=\n운영 Zx81kLmN2pQ9", "Zx81kLmN2pQ9"),
         ('X-API-Key:\ncurl -H "X-API-Key: ' + 'Zx81kLmN2pQ9"', "Zx81kLmN2pQ9"),
+        ("비밀번호: 변경 완료 → HARBOR-2231", "HARBOR-2231"),
+        ("비밀번호: 변경 완료 → harbor-prod-01, 확인 부탁드려요", "harbor-prod-01"),
+        ("비밀번호:\n아래와 같이 바꿨습니다. Xk29@aabQ7z", "Xk29@aabQ7z"),
+        ("비밀번호:\nsvc_app / Xk29@aabQ7z", "Xk29@aabQ7z"),
+        ("password:\n  value: Harbor@2231", "Harbor@2231"),
+        ("password: changed, see below\nNew one is Xk29@aabQ7z for now.", "Xk29@aabQ7z"),
+        ("비밀번호:\n- 운영: [비밀값]\n- 개발: Falcon!8812", "Falcon!8812"),
+        ("비밀번호:\n운영 서버: Harbor!2231\n개발 서버: Falcon!8812", "Falcon!8812"),
+        ("비밀번호:\n(운영) Harbor!2231\n(개발) Falcon!8812", "Falcon!8812"),
     ],
 )
 def test_the_credential_itself_is_still_a_secret(
@@ -757,6 +780,7 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "비밀번호: 설명합니다 → " * 4_000,
         "비밀번호:\n" + "*" * 20_000 + " x",
         "비밀번호:\nabc1ef" + "`" * 20_000 + "x y",
+        "비밀번호: 변경 완료 → " + "db-" * 7_000 + "1x",
     ],
     ids=[
         "spaces",
@@ -779,6 +803,7 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "labels after arrows",
         "asterisks below a label",
         "backticks below a label",
+        "hyphens in a name",
     ],
 )
 def test_judging_a_value_stays_linear_on_a_long_line(text: str) -> None:
