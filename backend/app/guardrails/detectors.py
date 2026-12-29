@@ -30,7 +30,13 @@ from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME, is_field_label
 from ko_pii.dictionaries.surnames import COMPOUND_SURNAMES, surname_prefix_len
 from ko_pii.dictionaries.titles import is_title
 
-from app.guardrails.ordinary_values import assigned_spans, describes, ordinary_signature
+from app.guardrails.ordinary_values import (
+    assigned_spans,
+    below_label,
+    chosen_by_people,
+    describes,
+    ordinary_signature,
+)
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
 
 
@@ -73,9 +79,15 @@ _AWS_KEY_BELOW = re.compile(
     re.IGNORECASE,
 )
 _FIELD = rf"(?<![\w?&#])(?:{_SECRET_KEY.pattern}|{_SETTING})"
-_VALUE = r"""["']?[ \t]*[:=][ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]"""
+_BULLET = r"(?:(?:[-\\]++[ \t]++)++(?=[^\s/|]))?"
+_VALUE = (
+    r"""["']?[ \t\xa0]*[:=][ \t\xa0\u3000]*"""
+    rf"""{_BULLET}(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]"""
+)
 _ASSIGNMENT = re.compile(rf"{_FIELD}{_VALUE}+))", re.IGNORECASE)
 _ASSIGNED = re.compile(rf"{_FIELD}{_VALUE}))", re.IGNORECASE)
+_LABEL = re.compile(rf"{_FIELD}[\"']?[ \t]*[:=]", re.IGNORECASE)
+_QUOTED_BELOW = re.compile(r"\s*[\"']")
 _OPEN_FIELD = re.compile(rf"{_FIELD}[\"']?[ \t]*(?:[:=][^\r\n]*)?\Z", re.IGNORECASE)
 _VALUE_START = re.compile(
     rf"(?:{_SECRET_KEY.pattern}|{_SETTING})[\"']?\s*(?:[:=]|\Z)|api[ _-]?(?:ke?)?\Z|-----BEGIN",
@@ -730,6 +742,10 @@ def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
     """Keep the field label and quotes intact when masking an explicitly assigned value."""
     spans = {span for match in _ASSIGNMENT.finditer(text) for span in assigned_spans(text, match)}
     spans.update(match.span(1) for match in _AWS_KEY_BELOW.finditer(text))
+    for label in _LABEL.finditer(text):
+        if label[0].endswith("=") and not _QUOTED_BELOW.match(text, label.end()):
+            continue
+        spans.update(below_label(text, label.end(), given=chosen_by_people(label[0])))
     merged: list[tuple[int, int]] = []
     for start, end in sorted(spans):
         if merged and start < merged[-1][1]:
