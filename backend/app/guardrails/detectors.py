@@ -16,8 +16,10 @@ Korean particle (``4111...로``), and the RRN pattern is the only piece the meas
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Protocol
 
 import ko_pii.detect as ko_rules
@@ -30,11 +32,14 @@ from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME, is_field_label
 from ko_pii.dictionaries.surnames import COMPOUND_SURNAMES, surname_prefix_len
 from ko_pii.dictionaries.titles import is_title
 
+from app.guardrails.escaped_text import texts_after, texts_in_json, unescaped
 from app.guardrails.ordinary_values import (
+    Span,
     assigned_spans,
     below_label,
     chosen_by_people,
     describes,
+    looks_secret,
     ordinary_signature,
 )
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
@@ -53,6 +58,10 @@ class Finding:
     single_work_term: bool = field(default=False, compare=False, repr=False)
     web_conditional: bool = field(default=False, compare=False, repr=False)
     document_noun: bool = field(default=False, compare=False, repr=False)
+
+
+_Fields = dict[tuple[str, int], list[Span]]
+"""Each key, link and named value found in a text, by where it starts, with its secret parts."""
 
 
 class DetectorPack(Protocol):
@@ -78,24 +87,33 @@ _AWS_KEY_BELOW = re.compile(
     r"AWS_SECRET_ACCESS_KEY[\"']?[ \t]*[:=][ \t]*\r?\n\s*([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])",
     re.IGNORECASE,
 )
-_FIELD = rf"(?<![\w?&#])(?:{_SECRET_KEY.pattern}|{_SETTING})"
+_NAME = rf"(?:{_SECRET_KEY.pattern}|{_SETTING})"
+_FIELD = rf"(?<![\w?&#]){_NAME}"
 _BULLET = r"(?:(?:[-\\]++[ \t]++)++(?=[^\s/|]))?"
 _VALUE = (
-    r"""["']?[ \t\xa0]*[:=][ \t\xa0\u3000]*"""
+    r"""(?:[ \t]*(?::[ \t]*)?(?=["'][ \t]*:))?+["']?[ \t\xa0]*[:=][ \t\xa0\u3000]*"""
     rf"""{_BULLET}(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]"""
 )
 _ASSIGNMENT = re.compile(rf"{_FIELD}{_VALUE}+))", re.IGNORECASE)
 _ASSIGNED = re.compile(rf"{_FIELD}{_VALUE}))", re.IGNORECASE)
 _LABEL = re.compile(rf"{_FIELD}[\"']?[ \t]*[:=]", re.IGNORECASE)
+_LAST_LABEL = re.compile(rf"{_LABEL.pattern}\s*\Z", re.IGNORECASE)
+_QUOTED_LABEL = re.compile(rf"{_FIELD}[ \t]*[:=]\s*([\"'])\s*[,\]}}]", re.IGNORECASE)
 _QUOTED_BELOW = re.compile(r"\s*[\"']")
+_NUMBER = re.compile(r"[\s:\[,](-?\d[\d.eE+-]*)[\]}]+\Z")
 _OPEN_FIELD = re.compile(rf"{_FIELD}[\"']?[ \t]*(?:[:=][^\r\n]*)?\Z", re.IGNORECASE)
 _VALUE_START = re.compile(
     rf"(?:{_SECRET_KEY.pattern}|{_SETTING})[\"']?\s*(?:[:=]|\Z)|api[ _-]?(?:ke?)?\Z|-----BEGIN",
     re.IGNORECASE,
 )
+_IN_ESCAPE = re.compile(r"(?<=\\)[bfnrtu]")
+_BACKSLASH = re.compile(r"\\")
+_LINE_BREAK = re.compile(r"\r?\n|\r")
 _SPACES = " \t\n\r\f\v"
 _SPACED_WORD = re.compile(rf"[^{_SPACES}]+")
 _LONGEST_NUMBERS = 128
+_LONGEST_NOTE = 300
+_DEEPEST_JSON = 4
 _WORD = "".join(map(chr, (*range(0x21, 0x7F), *range(0xFF10, 0xFF1A))))
 _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
@@ -738,16 +756,135 @@ def settled_end(text: str) -> int:
     return 0 if floor else end
 
 
-def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
-    """Keep the field label and quotes intact when masking an explicitly assigned value."""
-    spans = {span for match in _ASSIGNMENT.finditer(text) for span in assigned_spans(text, match)}
-    spans.update(match.span(1) for match in _AWS_KEY_BELOW.finditer(text))
-    for label in _LABEL.finditer(text):
-        if label[0].endswith("=") and not _QUOTED_BELOW.match(text, label.end()):
+def _matches(
+    pattern: re.Pattern[str], text: str, after: Callable[[int], int]
+) -> Iterator[re.Match[str]]:
+    found = pattern.search(text)
+    while found:
+        beyond = after(found.start())
+        if not beyond:
+            yield found
+        found = pattern.search(text, beyond or found.end())
+
+
+def _beside(text: str, start: int, end: int, label: str) -> _Fields:
+    """The label in ``{"label": "비밀번호:", "value": …}`` has its value beside it."""
+    fields: _Fields = {}
+    for at, stop, quote in texts_after(text, start, end):
+        word, places = unescaped(text[at:stop])
+        if quote is None:
+            shown = word.strip()
+            if looks_secret(shown, given=chosen_by_people(label) and shown.isalnum()):
+                fields["value beside", at] = [(at, stop)]
             continue
-        spans.update(below_label(text, label.end(), given=chosen_by_people(label[0])))
-    merged: list[tuple[int, int]] = []
-    for start, end in sorted(spans):
+        line = f"{label.strip()} {quote}{word}{quote}"
+        begin = len(line) - len(word) - len(quote)
+        given = _ASSIGNMENT.match(line)
+        spans = [(a, b) for a, b in assigned_spans(line, given) if b > begin] if given else []
+        if quote and spans:
+            spans = [(begin, begin + len(word))]
+        fields["value beside", at] = [
+            (at + places[max(a - begin, 0)], at + places[b - begin]) for a, b in spans
+        ]
+    return fields
+
+
+def _fields(text: str, after: Callable[[int], int] = lambda _: 0) -> _Fields:
+    """``after`` a place in a text to be judged on its own is where that text ends, else 0."""
+    fields: _Fields = {}
+    for pattern in _SECRET_PATTERNS:
+        for match in _matches(pattern, text, after):
+            fields[pattern.pattern, match.start()] = [] if _harmless(match) else [match.span()]
+    for match in _matches(_ASSIGNMENT, text, after):
+        fields["value", match.start()] = assigned_spans(text, match)
+    for match in _matches(_AWS_KEY_BELOW, text, after):
+        fields["value below", match.start()] = [match.span(1)]
+    for match in _matches(_LABEL, text, after):
+        if match[0].endswith("=") and not _QUOTED_BELOW.match(text, match.end()):
+            continue
+        if spans := below_label(text, match.end(), given=chosen_by_people(match[0])):
+            fields["value below", match.start()] = spans
+    for match in _matches(_QUOTED_LABEL, text, after):
+        at, end = match.start(), match.start(1)
+        start = text.rfind(text[end], max(0, at - _LONGEST_NOTE), at) + 1
+        fields |= _beside(text, start, end, text[at:end])
+    return fields
+
+
+def _placed(fields: _Fields, places: Sequence[int], start: int = 0) -> _Fields:
+    return {
+        (kind, start + places[at]): [(start + places[a], start + places[b]) for a, b in spans]
+        for (kind, at), spans in fields.items()
+    }
+
+
+def _escaped_lines(text: str, hidden: Sequence[Span]) -> Callable[[int], bool]:
+    """Whether the line of a place has a backslash outside what is hidden."""
+    starts = [0, *(found.end() for found in _LINE_BREAK.finditer(text))]
+    lines = {
+        bisect_right(starts, found.start())
+        for (_, start), (stop, _) in pairwise([(0, 0), *hidden, (len(text), 0)])
+        for found in _BACKSLASH.finditer(text, start, stop)
+    }
+    return lambda at: bisect_right(starts, at) in lines
+
+
+def _judged(text: str, depth: int = _DEEPEST_JSON) -> _Fields:
+    """Judge what a text says, not how it is escaped.
+
+    Text with escapes that is not JSON, like JSON cut short or a password with a backslash, is
+    judged both ways: a field that holds no secret once unescaped is harmless, any other is
+    hidden in full. Nothing starts inside an escape, as ``npostgres://`` would after ``\\n``. A
+    backslash that only a secret has on its line is no escape.
+    """
+    if not depth:
+        return _fields(text)
+    strings = texts_in_json(text)
+    if strings is not None:
+        return _judged_json(text, strings, depth)
+    judged = _fields(text)
+    if "\\" not in text or (read := unescaped(text))[0] == text:
+        return judged
+    loose, places = read
+    judged = {
+        (kind, at): spans for (kind, at), spans in judged.items() if not _IN_ESCAPE.match(text, at)
+    }
+    escaped = _escaped_lines(text, _merged(judged))
+    for found, spans in _placed(_judged(loose, depth - 1), places).items():
+        whole = judged.get(found, [])
+        kept = any(looks_secret(text[a:b], given=False) and not escaped(a) for a, b in whole)
+        judged[found] = [*whole, *spans] if spans or kept else []
+    return judged
+
+
+def _judged_json(text: str, strings: Sequence[Span], depth: int) -> _Fields:
+    """A string in JSON is a text of its own, and the JSON around it tells what it is the value
+    of."""
+    outline, places = unescaped(text, one_line=True)
+    starts = [start for start, _ in strings]
+
+    def after(at: int) -> int:
+        index = bisect_right(starts, places[at])
+        end = strings[index - 1][1] if index else 0
+        return bisect_left(places, end) if places[at] < end else 0
+
+    judged = _placed(_fields(outline, after), places)
+    for found, spans in judged.items():
+        judged[found] = [
+            number.span(1) if (number := _NUMBER.match(text, start - 1, end)) else (start, end)
+            for start, end in spans
+        ]
+    for start, end in strings:
+        content, inside = unescaped(text[start:end])
+        judged |= _placed(_judged(content, depth - 1), inside, start)
+        if label := _LAST_LABEL.search(content):
+            judged |= _beside(text, start, end, label[0])
+    return judged
+
+
+def _merged(fields: _Fields) -> list[Span]:
+    merged: list[Span] = []
+    for start, end in sorted(span for spans in fields.values() for span in spans):
         if merged and start < merged[-1][1]:
             merged[-1] = merged[-1][0], max(merged[-1][1], end)
         else:
@@ -755,8 +892,21 @@ def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
     return merged
 
 
+def _with_spans_as(mask: str, text: str, spans: Sequence[Span]) -> str:
+    parts: list[str] = []
+    cursor = 0
+    for start, end in spans:
+        parts.extend((text[cursor:start], mask))
+        cursor = end
+    return "".join((*parts, text[cursor:]))
+
+
+def _secret_spans(text: str) -> list[Span]:
+    return _merged(_judged(text))
+
+
 def _harmless(match: re.Match[str]) -> bool:
-    """Nothing secret in the signature itself; ``_assigned_secrets`` judges a setting's value."""
+    """Nothing secret in the signature itself; ``_fields`` judges a setting's value."""
     text = match.string
     if _SETTING_NAME.fullmatch(match[0]):
         judged = _ASSIGNED.match(text, match.start()) or _NO_VALUE.match(text, match.end())
@@ -765,23 +915,16 @@ def _harmless(match: re.Match[str]) -> bool:
 
 
 def mask_secret_spans(text: str) -> str:
-    """Mask secret signatures in persisted event bodies, including before policy decisions."""
-    for pattern in _SECRET_PATTERNS:
-        text = pattern.sub(lambda m: m[0] if _harmless(m) else "[비밀값]", text)
-    parts: list[str] = []
-    cursor = 0
-    for start, end in _assigned_secrets(text):
-        parts.extend((text[cursor:start], "[비밀값]"))
-        cursor = end
-    return "".join((*parts, text[cursor:])) if parts else text
+    """Mask secrets in persisted event bodies, including before policy decisions.
+
+    A field keeps its label and quotes: only the value it was given is hidden.
+    """
+    spans = _secret_spans(text)
+    return _with_spans_as("[비밀값]", text, spans) if spans else text
 
 
 def _secrets(text: str) -> list[Finding]:
-    spans = dict.fromkeys(
-        m.span() for pattern in _SECRET_PATTERNS for m in pattern.finditer(text) if not _harmless(m)
-    )
-    spans.update(dict.fromkeys(_assigned_secrets(text)))
-    return [Finding("SECRET", start, end, 1.0, "common") for start, end in spans]
+    return [Finding("SECRET", start, end, 1.0, "common") for start, end in _secret_spans(text)]
 
 
 class CommonPack:

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
@@ -48,6 +49,21 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
 """
 
 
+def _json(text: str) -> str:
+    body = f"접속 안내\n{text}\n다음 줄입니다.\n"
+    return json.dumps({"http_status": 200, "body": body}, ensure_ascii=False)
+
+
+def _json_in_json(text: str) -> str:
+    return json.dumps({"result": _json(text)}, ensure_ascii=False)
+
+
+AS_RETURNED = pytest.mark.parametrize(
+    "returned", [str, _json, _json_in_json], ids=["text", "JSON", "JSON in JSON"]
+)
+
+
+@AS_RETURNED
 @pytest.mark.parametrize(
     "text",
     [
@@ -201,6 +217,7 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
         "API 키: 승인 대기",
         "비밀번호: 변경 전",
         "비밀번호: 검토 중",
+        'if password == "\\"":',
         "API_KEY=\nBASE_URL=http://localhost:8000",
         "PASSWORD=\nCOMMIT=8f3a2c1d9b",
         "비밀번호: 만료 기간 변경 → 90days",
@@ -223,13 +240,17 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
         "비밀번호:\n- 담당자: kim2024\n- 서버: db-prod-01",
         "password: |\n  [비밀값]",
         "비밀번호: |\n  **[비밀값]**",
+        '{"비밀번호: ": ""}',
+        '{"password:": "", "page": 2}',
     ],
 )
-def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
+def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[str], str]) -> None:
+    text = returned(text)
     assert [text[f.start : f.end] for f in detect(text, ["common"]) if f.entity == "SECRET"] == []
     assert mask_secret_spans(text) == text
 
 
+@AS_RETURNED
 @pytest.mark.parametrize(
     ("text", "secret"),
     [
@@ -370,9 +391,179 @@ def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
         ("경로 C:\\temp\\a\n비밀번호: str\\n8Kq!2z", "8Kq!2z"),
     ],
 )
-def test_the_credential_itself_is_still_a_secret(text: str, secret: str) -> None:
-    assert any(f.entity == "SECRET" for f in detect(text, ["common"]))
-    assert secret in text and secret not in mask_secret_spans(text)
+def test_the_credential_itself_is_still_a_secret(
+    text: str, secret: str, returned: Callable[[str], str]
+) -> None:
+    masked = mask_secret_spans(text)
+    assert secret in text and secret not in masked
+    assert any(f.entity == "SECRET" for f in detect(returned(text), ["common"]))
+    assert mask_secret_spans(returned(text)) == returned(masked)
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        (
+            '{"body": "id: app\\npassword: Xk29aabQ7z\\nmode',
+            '{"body": "id: app\\npassword: [비밀값]\\nmode',
+        ),
+        (
+            '{"body": "{\\"password\\": \\"Xk29aabQ7z\\"}"}',
+            '{"body": "{\\"password\\": \\"[비밀값]\\"}"}',
+        ),
+        ('{"password": "Xk29\\"aabQ7z"}', '{"password": "[비밀값]"}'),
+        ('{"password": "Xk29aabQ7z\\\\"}', '{"password": "[비밀값]"}'),
+        ('{"password": "Xk29:aab=Q7z"}', '{"password": "[비밀값]"}'),
+        (
+            '{"\\ube44\\ubc00\\ubc88\\ud638": "Xk29aabQ7z"}',
+            '{"\\ube44\\ubc00\\ubc88\\ud638": "[비밀값]"}',
+        ),
+        ('{"db:password": "Xk29aabQ7z"}', '{"db:password": "[비밀값]"}'),
+        ('{"비밀번호:": "Xk29aabQ7z"}', '{"비밀번호:": "[비밀값]"}'),
+        (
+            '{"hint": "password: \'", "password": "Xk29aabQ7z\'"}',
+            '{"hint": "password: \'", "password": "[비밀값]"}',
+        ),
+        (
+            '{"url": "postgres:\\/\\/app:Xk29aabQ7z@db.example.com"}',
+            '{"url": "[비밀값]db.example.com"}',
+        ),
+        (
+            '{"password": 84720193, "memo": "API 키: 관리자 콘솔에서 발급합니다"}',
+            '{"password": [비밀값], "memo": "API 키: 관리자 콘솔에서 발급합니다"}',
+        ),
+        ('{"password": [비밀값], "body": "비밀번호: \\n끝"}', None),
+        (
+            '{"label": "비밀번호:", "value": 84720193}',
+            '{"label": "비밀번호:", "value": [비밀값]}',
+        ),
+        (
+            '{"label": "비밀번호:", "value": "hanul-tree"}',
+            '{"label": "비밀번호:", "value": "[비밀값]"}',
+        ),
+        ('["비밀번호:", "Xk29\\"aabQ7z"]', '["비밀번호:", "[비밀값]"]'),
+        ('["비밀번호:", "", "hanul-tree"]', '["비밀번호:", "", "[비밀값]"]'),
+        ('{"body": "1. id: string\\n2. password: string\\n3. name: string', None),
+        (
+            '{"password": [\n  "Xk29aabQ7z"\n], "page": 1}',
+            '{"password": [\n  "[비밀값]"\n], "page": 1}',
+        ),
+        (
+            '{"a": "비밀번호: 필수\\npostgres://app:Xk29aabQ7z@db.example.com"}\n{"b": 1}',
+            '{"a": "비밀번호: 필수\\n[비밀값]db.example.com"}\n{"b": 1}',
+        ),
+        ("password: Xk29\\nQ7z!aab 입니다", "password: [비밀값] 입니다"),
+        ("비밀번호: `it's9!Qz` 입니다", "비밀번호: `[비밀값]` 입니다"),
+        ('const password =\n  "Harbor2231";', 'const password =\n  "[비밀값]";'),
+        ('logger.info("password: %s\\n", name)', None),
+        ('print("비밀번호: 8자 이상\\n다시 입력하세요\\n")', None),
+        ('{"password": "At least 8 characters.\\nInclude a number."}', None),
+        ('\n[{"body": "비밀번호: 영문과 숫자를 섞어 12자 이상으로 정해 주세요."}]', None),
+        ("C:\\new\\temp\\readme.txt 파일을 여세요", None),
+    ],
+    ids=[
+        "cut short",
+        "JSON inside",
+        "quote in a value",
+        "backslash at the end of a value",
+        "colon in a value",
+        "escaped name",
+        "colon in a name",
+        "colon at the end of a name",
+        "quote in a hint",
+        "escaped slashes",
+        "number",
+        "number hidden before",
+        "number beside its label",
+        "words beside their label",
+        "quote in a value beside its label",
+        "words after an empty text",
+        "list of fields cut short",
+        "list",
+        "one JSON a line",
+        "backslash in a value",
+        "quote in code",
+        "code on the next line",
+        "format string",
+        "Korean rule in code",
+        "rule of two lines",
+        "list of pages",
+        "Windows path",
+    ],
+)
+def test_an_escape_neither_hides_a_secret_nor_makes_one(text: str, masked: str | None) -> None:
+    assert mask_secret_spans(text) == (masked or text)
+    assert mask_secret_spans(masked or text) == (masked or text)
+
+
+@pytest.mark.parametrize("layers", range(1, 5))
+def test_json_is_judged_alike_however_often_it_is_wrapped(layers: int) -> None:
+    def wrapped(text: str) -> str:
+        for _ in range(layers):
+            text = json.dumps({"body": text})
+        return text
+
+    rule = "가입 안내\n비밀번호: 8자 이상, 영문과 숫자를 함께 써 주세요.\n끝"
+    assert mask_secret_spans(wrapped(rule)) == wrapped(rule)
+    given = wrapped("접속 안내\npassword: Xk29aabQ7z\n끝")
+    assert mask_secret_spans(given) == given.replace("Xk29aabQ7z", "[비밀값]")
+
+
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        ('{"label": "비밀번호:", "value": "Xk29aabQ7z"}', True),
+        ('{"label": "비밀번호:", "input": {"type": "password", "value": "Xk29aabQ7z"}}', True),
+        ('[["아이디:", "root"], ["비밀번호:", "Xk29aabQ7z"]]', True),
+        ('[{"text": "비밀번호:"}, {"text": "Xk29aabQ7z"}]', True),
+        ("[('아이디:', 'root'), ('비밀번호:', 'Xk29aabQ7z')]", True),
+        (
+            '[{"type": "text", "text": "비밀번호:"}, {"type": "text", "text": "Xk29aabQ7z"}]',
+            True,
+        ),
+        (
+            '{"elements": [{"type": "text", "text": "API key: ", "style": {"bold": true}},'
+            ' {"type": "text", "text": "Xk29aabQ7z"}]}',
+            True,
+        ),
+        (
+            '{"rich_text": [{"type": "text", "text": {"content": "비밀번호: "}},'
+            ' {"type": "text", "text": {"content": "Xk29aabQ7z"}}]}',
+            True,
+        ),
+        (
+            '[{"content": "비밀번호: ", "textStyle": {"bold": true}},'
+            ' {"content": "Xk29aabQ7z\\n", "textStyle": {}}]',
+            True,
+        ),
+        (
+            '{"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type":'
+            ' "paragraph", "content": [{"type": "text", "text": "비밀번호:"}]}]},'
+            ' {"type": "tableCell", "content": [{"type": "paragraph", "content":'
+            ' [{"type": "text", "text": "Xk29aabQ7z"}]}]}]}',
+            True,
+        ),
+        ('[{"tag": "dt", "text": "비밀번호:"}, {"tag": "dd", "text": "Xk29aabQ7z"}]', True),
+        ('[{"text": "비밀번호:"}, {"text": "Xk29aabQ7z 로 바꿨습니다."}]', True),
+        ('[{"text": "비밀번호:"}, {"text": "영문과 숫자를 섞어 8자 이상"}]', False),
+        ('[{"name": "Password:"}, {"name": ""}, {"name": "Sign in"}]', False),
+        ('["비밀번호:", "아이디:", "3f9a1c2"]', False),
+        ('["비밀번호:", "필수", "harbor-19"]', False),
+        (
+            '{\n  "label": "비밀번호:",\n  "help": "8자 이상",\n  "testId": "login-pw-3f8a2c"\n}',
+            False,
+        ),
+        ('[["비밀번호:", "8자 이상"], ["참고:", "PROJ-1234"]]', False),
+        ('[{"label": "비밀번호:", "id": "input-12"}, {"id": "a8f3c2e1b"}]', False),
+    ],
+)
+@pytest.mark.parametrize("around", ["{}", "HTTP 200 OK\n\n{}", "```json\n{}\n```", "{0}\n{0}"])
+def test_a_label_and_its_value_may_be_strings_of_their_own(
+    text: str, hidden: bool, around: str
+) -> None:
+    given = around.format(text)
+    masked = given.replace("Xk29aabQ7z", "[비밀값]")
+    assert (masked != given) is hidden and mask_secret_spans(given) == masked
 
 
 @pytest.mark.parametrize(
@@ -391,6 +582,7 @@ def test_a_sentence_that_tells_the_password_is_not_a_description(text: str) -> N
     assert any(f.entity == "SECRET" for f in detect(text, ["common"]))
 
 
+@AS_RETURNED
 @pytest.mark.parametrize(
     "before", ["비밀번호: 임시 ", "password = 어제 ", "API 키: 새 값 ", "비밀번호: Harbor!2231 → "]
 )
@@ -411,10 +603,12 @@ def test_a_sentence_that_tells_the_password_is_not_a_description(text: str) -> N
     ],
 )
 def test_no_word_that_may_be_the_value_is_left_on_a_line_that_is_hidden_in_part(
-    before: str, value: str
+    before: str, value: str, returned: Callable[[str], str]
 ) -> None:
-    masked = mask_secret_spans(f"{before}{value} 로 변경\n끝")
+    text = f"{before}{value} 로 변경\n끝"
+    masked = mask_secret_spans(text)
     assert value not in masked and masked.endswith("변경\n끝")
+    assert mask_secret_spans(returned(text)) == returned(masked)
 
 
 @pytest.mark.parametrize("label", ["AWS_SECRET_ACCESS_KEY=", "password="])
@@ -443,6 +637,13 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "f(password: x" + " or a" * 4_000 + " 가",
         '"password": "비밀번호' + "," * 20_000 + 'x"',
         '"password": "비밀번호' + "…" * 20_000 + 'x"',
+        "\\" * 20_000 + "password: x",
+        '"' + '\\"a ' * 10_000,
+        "[" * 20_000 + "\\n",
+        json.dumps(["비밀번호: 8자 이상\n"] * 1_000),
+        json.dumps(["password="] * 4_000),
+        json.dumps(["password:", ""] * 4_000),
+        "password" + " " * 20_000 + "x",
         "비밀번호: 설명합니다 → a1" + "." * 20_000 + "가x",
         "비밀번호: 설명합니다 → a1" + ")" * 20_000 + "가x",
         "비밀번호: 설명합니다 → " * 4_000,
@@ -458,6 +659,13 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "alternatives",
         "commas",
         "dots",
+        "backslashes",
+        "escaped quotes",
+        "open brackets",
+        "JSON strings",
+        "labels in a list",
+        "labels without a value",
+        "spaces after a name",
         "dots after a value",
         "brackets after a value",
         "labels after arrows",
@@ -478,6 +686,30 @@ async def _default(db: AsyncSession) -> RuleSet:
     rules = await resolve(db, TEST_TENANT_ID, None, "standard")
     assert rules is not None and rules.template == "builtin:kr-minimum"
     return rules
+
+
+@pytest.mark.parametrize(
+    ("line", "withheld"),
+    [
+        ("비밀번호: 8자 이상, 영문과 숫자를 함께 써 주세요.", False),
+        ("비밀번호: Xk29aabQ7z", True),
+    ],
+)
+async def test_the_model_reads_a_page_that_explains_a_password_but_not_one_that_gives_it(
+    db: AsyncSession, line: str, withheld: bool
+) -> None:
+    @tool
+    def open_page(url: str) -> str:
+        """Open a synthetic page."""
+        return json.dumps(
+            {"http_status": 200, "body": f"가입 안내\n{line}\n끝"}, ensure_ascii=False
+        )
+
+    call = {"name": "open_page", "args": {"url": "/join"}, "id": "page", "type": "tool_call"}
+    model = _model(AIMessage(content="", tool_calls=[call]), AIMessage(content="읽었습니다."))
+    await _run(model, "가입 안내를 읽어 줘", rules=await _default(db), tools=[open_page])
+    [result] = [m for m in model.seen[-1] if isinstance(m, ToolMessage)]
+    assert (line not in str(result.content)) is withheld
 
 
 async def test_the_default_policy_leaves_code_in_the_question_tool_result_and_answer(
