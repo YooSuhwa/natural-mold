@@ -8,6 +8,7 @@ from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalNoticeMiddleware,
 )
+from app.agent_runtime.runtime.repeated_steps import RepeatedStepsGuard
 from app.agent_runtime.runtime.shared_memo import memo_governed
 from app.agent_runtime.runtime.stream_guard import PartialStreamMiddleware
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
@@ -97,7 +98,7 @@ async def prepare_skill_builder_components_impl(
         model_candidates=model_candidates,
         model=model,
         tools=langchain_tools,
-        middleware=middleware,
+        middleware=[RepeatedStepsGuard(), *middleware],
         system_prompt=system_prompt,
         skills_sources=None,
         backend=backend,

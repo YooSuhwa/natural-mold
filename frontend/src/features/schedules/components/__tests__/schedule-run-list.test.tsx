@@ -72,6 +72,7 @@ describe('ScheduleRunList', () => {
 
   it.each([
     ['call_limit_reached', /한도를 늘리거나 예약 작업을 줄여/, /Raise the limit/],
+    ['repeated_steps', /같은 작업을 되풀이하고 결과가 바뀌지 않아/, /repeating the same step/],
     ['team_wait_skipped', /하위 에이전트의 결과를 기다리지 않아/, /did not wait/],
     ['approval_canceled', /승인 요청이 취소되어/, /approval request was canceled/],
     ['run_canceled', /실행이 취소되어/, /run was canceled/],

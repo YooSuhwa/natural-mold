@@ -247,7 +247,7 @@ def _guard_implicit_child_retries(
     name = GENERAL_PURPOSE_SUBAGENT["name"]
     if any(child.get("name") == name for child in supplied or ()):
         return normalized
-    retries: list[AgentMiddleware] = []
+    retries = [mw for mw in root_middleware if mw.name == "RepeatedStepsGuard"]
     for mw in root_middleware:
         if isinstance(mw, RouteFallbackMiddleware):
             retries.append(RouteFallbackMiddleware(fallbacks=[], limits=mw.limits))

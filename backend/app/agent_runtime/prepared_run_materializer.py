@@ -73,6 +73,7 @@ from app.agent_runtime.prepared_run_support import (
 )
 from app.agent_runtime.prepared_subagent_catalog import ROOT_PATH, build_prepared_child_catalog
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
+from app.agent_runtime.runtime.repeated_steps import RepeatedStepsGuard
 from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware, configured_guard
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_effective_capabilities import tool_node_names
@@ -321,6 +322,7 @@ async def materialize_prepared_lease(
                 guards[ROOT_PATH],
                 *guards[ROOT_PATH].team_inputs(),
                 *((root_budget,) if root_budget else ()),
+                RepeatedStepsGuard(),
                 *inputs.custom_middleware,
                 *inputs.root_middleware,
             ),
