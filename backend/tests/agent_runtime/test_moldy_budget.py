@@ -1,3 +1,5 @@
+from itertools import pairwise
+
 import pytest
 from langchain.agents.middleware.types import ModelRequest
 from langchain_core.exceptions import ContextOverflowError
@@ -55,6 +57,27 @@ def test_multiple_restarts_keep_question_and_tool_pairs():
         assert len(r.messages) == 20 * (n + 1) + 2
         assert estimate(one.request) < cap(r) * 0.9
         assert one.request.system_message == r.system_message
+
+
+def test_ninety_turns_keep_the_cut_until_a_whole_step_is_added():
+    history, sent, turns = [], [], []
+    for i in range(90):
+        turns.append(len(history))
+        history.append(HumanMessage(id=f"u{i}", content=f"요청{i}"))
+        sent.append(reduce_history(prompt([*history])).request.messages)
+        call = {"name": "lookup", "id": f"t{i}", "args": {}}
+        history += [
+            AIMessage(id=f"c{i}", content="", tool_calls=[call]),
+            ToolMessage(id=f"r{i}", content="결과" * 500, tool_call_id=f"t{i}"),
+        ]
+        selection = reduce_history(prompt([*history]))
+        sent.append(selection.request.messages)
+        last_three = history[turns[max(0, i - 2)] :]
+        assert selection.request.messages[-len(last_three) :] == last_three
+        history.append(AIMessage(id=f"a{i}", content="답변" * 700))
+    continued = [later[: len(earlier)] == earlier for earlier, later in pairwise(sent)]
+    assert len(sent[-1]) < len(history) // 2
+    assert len(continued) == 179 and sum(continued) >= 174
 
 
 def test_large_tool_excerpt_does_not_replace_checkpoint_or_latest_instruction():
@@ -211,7 +234,7 @@ async def test_default_retries_check_the_final_main_prompt_after_compaction(
         return
     await graph.ainvoke({"messages": [*history, question]}, config)
     assert len(model.seen) == 1
-    assert len(model.seen[0]) < 12
+    assert len(model.seen[0]) < 20
     assert model.seen[0][-1].text == question.text
     state = await graph.aget_state(config)
     assert [m.id for m in state.values["messages"][:-1]] == [m.id for m in [*history, question]]

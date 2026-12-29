@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -145,6 +146,18 @@ def _summary(
     return AIMessage(content="\n".join([text, *reversed(topics)])), tuple(ids)
 
 
+def _held_cutoff(request: ModelRequest, choices: list[int], step: int) -> int:
+    """Keep the last three turns, then hold that cut until a whole step has been added."""
+
+    def size(cutoff: int) -> int:
+        head = request.messages[:cutoff]
+        return estimate(request.override(messages=head, system_message=None, tools=[]))
+
+    newest = max(0, len(choices) - 3)
+    held = size(choices[newest]) // step * step
+    return choices[bisect_left(choices, held, hi=newest, key=size)]
+
+
 def reduce_history(request: ModelRequest) -> Selection:
     budget = cap(request)
     pressure = calculate(estimate(request), budget)
@@ -153,9 +166,13 @@ def reduce_history(request: ModelRequest) -> Selection:
     cutoff = 0
     topics = ()
     if pressure >= 3 and choices:
-        cutoff = choices[max(0, len(choices) - 3)]
-        summary, topics = _summary(selected.messages, cutoff, brief=False)
-        selected = selected.override(messages=[summary, *selected.messages[cutoff:]])
+        whole = selected
+        newest = choices[max(0, len(choices) - 3)]
+        for cutoff in (_held_cutoff(whole, choices, max(1, budget // 10)), newest):
+            summary, topics = _summary(whole.messages, cutoff, brief=False)
+            selected = whole.override(messages=[summary, *whole.messages[cutoff:]])
+            if calculate(estimate(selected), budget) < 4:
+                break
     if calculate(estimate(selected), budget) >= 4:
         selected = _excerpts(request, 512)
         if choices:
