@@ -9,6 +9,7 @@ from typing import Any
 
 from app.observability.langfuse_chat import RunObservations
 from app.observability.langfuse_redaction import capture_io_enabled, redact_payload
+from app.observability.langsmith import langsmith_bodies
 
 from .otlp import CURRENT, Trace, observe, set_json
 
@@ -28,7 +29,7 @@ class LangfuseRunContext:
     metadata: dict[str, Any] | None = None
     tags: list[str] | None = None
     root_name: str = "agent.chat"
-    chat: bool = False
+    chat: bool = True
 
     def configure_config(self, config: dict[str, Any]) -> Any:
         if self.spans is None:
@@ -44,6 +45,11 @@ class LangfuseRunContext:
         self, *, input_payload: Any | None = None, output_payload: Any | None = None
     ) -> Iterator[None]:
         """A conversation's text never leaves. Other runs send it only when the setting says so."""
+        with langsmith_bodies(chat=self.chat), self._spans(input_payload, output_payload):
+            yield
+
+    @contextmanager
+    def _spans(self, input_payload: Any | None, output_payload: Any | None) -> Iterator[None]:
         if self.spans is None:
             yield
             return

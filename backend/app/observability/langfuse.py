@@ -45,12 +45,12 @@ def build_langfuse_run_context(
     source: str,
 ) -> LangfuseRunContext:
     """An API run is given by its public id, and traced under its row like every other run."""
+    chat = source not in {"workflow", "trigger", "api"} or cfg.guardrail_rules is not None
     if not run_id or not enabled():
-        return LangfuseRunContext(enabled=False)
+        return LangfuseRunContext(enabled=False, chat=chat)
     try:
         row_id = getattr(cfg, "conversation_run_id", None) or run_id
         trace_id = trace_id_of(row_id)
-        chat = source not in {"workflow", "trigger", "api"} or cfg.guardrail_rules is not None
         metadata = _metadata_for_run(cfg, run_id=row_id, source=source)
         if row_id != run_id:
             metadata["moldy_api_run_id"] = run_id
@@ -70,7 +70,7 @@ def build_langfuse_run_context(
         )
     except Exception:
         logger.warning("Langfuse tracing disabled for this run", exc_info=True)
-        return LangfuseRunContext(enabled=False)
+        return LangfuseRunContext(enabled=False, chat=chat)
 
 
 async def waiting_since(db: AsyncSession, run: ConversationRun) -> datetime | None:
