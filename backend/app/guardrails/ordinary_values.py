@@ -101,7 +101,7 @@ _NAMES_ITS_VALUE: Final = re.compile(r"-{0,2}[A-Za-z_][A-Za-z_.-]*=")
 _ON_ITS_OWN_LINE: Final = re.compile(
     r"(?:[ \t]*\r?\n){1,2}[ \t]*"
     r"(?:(?P<item>[*-][ \t]+[^\W\d_][^:\r\n]{0,20}:[ \t]+)|(?:[→>*•·:-]+|\d{1,2}[.)])[ \t]+)?"
-    r"[`\"'*]*+(?P<value>[!-~]{5,}?[!#-&()+-_a-~])(?:[`\"'*]++[;,]?)?+"
+    r"[`\"'*]*+(?P<value>[!-~]{5,}?[!#-&()+-_a-~])(?:[`\"'*]++[}\]]*[;,]?)?+"
     r"(?:(?:[ \t]+\(|\((?=[^()\r\n]{0,60}[가-힣]))[^()\r\n]{1,60}\)"
     r"|[ \t]*(?:입니다|이에요|예요)\.?)?[ \t]*(?=\r?\n|\Z)"
 )
@@ -320,6 +320,14 @@ _CHANGED = (
 )
 _RENEWED: Final = re.compile(rf"{_CHANGED}(?:[ \t]*[→|:>-]+|\s*[→>]+)[ \t]*(?:{_USE}[ \t]+)?\Z")
 _MAY_LIST_BY_USE: Final = re.compile(rf"(?:{_CHANGED}\.?|{_HIDDEN}[^\r\n]*)[ \t]*\Z")
+_HOLDS_PASSWORDS: Final = re.compile(
+    r"(?:비밀번호|비번|암호|패스워드|(?i:\b(?:pass(?:word|phrase)?|pwd?)))[ \t]*(?:\||\Z)"
+)
+_NEWLY_GIVEN: Final = re.compile(
+    rf"(?:{_DONE}|놨(?:습니다|어요)|완료(?:함|됨|입니다)|(?i:\b(?:changed|updated|reset|rotated|issued))"
+    r"|(?:변경|교체|갱신|초기화|발급|재설정|임시|신규|공유)(?:함|됨|합니다|입니다)?)"
+    r"[.!]?[ \t]*(?:\([^()\r\n]{1,60}\)[ \t]*)?\Z"
+)
 _STATES_RULE: Final = re.compile(
     r"\d[ \t]*자|조합|혼[합용]|(?:숫자|문자|기호|영문)[^\r\n]{0,8}포함"
 )
@@ -444,6 +452,18 @@ _SERVICE_KEY = (
     r"|glpat-[A-Za-z\d_-]{10}|xox[abprs]-[A-Za-z\d-]{10}|ya29\.[A-Za-z\d_-]{10}"
     r"|tvly-[A-Za-z\d-]{24}|AIza[A-Za-z\d_-]{35}|(?:AKIA|ASIA)[A-Z\d]{16}"
     r"|\d{6,12}:[A-Za-z\d_-]{30})|://[^\s:/@]{0,64}:[^\s/@]+@"
+)
+_NAMES_RECORD: Final = re.compile(
+    r"(?:코드|서명|지문|문서|회의록|페이지|보드|시트|폴더|양식|배포|릴리스|롤백|리비전|추적|트레이스|세션|실행|작업"
+    r"|모듈|클래스|라이브러리|패키지"
+    r"|(?i:hash|signature|fingerprint|page|board|doc(?:ument)?|sheet|deploy(?:ment)?|release|rollback"
+    r"|revision|trace|session|run|job|module|class|package))"
+    r"(?:[ \t]?(?:값|명|이름|번호|지점|(?i:id)))?\Z"
+)
+_NUMBERED_ID: Final = re.compile(r"[*(\[]*[a-z]{2,12}[_-]")
+_READABLE: Final = re.compile(
+    r"[A-Z](?=[a-z]*[aeiouy])(?![a-z]*[b-df-hj-np-tv-xz]{4})[a-z]{4,}"
+    r"|[A-Za-z]{2,}(?:19|20)\d\d[A-Za-z]{1,4}\Z"
 )
 _MASKED_BELOW: Final = re.compile(rf"{_BELOW}[^\r\n]{{0,300}}?(?:{_HIDDEN}|{_SERVICE_KEY})")
 _BETWEEN_STRINGS: Final = re.compile(r"[\s\\,()\[\]{}]*")
@@ -1051,7 +1071,7 @@ def _listed(
     The first row of a table can hold values too, but a word in capitals names a column there.
     """
     pointed = explained is False
-    explained = _blank_in_form(text, start) if explained is None else explained
+    explained = _beside_items(text, start, start) if explained is None else explained
     valued, head, heads = False, None, list[str]()
     for _ in range(_MOST_ITEMS):
         line, table = _LINE_BELOW.match(text, start), _TABLE_HEAD.match(text, start)
@@ -1156,10 +1176,13 @@ def open_list(text: str, start: int, label: str) -> list[Span] | None:
     return [(start, end), *sorted(kept)]
 
 
-def _blank_in_form(text: str, start: int) -> bool:
-    """Whether a label that ends at ``start`` is an item, like the one below it: ``- 시리얼: …``."""
+def _beside_items(text: str, start: int, end: int) -> bool:
+    """Whether a label that ends at ``start`` is an item, like the next one: ``- 시리얼: …``.
+
+    The next one is below ``end``, where the line of the label ends.
+    """
     line = text.rfind("\n", max(0, start - _LONGEST_NOTE), start) + 1
-    own, below = _OWN_ITEM.match(text, line, start), _ITEM_BELOW.match(text, start)
+    own, below = _OWN_ITEM.match(text, line, start), _ITEM_BELOW.match(text, end)
     return own is not None and below is not None and len(below[1]) <= len(own[1])
 
 
@@ -1220,10 +1243,15 @@ def _value_in(found: re.Match[str], end: int, group: int | str = 1) -> Span:
     return start, end
 
 
+def _end_of_line(text: str, start: int) -> int:
+    """Where the line that ``start`` is on ends, or how far a long one is read."""
+    end = text.find("\n", start, start + _LONGEST_NOTE)
+    return min(len(text), start + _LONGEST_NOTE) if end < 0 else end
+
+
 def _keys_on_rest(text: str, start: int) -> list[Span]:
     """Any other word shaped like a key on the line of a value may be another one."""
-    end = text.find("\n", start, start + _LONGEST_NOTE)
-    stop = min(len(text), start + _LONGEST_NOTE) if end < 0 else end
+    stop = _end_of_line(text, start)
     words = [word for word in _words(text, start, stop) if _KEY_SHAPE.fullmatch(word[1])]
     return [_value_in(word, word.end()) for word in words]
 
@@ -1250,7 +1278,10 @@ def _headed(
 ) -> tuple[bool, bool, bool] | None:
     """Whether a label is explained on its line, heads a list of accounts and stands in a form.
 
-    None when that line heads no list.
+    None when that line heads no list. Below ``비밀번호: 바꿨습니다`` or ``분기마다 변경``
+    only random values are passwords for sure, which is what a list of accounts is read for too.
+    A table is one of passwords where a column is named for them: ``| 항목 | 값 |`` holds any
+    setting.
     """
     end = text.find("\n", start, start + _LONGEST_NOTE)
     line = text[max(0, start - _LONGEST_NOTE) : max(end, 0)].rpartition("\n")[2].rstrip("\r")
@@ -1265,12 +1296,49 @@ def _headed(
     if shown is not None:
         line = f"{''.join(before.rpartition(label)[:2])}: [비밀값]{text[shown:end].rstrip()}"
     leads_below = _POINTS_BELOW.search(line) or _RENEWED.search(line)
+    if not leads_below and (table := _TABLE_HEAD.match(text, end)):
+        named = _HOLDS_PASSWORDS.search(table["heads"]) is not None
+        leads_below = named if chosen_by_people(label) else "" in _heads(table["heads"])
     hidden = valued or shown is not None
     by_use = _LISTED_BY_USE.match(text, end) is not None
     if not (hidden or _MAY_LIST_BY_USE.search(line)):
         by_use = by_use and _STATES_RULE.search(line) and not _ACCOUNT_BY_USE.match(text, end)
-    accounts = _LISTS_NAMES.search(line.rpartition(label)[2]) is not None
-    return not (leads_below or by_use), accounts, _in_form(text, start, end)
+    listed, note = leads_below or by_use, line.rpartition(label)[2]
+    apart = not (listed or hidden or _beside_items(text, start, end))
+    if apart and _NEWLY_GIVEN.search(note) and _lists_random(text, end, label):
+        return False, True, False
+    return not listed, _LISTS_NAMES.search(note) is not None, _in_form(text, start, end)
+
+
+def _lists_random(text: str, start: int, label: str) -> bool:
+    """Whether the list below a line like ``비밀번호: 바꿨습니다`` starts with a random value.
+
+    One that is hidden there anyway counts too, as the next check reads it hidden. An example is
+    no password, nor is what ``- 문서: …`` or ``- 배포: …`` is known by.
+    """
+    line = _LINE_BELOW.match(text, start)
+    if line is None:
+        return False
+    at, stop = line.end(), _end_of_line(text, line.end())
+    spans = [word.span(1) for word in _words(text, at, stop) if _generated(word[1])]
+    spans += [masked.span() for masked in _MASKED.finditer(text, at, stop)]
+    spans += _on_line_below(text, start, label, True, False, False, False, ())
+    if not spans or _EXAMPLE.search(text, at, min(spans)[0]):
+        return False
+    owner = _item_name(text, at, *min(spans), pointed=False, heads=())
+    return owner is not None and not (_another(owner) or _NAMES_RECORD.search(owner))
+
+
+def _generated(word: str) -> bool:
+    """Whether a random word is more likely a password than the name of something.
+
+    ``NT950XED``, ``job_01HZX3K9``, ``Argon2idHasher`` and ``\\\\nas01\\Team7`` are such names.
+    """
+    if "\\" in word or word in {word.lower(), word.upper()}:
+        return False
+    if _NUMBERED_ID.match(word) or _READABLE.search(word):
+        return False
+    return looks_secret(word, given=False)
 
 
 def _in_form(text: str, start: int, end: int) -> bool:
@@ -1423,12 +1491,13 @@ def _keys_on_line(
         end -= text[end - 1] == "("
         name = value.strip(_AROUND)
         near = max(0, at - _LONGEST_LEAD)
+        lead = text[max(start, near) : at]
+        beside = "" in heads and "|" in lead and _column(lead, heads) != ""
         handed = _HANDED_OVER.match(text, end) is not None
-        renewed = _RENEWED.search(text, near, at) is not None
+        renewed = not beside and _RENEWED.search(text, near, at) is not None
         spelled = handed and re.fullmatch(r"[A-Za-z]{8,}", name) is not None
         if not spelled and not is_value(value, given=True, new=True):
             return False
-        lead = text[max(start, near) : at]
         if below and _EXAMPLE.search(lead):
             return False
         coded = _LEADS_TO_RECORD.search(lead) or _KNOWN_BY_CODE.search(text, near, at)
@@ -1468,8 +1537,7 @@ def _keys_on_line(
         new = given and renewed and handed
         return (new and spelled) or is_value(value, given=given, new=new)
 
-    end = text.find("\n", start, start + _LONGEST_NOTE)
-    stop = min(len(text), start + _LONGEST_NOTE) if end < 0 else end
+    stop = _end_of_line(text, start)
     words = list(_words(text, start, stop))
     others = _of_other_labels(text, start, stop)
     own = [w for w in words if not any(a <= w.start() < b for a, b in others)]
@@ -1499,7 +1567,7 @@ def _spans_at(text: str, start: int, label: str, *, code: bool) -> list[Span] | 
     heading = _HEADS_LIST.match(text, start)
     if heading and heading["unlisted"]:
         past = heading.end()
-        heading = None if other_item(text, past) or _blank_in_form(text, past) else heading
+        heading = None if other_item(text, past) or _beside_items(text, past, past) else heading
     if heading:
         return _keys_on_line(text, heading.end(), label)
     prefix = _PREFIX.match(text, start)

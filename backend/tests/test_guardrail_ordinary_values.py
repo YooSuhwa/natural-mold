@@ -523,6 +523,26 @@ AS_RETURNED = pytest.mark.parametrize(
         "비밀번호: 영문, 숫자, 특수문자(!@#$%) 각각 1개씩 필요\n- 적용: erpapp2024",
         "비밀번호: 영문, 숫자, 특문 각각 한 글자 필수\n- 적용: erpapp2024",
         "비밀번호: 영문, 숫자, 특수문자(!@#)를 각각 조합\n- 적용: erpapp2024",
+        "비밀번호: 해시만 저장\n- 구성: Rf4nHs8vLc3d",
+        "비밀번호: 변경 완료\n구성: Rf4nHs8vLc3d",
+        "비밀번호: 변경 완료\n- 구성: deploy-7f9c6b5D4x",
+        "비밀번호: 변경 완료\n- 노트북: NT950XED\n- 이미지: k2srvg7wme7l",
+        "비밀번호: 변경 완료\n- 본사: \\\\nas01\\Rf4nHs8vLc3d",
+        "비밀번호: 변경 완료\n- 본사: ArgoCD\n- 판교: k2srvg7wme7l",
+        "비밀번호: 재설정했습니다.\n- 오류 코드: Rf4nHs8vLc3d",
+        "비밀번호: 임시 발급\n- 형식 예: Rf4nHs8vLc3d",
+        "비밀번호: 초기화 완료\n- 담당자: Rf4nHs8vLc3d\n- 구성: Kp7mWq2xZt9b",
+        "비밀번호: 변경 완료\n- 모듈: Argon2idHasher",
+        "비밀번호: 초기화 완료\n- 운영체제: Windows11Pro",
+        "비밀번호: 변경 완료\n- 보고서: Kim2024Lee",
+        "비밀번호: 변경 완료\n- 회의록: Rf4nHs8vLc3d",
+        "비밀번호: 변경 완료\n- 서명: Rf4nHs8vLc3d\n- 지문: ejwWdEivyKX3",
+        "Password: has been changed\n- file hash: Rf4nHs8vLc3d",
+        "비밀번호: 변경 완료\n- 라이브러리: Qt6Core",
+        "비밀번호: 변경 완료\n| 항목 | 값 |\n|--|--|\n| 스키마 | erpapp2024 |",
+        "비밀번호: 변경 완료\n| 서버 | 비밀번호 | 담당 |\n|--|--|--|\n| web02 | 변경함 | kim2024 |",
+        "- 비밀번호: 변경 완료\n- 구성: Rf4nHs8vLc3d",
+        "비밀번호: 담당자에게 문의\n| 구분 | 이미지 |\n|--|--|\n| 운영 | erpapp2024 |",
         "비밀번호: 변경 완료 (장소: SEC101)",
         "비밀번호: 아래 표 참고\n\n| 서버 | 사용자 |\n|--|--|\n| web01 | kim2024 |",
         "아이디: seoyeon\n비밀번호: 아래 참조\n별칭: kim2024",
@@ -877,6 +897,19 @@ def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[
         ("비밀번호: 아래 관리자 계정 정보로 로그인하세요.\nharbor2231", "harbor2231"),
         ("비밀번호: 아래 표\n| 담당 | 초기값 |\n|--|--|\n| kim2024 | harbor2231 |", "harbor2231"),
         ("비밀번호: 변경 완료 → super-7731", "super-7731"),
+        ("비밀번호: 변경 완료\n- 본사: Kp7mWq2xZt9b\n- 판교: Rf4nHs8vLc3d", "Rf4nHs8vLc3d"),
+        ("비밀번호: 바꿔 두었습니다.\n- 본사: Rf4nHs8vLc3d", "Rf4nHs8vLc3d"),
+        ("비밀번호: 바꿔 놨어요\n- 본사: Rf4nHs8vLc3d", "Rf4nHs8vLc3d"),
+        ("비밀번호: 교체 완료됨\n- 본사: Rf4nHs8vLc3d", "Rf4nHs8vLc3d"),
+        ("비밀번호: 재발급 (12월 30일)\n- 본사: Rf4nHs8vLc3d", "Rf4nHs8vLc3d"),
+        ("Password: has been changed\n- HQ: Rf4nHs8vLc3d", "Rf4nHs8vLc3d"),
+        ("비밀번호: 공유합니다\n- DB 서버: Rf4nHs8vLc3d", "Rf4nHs8vLc3d"),
+        ("비밀번호: 재발급\n- 본사 → harbor2231\n- 판교: Rf4nHs8vLc3d", "Rf4nHs8vLc3d"),
+        ("비밀번호: 변경 완료\n- 본사: [비밀값]\n- 판교: Rf4nHs8vLc3d", "Rf4nHs8vLc3d"),
+        (f"API 키: 재발급\n- 검색: tvly-{'x7' * 12}\n- 지도: tm71LxQz90VbKc42", "tm71LxQz90VbKc42"),
+        ("비밀번호: 변경 완료\n| 지점 | 비번 |\n|--|--|\n| 본사 | harbor2231 |", "harbor2231"),
+        ("API 키: 교체\n| 용도 | 키 |\n|--|--|\n| 지도 | Rf4nHs8vLc3d |", "Rf4nHs8vLc3d"),
+        ("비밀번호: 변경 완료\n- 운영: Rf4nHs8vLc3d\n- 개발: harbor2231", "harbor2231"),
         ("비밀번호: required (Topaz^2383)", "Topaz^2383"),
         ("비밀번호: 아래\nharbor2231", "harbor2231"),
         ("비밀번호: 초기값\nharbor2231", "harbor2231"),
@@ -1115,6 +1148,11 @@ def test_a_text_reads_the_same_whichever_way_its_lines_end(text: str) -> None:
     assert mask_secret_spans(text.replace("\n", "\r\n")) == masked.replace("\n", "\r\n")
 
 
+def test_a_list_below_a_password_and_the_news_of_it_is_about_something_else() -> None:
+    below = "변경 완료\n- 구성: Rf4nHs8vLc3d"
+    assert mask_secret_spans(f"비밀번호: harbor2231, {below}") == f"비밀번호: [비밀값], {below}"
+
+
 def test_what_a_hidden_value_spells_says_nothing_of_the_list_below() -> None:
     masked = "비밀번호: [비밀값]\n- DB: R9TX30ABCDE"
     assert mask_secret_spans(masked.replace("[비밀값]", "은하수별2024")) == masked
@@ -1346,6 +1384,14 @@ def test_a_password_named_for_its_place_is_hidden(line: str, place: str) -> None
             "비밀번호: 아래와 같이 변경\n- CORP\\nkim / [비밀값]\n- CORP\\tlee / [비밀값]",
         ),
         (
+            '{"msg": "비밀번호: 변경 완료\\n- 본사: Rf4nHs8vLc3d"}\n{"msg": "배포 시작"}',
+            '{"msg": "비밀번호: 변경 완료\\n- 본사: [비밀값]"}\n{"msg": "배포 시작"}',
+        ),
+        (
+            "비밀번호: 변경 완료\n- 본사: Rf4nHs8vLc3d\n- 영업: kim2024",
+            "비밀번호: 변경 완료\n- 본사: [비밀값]\n- 영업: kim2024",
+        ),
+        (
             "reply=비밀번호: 아래 참고\\n본사 harbor9793\\n판교 River@2399",
             "reply=비밀번호: 아래 참고\\n본사 [비밀값] [비밀값]",
         ),
@@ -1414,6 +1460,8 @@ def test_a_password_named_for_its_place_is_hidden(line: str, place: str) -> None
         "values without a digit",
         "backslash in a value of a list",
         "accounts of a domain",
+        "value at the end of a line of JSON",
+        "account after a random value",
         "a word and a number before a value",
         "letters around a digit before a value",
         "capitals before a value",
