@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+from types import ModuleType
 from uuid import uuid4
 
 import pytest
@@ -15,12 +16,17 @@ from sqlalchemy.exc import IntegrityError
 from app.models.conversation_goal import ConversationGoal, GoalAttempt, GoalTransitionIntent
 
 
-def test_goal_schema_enforces_deduplication_and_preserves_existing_conversations() -> None:
-    path = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "i41_chat_goals.py"
-    spec = importlib.util.spec_from_file_location("i41_goal_migration_test", path)
+def _migration(name: str) -> ModuleType:
+    path = Path(__file__).resolve().parents[1] / "alembic" / "versions" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"{name}_test", path)
     assert spec and spec.loader
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
+    return migration
+
+
+def test_goal_schema_enforces_deduplication_and_preserves_existing_conversations() -> None:
+    migration, questions = _migration("i41_chat_goals"), _migration("q01_context_questions")
     engine = sa.create_engine("sqlite://")
     user, org, tenant, conversation, goal, input_id = [uuid4() for _ in range(6)]
     runs = [uuid4() for _ in range(4)]
@@ -32,6 +38,7 @@ def test_goal_schema_enforces_deduplication_and_preserves_existing_conversations
             ("conversations", [conversation]),
             ("conversation_runs", runs),
             ("conversation_run_inputs", [input_id]),
+            ("memory_recall_runs", [uuid4()]),
         ):
             table = sa.Table(
                 table_name, sa.MetaData(), sa.Column("id", sa.CHAR(32), primary_key=True)
@@ -45,6 +52,7 @@ def test_goal_schema_enforces_deduplication_and_preserves_existing_conversations
 
         with Operations.context(MigrationContext.configure(connection)):
             migration.upgrade()
+            questions.upgrade()
             inspector = sa.inspect(connection)
             for model in (ConversationGoal, GoalAttempt, GoalTransitionIntent):
                 columns = {
@@ -90,11 +98,13 @@ def test_goal_schema_enforces_deduplication_and_preserves_existing_conversations
                 connection.execute(intent.values(run_id=runs[1]))
             connection.execute(intent.values(run_id=runs[0], goal_revision=2, kind="blocked"))
 
+            questions.downgrade()
             migration.downgrade()
             assert set(sa.inspect(connection).get_table_names()) == {
                 "conversations",
                 "conversation_runs",
                 "conversation_run_inputs",
+                "memory_recall_runs",
                 "users",
                 "tenants",
                 "organizations",
