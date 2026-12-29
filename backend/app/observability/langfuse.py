@@ -14,7 +14,16 @@ from app.observability.langfuse_metadata import _metadata_for_run, _tags_for_run
 from app.observability.langfuse_redaction import redact_payload as redact_payload
 
 from .conversation_privacy import protect_chat_observability
-from .otlp import Trace, base_url, enabled, end, set_values, start, trace_id_of
+from .otlp import (
+    Trace,
+    base_url,
+    enabled,
+    end,
+    langfuse_enabled,
+    set_values,
+    start,
+    trace_id_of,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,8 +38,8 @@ EMPTY = "Langfuse trace returned no observations; showing local trace events fal
 
 
 def is_langfuse_enabled() -> bool:
-    """Return whether trace capture should run for the current settings."""
-    return enabled()
+    """Return whether a trace can be read back from Langfuse."""
+    return langfuse_enabled()
 
 
 def _trace_url(trace_id: str) -> str:
@@ -57,7 +66,9 @@ def build_langfuse_run_context(
         name = f"agent.{source}"
         return LangfuseRunContext(
             enabled=True,
-            trace=LangfuseTraceRecord("langfuse", trace_id, _trace_url(trace_id)),
+            trace=LangfuseTraceRecord("langfuse", trace_id, _trace_url(trace_id))
+            if langfuse_enabled()
+            else None,
             spans=Trace(
                 trace_id,
                 trace_attributes(metadata, name),
@@ -112,7 +123,7 @@ async def fetch_langfuse_observations(
 
     Returns ``([], reason)`` on every failure. Callers then show the stored message events.
     """
-    if not enabled():
+    if not langfuse_enabled():
         return [], "Langfuse disabled"
     now = datetime.now(UTC)
     params = {

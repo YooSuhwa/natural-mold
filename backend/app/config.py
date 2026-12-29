@@ -349,6 +349,8 @@ class Settings(AuthzSettings):
     )
     langsmith_capture_input_output: bool = False
     langfuse_sample_rate: float = 1.0
+    trace_otlp_endpoint: str = ""
+    trace_otlp_headers: str = ""
 
     jwt_secret: str = ""
     api_key_hash_secret: str | None = None

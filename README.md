@@ -160,6 +160,9 @@ We asked the wiki editor how to improve onboarding docs for new teammates. After
 - **Share links and traces.** A read-only `/shared/<id>` page for a
   conversation, a per-conversation trace view, per-message token usage with
   TTFT and tokens per second, and optional LangSmith and Langfuse export.
+  `TRACE_OTLP_ENDPOINT` sends the same spans to one more service that reads
+  OpenTelemetry GenAI traces, such as MLflow or Phoenix. The text of a chat is
+  sent to none of them.
 - **MCP Apps.** UI resources provided by MCP servers render inside the chat.
 
 ### Building agents
