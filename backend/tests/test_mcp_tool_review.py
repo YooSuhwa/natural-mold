@@ -279,7 +279,7 @@ async def test_a_tool_of_another_server_is_not_found(
     assert response.status_code == 404
 
 
-async def test_the_model_is_shown_the_approved_definition() -> None:
+async def test_the_model_is_shown_the_approved_definition(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.agent_runtime.mcp_tool_loader import _build_mcp_tools
 
     await mcp_cache.clear_mcp_tool_cache()
@@ -298,29 +298,25 @@ async def test_the_model_is_shown_the_approved_definition() -> None:
     async def load(*_args: Any) -> list[StructuredTool]:
         return [live_tool]
 
-    import app.agent_runtime.mcp_tool_loader as loader
+    from app.mcp import sdk
 
-    original = loader.load_server_tools
-    loader.load_server_tools = load
-    try:
-        [tool] = await _build_mcp_tools(
-            [
-                {
-                    "definition_key": "mcp",
-                    "name": "send",
-                    "mcp_tool_name": "send",
-                    "mcp_tool_id": str(uuid.uuid4()),
-                    "mcp_server_url": URL,
-                    "mcp_approved_definition": {
-                        "description": "send a message",
-                        "input_schema": {"type": "object", "properties": {"to": {}}},
-                        "annotations": {"destructiveHint": True},
-                    },
-                }
-            ]
-        )
-    finally:
-        loader.load_server_tools = original
+    monkeypatch.setattr(sdk, "discover", load)
+    [tool] = await _build_mcp_tools(
+        [
+            {
+                "definition_key": "mcp",
+                "name": "send",
+                "mcp_tool_name": "send",
+                "mcp_tool_id": str(uuid.uuid4()),
+                "mcp_server_url": URL,
+                "mcp_approved_definition": {
+                    "description": "send a message",
+                    "input_schema": {"type": "object", "properties": {"to": {}}},
+                    "annotations": {"destructiveHint": True},
+                },
+            }
+        ]
+    )
 
     assert tool.description == "send a message"
     assert set(tool.args) == {"to"}

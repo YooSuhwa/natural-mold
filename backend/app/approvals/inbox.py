@@ -10,8 +10,9 @@ chat accepts an answer only as the chat's own command (``submit_ag_ui_run``), so
 sends that command and the memo and edited arguments pass the same protection checks.
 
 The sweep ends requests past ``expires_at`` as ``expired`` ("승인 만료"): the run resumes
-with a rejection so the agent closes its turn, and the subject hears about it. Requests
-an hour from expiry notify their decider once.
+with a rejection so the agent closes its turn, and the subject hears about it. When the run
+can no longer resume, whatever waited for it ends right away. Requests an hour from expiry
+notify their decider once.
 """
 
 from __future__ import annotations
@@ -595,6 +596,8 @@ async def _expire_one(due: _Due) -> bool:
             link=INBOX_LINK,
         )
         await db.commit()
+        if row.resumed_run_id is None:
+            await abandon_best_effort(SessionTenant(row.tenant_id), [row.id])
         return True
 
 

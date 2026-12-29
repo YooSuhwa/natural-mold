@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/switch'
 import { ApiError } from '@/lib/api/errors'
 import {
   useConversationGateSettings,
+  useGateSummary,
   useUpdateConversationGateSettings,
 } from '@/lib/hooks/use-guardrails'
 import type {
@@ -22,6 +23,7 @@ import type {
 } from '@/lib/types/guardrails'
 import { useGuardrailErrorMessage } from '../lib/labels'
 import { ConversationGateEntities } from './conversation-gate-entities'
+import { GateSummaryPanel } from './gate-summary-panel'
 import { ConversationGatePreviewPanel } from './conversation-gate-preview'
 
 export function ConversationGateCard({
@@ -66,6 +68,7 @@ const SURFACES: ConversationGateSurface[] = [
 function Choice<T extends string>({
   label,
   choices,
+  blocked,
   value,
   disabled,
   onChange,
@@ -73,6 +76,7 @@ function Choice<T extends string>({
 }: {
   label: string
   choices: readonly T[]
+  blocked?: T
   value: T
   disabled: boolean
   onChange: (value: T) => void
@@ -85,6 +89,7 @@ function Choice<T extends string>({
         {choices.map((choice) => (
           <Button
             key={choice}
+            disabled={choice === blocked}
             size="sm"
             variant={value === choice ? 'default' : 'outline'}
             aria-pressed={value === choice}
@@ -112,12 +117,20 @@ function ConversationGateForm({
   const t = useTranslations('guardrails.conversationGate')
   const errorMessage = useGuardrailErrorMessage()
   const update = useUpdateConversationGateSettings(tenantId)
+  const summary = useGateSummary(tenantId, isAdmin)
   const [edit, setEdit] = useState<{
     base: ConversationGateSettings
     draft: ConversationGatePreferences
   } | null>(null)
   const base = edit?.base ?? settings
   const draft = edit?.draft ?? settings.configured
+  const pendingReview =
+    summary.data?.review_required ??
+    (base.configured.web_mode === 'observe' && base.configured.display_restriction === 'none')
+  const blockEnforcement =
+    base.configured.web_mode !== 'enforce' &&
+    pendingReview &&
+    (!summary.isSuccess || !summary.data.can_enforce)
   const versionConflict =
     base.updated_at !== settings.updated_at ||
     (update.error instanceof ApiError && update.error.code === 'stale_version')
@@ -128,6 +141,7 @@ function ConversationGateForm({
   function setDraft(next: ConversationGatePreferences) {
     const changed =
       next.web_mode !== base.configured.web_mode ||
+      next.display_restriction !== base.configured.display_restriction ||
       next.on_detection !== base.configured.on_detection ||
       next.required_detector !== base.configured.required_detector ||
       next.output_hold !== base.configured.output_hold ||
@@ -157,22 +171,46 @@ function ConversationGateForm({
   }
   return (
     <div className="space-y-5">
+      {isAdmin &&
+        (summary.isLoading ? (
+          <Skeleton className="h-20 w-full" />
+        ) : summary.isSuccess ? (
+          <GateSummaryPanel summary={summary.data} />
+        ) : (
+          <ApiErrorState error={summary.error} onRetry={() => void summary.refetch()} />
+        ))}
       <div className="space-y-3">
         <h3 className="text-sm font-semibold">{t('configured')}</h3>
         <Choice
           label={t('webMode')}
           choices={['off', 'observe', 'enforce'] as const}
           value={draft.web_mode}
+          blocked={blockEnforcement ? 'enforce' : undefined}
           disabled={disabled}
           describe={(mode) => t(`mode.${mode}`)}
           onChange={(web_mode) =>
             setDraft({
               ...draft,
               web_mode,
+              display_restriction: web_mode === 'enforce' ? 'protected' : draft.display_restriction,
+              entity_actions:
+                web_mode === 'enforce' && pendingReview && !draft.prohibit_original
+                  ? { PERSON: 'observe', ADDRESS: 'observe', ...draft.entity_actions }
+                  : draft.entity_actions,
               prohibit_original: web_mode === 'enforce' && draft.prohibit_original,
             })
           }
         />
+        {draft.web_mode === 'observe' && draft.display_restriction && (
+          <Choice
+            label={t('display.title')}
+            choices={['none', 'protected'] as const}
+            value={draft.display_restriction}
+            disabled={disabled}
+            describe={(restriction) => t(`display.${restriction}`)}
+            onChange={(display_restriction) => setDraft({ ...draft, display_restriction })}
+          />
+        )}
         <Choice
           label={t('onDetection')}
           choices={['redact', 'block'] as const}
@@ -242,7 +280,12 @@ function ConversationGateForm({
               </div>
             )}
             <Button
-              disabled={(!edit && !pendingPublication) || update.isPending || versionConflict}
+              disabled={
+                (!edit && !pendingPublication) ||
+                update.isPending ||
+                versionConflict ||
+                (draft.web_mode === 'enforce' && blockEnforcement)
+              }
               onClick={() => void save()}
             >
               {pendingPublication && !edit ? t('publish') : t('save')}

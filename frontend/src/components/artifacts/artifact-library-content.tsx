@@ -83,7 +83,7 @@ export function ArtifactLibraryContent() {
   const pin = pinned && pinned.artifactId === selected?.id ? pinned.versionId : ''
   const download =
     selected && pin
-      ? `/api/artifacts/${selected.id}/download?version_id=${pin}`
+      ? `/api/artifacts/${selected.id}/download?version_id=${encodeURIComponent(pin)}`
       : selected?.download_url
   function selectArtifact(artifact: ArtifactSummary) {
     setPinned(null)

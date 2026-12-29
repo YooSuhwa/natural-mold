@@ -50,9 +50,10 @@ LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v3"
 LOCAL_DETECTOR_PACKS: Final = ("common", "kr")
 _GATE_REVISION: Final = "conversation-gate-v1"
 _READ_KEY: Final = secrets.token_bytes(32)
-_WEB_PATHS: Final = frozenset({"web_ingress", "web_output"})
+_WEB_PATHS: Final = frozenset({"web_ingress", "web_output", "agent_api", "other_web"})
 _KNOWN_ENTITIES: Final = frozenset(ALL_LABELS) | {"JAILBREAK", "SECRET"}
-Purpose = Literal["inbox", "delivery", "preview"]
+Purpose = Literal["inbox", "delivery", "preview", "input"]
+Sender = Literal["user", "agent", "system", "webhook"]
 Direction = Literal["ingress", "egress"]
 _MINIMUM_STAGES: Final[dict[Direction, frozenset[Stage]]] = {
     "ingress": frozenset({"input", "llm_send"}),
@@ -76,6 +77,7 @@ class GateScope:
     purpose: Purpose
     source: str
     path: str = "unintegrated"
+    sender: Sender = "user"
 
     @classmethod
     def from_context(
@@ -86,6 +88,7 @@ class GateScope:
         source: str,
         *,
         path: str = "unintegrated",
+        sender: Sender = "user",
     ) -> GateScope:
         return cls(
             context.tenant_id,
@@ -95,6 +98,7 @@ class GateScope:
             purpose,
             source,
             path,
+            sender,
         )
 
 
@@ -249,7 +253,7 @@ class GatePolicy:
             return "not_applied"
         if path not in _WEB_PATHS and path not in ROOM_GATE_PATHS:
             return "not_applied"
-        direction = "ingress" if path in {"web_ingress", "room_ingress"} else "egress"
+        direction = "egress" if path in {"web_output", "room_output"} else "ingress"
         if self.mode != "off" and (
             required_detector_ready is False or not self.supports_inspection(direction)
         ):
@@ -257,7 +261,7 @@ class GatePolicy:
         if not product_path_integrated(path):
             if self.mode == "off":
                 return "not_applied"
-            return "paused" if path == "web_ingress" else self.mode
+            return "paused" if direction == "ingress" else self.mode
         if self.mode == "off" and self.configured_mode != "off":
             return "pending"
         return self.mode
@@ -318,6 +322,20 @@ _POLICY = TypeAdapter(GatePolicy)
 
 def _attest_read(policy: GatePolicy) -> GatePolicy:
     return replace(policy, _read_mac=hmac.digest(_READ_KEY, policy.version.encode(), "sha256"))
+
+
+def new_company_gate_settings() -> dict[str, JsonValue]:
+    """Only new workspaces opt in. Existing preferences and unpublished drafts stay intact."""
+    mode = settings.conversation_gate_new_company_mode
+    config = ConversationGateConfig(
+        web_mode=mode,
+        display_restriction="protected" if mode == "enforce" else "none",
+        entity_actions={"PERSON": "observe", "ADDRESS": "observe"} if mode == "enforce" else {},
+    )
+    return {
+        SETTINGS_KEY: config.model_dump(mode="json"),
+        WEB_PUBLISHED_KEY: mode != "off" and product_path_integrated("web_ingress"),
+    }
 
 
 def web_publication(values: Mapping[str, object]) -> bool:

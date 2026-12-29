@@ -69,7 +69,7 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
     def client(**kwargs: Any) -> httpx.AsyncClient:
         return outbound_http_client(**kwargs, transport=httpx.MockTransport(answer))
 
-    monkeypatch.setattr(memory_embedder, "outbound_http_client", client)
+    monkeypatch.setattr("app.llm_gateway.adapters.outbound_http_client", client)
     return sent
 
 
@@ -166,12 +166,10 @@ async def test_official_embeddings_exchange_the_attempt_token_for_a_single_send(
     from uuid import uuid4
 
     from app.llm_authz.tokens import verify
-    from app.llm_gateway import adapters
 
     monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
     monkeypatch.setattr(settings, "llm_agentgateway_url", "http://gateway.test")
     monkeypatch.setattr(settings, "llm_authz_token_secret", "fixture" * 8)
-    monkeypatch.setattr(adapters, "outbound_http_client", memory_embedder.outbound_http_client)
     credential = uuid4()
     official = replace(embedder, credential_id=credential)
     [vector] = await official.embed(["문서"], seconds=30.0)
@@ -219,7 +217,7 @@ async def test_gateway_unavailable_never_replays_an_embedding_directly(
     assert await db.scalar(select(Reservation).where(Reservation.state == "dispatching")) is None
 
 
-async def test_registered_address_stays_direct_and_rollback_preserves_the_request(
+async def test_registered_address_stays_direct_with_either_transport(
     db: AsyncSession,
     embedder: memory_embedder.OpenAIShapedEmbedder,
     wire: list[httpx.Request],
@@ -230,14 +228,14 @@ async def test_registered_address_stays_direct_and_rollback_preserves_the_reques
     monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
     custom = replace(embedder, base_url="https://catalog.test/v1")
     [before] = await custom.embed(["문서"], seconds=30.0)
-    monkeypatch.setattr(settings, "llm_gateway_callers", "")
+    monkeypatch.setattr(settings, "llm_gateway_transport", "direct")
     [after] = await custom.embed(["문서"], seconds=30.0)
     metered, original = wire
     assert metered.url == original.url == httpx.URL("https://catalog.test/v1/embeddings")
     assert metered.content == original.content
     assert np.allclose(before, after)
-    [attempt] = (await db.scalars(select(Attempt))).all()
-    assert (attempt.transport, attempt.tokens_in) == ("direct", 11)
+    attempts = (await db.scalars(select(Attempt))).all()
+    assert [(item.transport, item.tokens_in) for item in attempts] == [("direct", 11)] * 2
 
 
 @pytest.mark.parametrize(("requested", "budget"), [(30.0, 1.0), (0.5, 0.5)])
@@ -258,15 +256,26 @@ async def test_search_caps_the_provider_deadline_without_widening_a_shorter_budg
             replace(embedder, org_id=uuid4()), context, ["다른 조직"], seconds=requested
         )
     assert not wire
-    monkeypatch.setattr(settings, "llm_gateway_callers", "memory_index")
+    from app.llm_gateway.guard import drain_search_settlements
+
+    monkeypatch.setenv("LLM_GATEWAY_CALLERS", "memory_index")
+    assert await db.scalar(select(Attempt)) is None
+    assert await db.scalar(select(SpendEvent)) is None
     [vector] = await memory_embedder.search_embeddings(
         embedder, context, ["기억 검색"], seconds=requested
     )
     assert np.allclose(vector, [0.6, 0.8])
     [request] = wire
     assert request.extensions["timeout"]["read"] == budget
-    assert await db.scalar(select(Attempt)) is None
-    assert await db.scalar(select(SpendEvent)) is None
+    await drain_search_settlements()
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    assert (attempt.transport, attempt.tokens_in) == ("direct", 11)
+    [charge] = (await db.scalars(select(SpendEvent))).all()
+    assert (charge.purpose, charge.user_id, charge.cost_usd) == (
+        "memory_search",
+        TEST_USER_ID,
+        Decimal("0.00022"),
+    )
 
 
 async def test_search_releases_a_failed_request_and_charges_only_the_next_query(
@@ -286,7 +295,7 @@ async def test_search_releases_a_failed_request_and_charges_only_the_next_query(
 
     context = unit_context(TEST_USER_ID)
     with monkeypatch.context() as outage:
-        outage.setattr(memory_embedder, "outbound_http_client", offline)
+        outage.setattr("app.llm_gateway.adapters.outbound_http_client", offline)
         with pytest.raises(httpx.HTTPStatusError) as error:
             await memory_embedder.search_embeddings(embedder, context, ["첫 질문"], seconds=30.0)
     assert error.value.response.status_code == 503

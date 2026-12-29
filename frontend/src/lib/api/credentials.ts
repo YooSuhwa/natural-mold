@@ -1,4 +1,5 @@
 import { apiFetch, API_BASE } from './client'
+import { tenantVersionHeader } from './tenant-admin'
 import type {
   CompanySharedCredential,
   Credential,
@@ -23,9 +24,10 @@ export const credentialsApi = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  update: (id: string, data: CredentialUpdateRequest) =>
+  update: (id: string, data: CredentialUpdateRequest, version: string) =>
     apiFetch<Credential>(`/api/credentials/${id}`, {
       method: 'PATCH',
+      headers: tenantVersionHeader(version),
       body: JSON.stringify(data),
     }),
   delete: (id: string) => apiFetch<void>(`/api/credentials/${id}`, { method: 'DELETE' }),
@@ -58,9 +60,10 @@ export const systemCredentialsApi = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  update: (id: string, data: CredentialUpdateRequest) =>
+  update: (id: string, data: CredentialUpdateRequest, version: string) =>
     apiFetch<Credential>(`/api/system-credentials/${id}`, {
       method: 'PATCH',
+      headers: tenantVersionHeader(version),
       body: JSON.stringify(data),
     }),
   delete: (id: string) => apiFetch<void>(`/api/system-credentials/${id}`, { method: 'DELETE' }),

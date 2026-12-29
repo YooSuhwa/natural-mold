@@ -6,6 +6,7 @@ import uuid
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,7 +26,9 @@ from app.agent_runtime.runtime_preparation_bindings import _runtime_preparation_
 from app.agent_runtime.subagents import _child_source, build_subagents_config
 from app.authz.tuple_types import RUN_SOURCES
 from app.credentials.run_subject import subject_for_agent
+from app.dependencies import CurrentUser
 from app.models.agent import Agent
+from app.schemas.conversation_scope import ConversationPolicyTarget
 from app.services import chat_service
 from app.services.agent_invocation_service import (
     AgentInvocationPrincipal,
@@ -33,6 +36,8 @@ from app.services.agent_invocation_service import (
     _source_to_agent_run_source,
     build_agent_config_for_loaded_agent,
 )
+from app.services.conversation_agent_context import resolve_agent_context
+from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
 from app.services.prepared_run_children import PreparedChildren, resolve_prepared_children
 from app.tenancy.attribution import attribute_child, attribute_run
 from tests.authz.execution_gateway_testkit import seed_graph
@@ -141,6 +146,48 @@ def test_invocation_source_reaches_the_credential_principal(
     subject = subject_for_agent(_agent(AGENT_IDENTITY_FIXED), unit_context(RUNNER), identity)
     assert subject.principal.run_source == expected
     assert subject.account_user_id == OWNER
+
+
+@pytest.mark.parametrize("source", ["chat", "trigger", "api", "workflow"])
+async def test_a_resumed_run_is_prepared_for_whoever_started_it(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, source: InvocationSource
+) -> None:
+    """The owner approves in the inbox. Only a run the owner started in a chat is told who
+    that is."""
+    owner = await seed_graph(db)
+    thread, context = owner.conversation_ids[0], owner.context
+    await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(thread, context))
+    agent = await chat_service.get_agent_with_tools(db, owner.agent_id, context)
+    assert agent is not None
+    for module in ("agent_invocation_service", "conversation_stream_service"):
+        key = f"app.services.{module}.resolve_llm_api_key_for_agent"
+        monkeypatch.setattr(key, AsyncMock(return_value="sk-test"))
+    user = CurrentUser(context.user_id, "owner@example.com", "Owner", "김민수")
+    started_by = {
+        "chat": AgentInvocationPrincipal.chat_user(user),
+        "trigger": AgentInvocationPrincipal.trigger_owner(user.id),
+        "api": AgentInvocationPrincipal.api_key(
+            key_id=uuid.uuid4(), owner_user_id=user.id, external_user_id=None
+        ),
+        "workflow": AgentInvocationPrincipal.workflow_runner(user.id),
+    }
+    first = await build_agent_config_for_loaded_agent(
+        db,
+        agent,
+        context=context,
+        thread_id=str(thread),
+        principal=started_by[source],
+        source=source,
+        current_user=user if source == "chat" else None,
+    )
+    resumed = await resolve_agent_context(db, thread, user, context=context, run_path=source)
+
+    def prepared_for(cfg: AgentConfig) -> tuple[Any, ...]:
+        assert cfg.access_plan is not None
+        return cfg.caller_user_id, cfg.access_plan.subject, cfg.model_system_prompt
+
+    assert prepared_for(resumed) == prepared_for(first)
+    assert ("김민수" in resumed.model_system_prompt) is (source == "chat")
 
 
 def test_no_run_identity_still_means_a_fixed_trigger_owner() -> None:

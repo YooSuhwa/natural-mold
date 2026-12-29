@@ -1,33 +1,33 @@
-"""Selected-MCP discovery under the materialization locks has a small configured bound.
-
-Discovery runs inside the canonical materialization transaction, so archive,
-suspension and stop wait at most ``prepared_mcp_discovery_total_timeout_seconds``.
-A call after the marker has its server's own limit (``test_mcp_call_limit``).
-"""
+"""No MCP session is opened while the materialization transaction holds locks."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
-from app.agent_runtime.prepared_run_inputs import MaterializerSeams
-from app.config import settings
-
-MAX_LOCKED_DISCOVERY_SECONDS = 5.0
-
-
-def test_default_discovery_bound_is_small_and_configured() -> None:
-    seams = MaterializerSeams()
-
-    assert seams.mcp_total_timeout == settings.prepared_mcp_discovery_total_timeout_seconds
-    assert seams.mcp_per_server_timeout == settings.prepared_mcp_discovery_server_timeout_seconds
-    assert 0 < seams.mcp_per_server_timeout <= seams.mcp_total_timeout
-    assert seams.mcp_total_timeout <= MAX_LOCKED_DISCOVERY_SECONDS
+from app.agent_runtime.mcp_preparation import prepare_mcp_tools
+from app.mcp import sdk
+from tests.authz.prepared_materialization_testkit import mcp_config
 
 
-def test_discovery_bound_follows_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "prepared_mcp_discovery_total_timeout_seconds", 1.5)
-    monkeypatch.setattr(settings, "prepared_mcp_discovery_server_timeout_seconds", 1.0)
+@pytest.mark.parametrize("seconds", [1, 300])
+async def test_server_timeouts_are_not_spent_inside_preparation(
+    monkeypatch: pytest.MonkeyPatch, seconds: int
+) -> None:
+    def unexpected(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("MCP 서버가 대화 준비를 지연시킬 수 있습니다.")
 
-    seams = MaterializerSeams()
-
-    assert (seams.mcp_per_server_timeout, seams.mcp_total_timeout) == (1.0, 1.5)
+    monkeypatch.setattr(sdk, "session", unexpected)
+    monkeypatch.setattr(sdk, "discover", unexpected)
+    configs = [
+        {
+            **mcp_config(name),
+            "mcp_server_url": f"https://{name}.test",
+            "mcp_call_timeout_seconds": seconds,
+        }
+        for name in ("primary", "secondary")
+    ]
+    prepared = await prepare_mcp_tools(configs)
+    assert {item.tool_name for item in prepared.tools} == {"primary", "secondary"}
+    assert prepared.discovery_count == 0

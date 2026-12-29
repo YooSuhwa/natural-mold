@@ -29,13 +29,13 @@ docker compose ps
 | `openfga-postgres` | 상시 | OpenFGA 전용 DB. 호스트 포트 없음 |
 | `openfga-migrate` | 1회 | OpenFGA 스키마 마이그레이션 |
 | `openfga` | 상시 | 권한 판정 서버. 호스트 포트 없음 |
-| `init-secrets` | 1회 | `ENCRYPTION_KEYS`, `JWT_SECRET`, `SKILL_SANDBOX_API_KEY`, `STORAGE_S3_*` 키, `MCP_RUNTIME_TOKEN_SECRET`을 생성해 `moldy_runtime` 볼륨에 저장. 두 번째 실행부터는 기존 값을 재사용하고, 파일에 없는 키만 추가 |
+| `init-secrets` | 1회 | `ENCRYPTION_KEYS`, `JWT_SECRET`, `SKILL_SANDBOX_API_KEY`, `STORAGE_S3_*` 키, `MCP_RUNTIME_TOKEN_SECRET`을 `moldy_runtime`에, 앱 DB 비밀번호를 `app_db_secret`에 저장. 두 번째 실행부터는 기존 값을 재사용하고 파일에 없는 키만 추가 |
 | `skill-sandbox-image` | 1회 | 스킬 샌드박스가 쓰는 이미지 `moldy-skill-sandbox:local`을 빌드(Python 3.12, Node 26.15.1, skill-node 패키지, curl, git) |
 | `sandbox-egress-image` | 1회 | 스킬 컨테이너의 외부 통신 정책을 적용하는 OpenSandbox 이미지를 빌드하고 이 프로젝트에서 사용할 이미지 ID를 확정 |
 | `opensandbox` | 상시 | 스킬 실행 샌드박스 서버(OpenSandbox). 호스트 포트 없음. 아래 "스킬 실행 샌드박스" 참고 |
 | `pii-model-fetch` | 1회 | 가드레일 한국어 모델(schift-ko-pii-v7, 고정 리비전)을 `pii_model` 볼륨에 내려받음. 이미 있으면 재사용. 받지 못해도 `Exited (0)`으로 끝남 |
 | `pii-detector` | 상시 | 한국어 개인정보 탐지 모델 서비스. 모델을 읽으면 `healthy`이며 호스트 포트는 열지 않습니다. 기본 채팅 보호는 모델 없이도 로컬 규칙으로 작동합니다 |
-| `migrate` | 1회 | `alembic upgrade head` |
+| `migrate` | 1회 | `ensure_app_role.py`로 앱 역할을 준비한 뒤 이관 계정으로 `alembic upgrade head` 실행 |
 | `authz-bootstrap` | 1회 | `python -m app.authz.cli bootstrap`으로 store와 모델을 준비하고, store ID와 model ID를 `moldy_runtime` 볼륨에 고정 |
 | `backend` | 상시 | FastAPI(uvicorn). `GET /api/health`로 상태 확인 |
 | `run-worker` | 상시 | 웹 채팅, 예약·즉시 실행, 외부 Agent API의 대기형·스트리밍 호출을 실행합니다. |
@@ -194,9 +194,12 @@ OAuth 메타데이터 조회가 모두 `mcp-runtime`의 relay(`/relay/...`)를 �
 바꿔 실행하고, 터미널에서 비밀번호를 두 번 입력합니다.
 
 ```bash
-docker compose exec backend uv run --no-sync python -m app.seed.first_operator \
+docker compose run --rm backend uv run --no-sync python -m app.seed.first_operator \
   --email operator@example.com --name "첫 운영자"
 ```
+
+백엔드 명령은 `docker compose run --rm backend …`로 실행합니다. `docker compose exec`는 비밀값과
+DB 비밀번호를 읽는 시작 스크립트를 거치지 않아 설정 오류로 끝납니다.
 
 계정을 만들었으면 http://localhost:3000/login 에서 로그인합니다. 일반 사용자의 이메일 가입 인증과
 비밀번호 재설정을 사용하려면 [운영 가이드](operator-setup.md)에 따라 공개 주소와 테스트 수신 주소를
@@ -257,6 +260,18 @@ API 주소(`NEXT_PUBLIC_API_BASE_URL`)는 빌드할 때 브라우저 번들에 �
 
 생성된 비밀 값은 볼륨 안에만 있고 저장소에는 들어가지 않습니다. 값을 직접 볼 필요는 없습니다.
 
+앱은 동기·비동기 DB 연결에 모두 `moldy_app`을 씁니다. `init-secrets`가 만든 비밀번호는
+`app_db_secret`에서 읽습니다. DB를 옮기거나 복원할 때는 `postgres_data`와 `app_db_secret`을
+함께 복원합니다. `migrate`는 기존 앱 역할의 비밀번호를 자동으로 바꾸지 않습니다.
+`migrate`는 `DB_RLS_ENABLED`가 `false`(기본값)이면 `moldy_app`에 `BYPASSRLS`를 주고, `true`이면
+거둡니다. 기존 설치에서 RLS를 켤 때는 [운영 가이드](operator-setup.md#82-기존-설치-전환-순서)의 순서를
+따르세요. RLS를 켠 설치에서 이 값이 빠지면 `migrate`가 멈추고 이유를 알려 줍니다. RLS를 끌 때는
+`python -m app.migrations.org_authz_v1.rls_activation disable`을 먼저 실행한 뒤 값을 바꿉니다.
+
+감사 기록은 매일 `audit_archive` 볼륨에 백업합니다. 별도 저장장치에 백업하려면 루트 `.env`의
+`MOLDY_AUDIT_ARCHIVE_VOLUME`에 해당 디렉터리의 절대 경로를 지정합니다. 저장장치는 앱이 쓸 수 있고
+승인받은 관리자만 읽을 수 있게 설정합니다. [감사 기록의 보관 기준](operator-setup.md#81-역할)을 참고하세요.
+
 OpenFGA 접속 토큰(`OPENFGA_API_TOKEN`)과 OpenFGA DB 비밀번호(`OPENFGA_DB_PASSWORD`)는 개발용 기본값을
 씁니다. 둘 다 Compose 내부 네트워크에서만 쓰이고 호스트 포트가 없습니다. 여러 사람이 쓰는 서버나 운영
 설치에서는 루트 `.env`에 임의 값을 넣습니다. `OPENFGA_DB_PASSWORD`는 OpenFGA DB를 처음 만들 때만
@@ -283,7 +298,8 @@ docker compose down -v     # 중지 + 모든 볼륨 삭제: DB, 업로드·스�
 ```
 
 데이터는 이름 있는 볼륨 `postgres_data`, `backend_data`, `openfga_data`, `moldy_runtime`,
-`opensandbox_data`(샌드박스 서버 상태), `pii_model`(가드레일 한국어 모델)에 남습니다.
+`app_db_secret`(앱 DB 비밀번호), `audit_archive`(감사 기록 백업), `opensandbox_data`(샌드박스 서버 상태),
+`pii_model`(가드레일 한국어 모델)에 남습니다.
 `down -v` 후 다시 `up`하면 비밀 값이 새로 생성되고 첫 가입자가 다시 운영자가 됩니다.
 
 ## 9. 문제 해결

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -204,6 +205,7 @@ async def start_trigger_run(
     *,
     source: str = "scheduled",
     firing_id: uuid.UUID | None = None,
+    admitted_message: str | None = None,
 ) -> AgentTriggerRun:
     run = AgentTriggerRun(
         id=firing_id,
@@ -212,7 +214,8 @@ async def start_trigger_run(
         trigger_name_snapshot=trigger.name,
         tenant_id=trigger.tenant_id,
         user_id=trigger.user_id,
-        input_message=trigger.input_message,
+        input_sha256=hashlib.sha256(trigger.input_message.encode()).hexdigest(),
+        input_message=trigger.input_message if admitted_message is None else admitted_message,
         status="queued",
         source=source,
     )

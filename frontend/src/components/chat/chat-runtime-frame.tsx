@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import type { AssistantRuntime } from '@assistant-ui/react'
 import type { AnyStream } from '@langchain/react'
+import { GateReviewScope } from '@/features/guardrails/components/gate-review'
 import type { AssistantThreadProps } from '@/components/chat/assistant-thread'
 import { FailedMessageRetryProvider } from '@/components/chat/failed-message-retry'
 import { ScopedSubagentRuntimeProvider } from '@/components/chat/delegated-child-tasks'
@@ -142,7 +143,22 @@ export function RuntimeFrame({
       wrapThread={(thread) => {
         const content = (
           <FailedMessageRetryProvider value={{ failedRunId, partialOutput, retryAction }}>
-            {thread}
+            {chatPreset === 'conversation' &&
+            threadProps.user?.id &&
+            threadProps.conversationId &&
+            !threadProps.readOnlyConversation ? (
+              <GateReviewScope
+                userId={threadProps.user.id}
+                conversationId={threadProps.conversationId}
+                refreshKey={
+                  queueAcceptanceKey ?? threadProps.resourceContextResetKey?.toString() ?? null
+                }
+              >
+                {thread}
+              </GateReviewScope>
+            ) : (
+              thread
+            )}
           </FailedMessageRetryProvider>
         )
         const scoped = (

@@ -14,7 +14,6 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.error_codes import authorization_error
-from app.config import settings
 from app.database import is_postgres, platform_session
 from app.exceptions import AppError
 from app.execution_digest import digest
@@ -219,8 +218,6 @@ class RouteHealth:
     ) -> Selection | None:
         if not routes:
             return None
-        if not settings.llm_route_health_enabled:
-            return Selection(0)
         now = now or datetime.now(UTC)
         async with self._session() as db:
             rows = await _rows(db, _all(routes))
@@ -283,8 +280,6 @@ class RouteHealth:
         probe: Selection | None = None,
         now: datetime | None = None,
     ) -> bool:
-        if not settings.llm_route_health_enabled:
-            return False
         affected = _affected(route, failure) if failure else None
         claims = dict(probe.claims) if probe else {}
         if affected is None and not claims:

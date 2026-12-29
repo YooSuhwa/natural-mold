@@ -231,8 +231,12 @@ async def _views(
                 from app.credentials.balance_notices import visible as can_view_balance
 
                 own = await can_view_balance(db, ctx, row)
-                if not own:
-                    payload = {}
+            elif row.target_type == "credential_expiry":
+                from app.credentials.expiry_notices import visible as can_manage_expiry
+
+                own = await can_manage_expiry(db, ctx, row)
+            if row.target_type in {"credential_quota", "credential_expiry"} and not own:
+                payload = {}
             if row.kind == "skill.inspection":
                 from app.authz.registration import decider_scope
 

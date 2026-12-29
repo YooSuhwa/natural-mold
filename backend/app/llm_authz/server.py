@@ -28,6 +28,7 @@ from .contract import (
     PATHS,
     REASON,
     TOKEN_HEADERS,
+    UNAVAILABLE,
     VERDICT,
     Refusal,
     Refused,
@@ -99,7 +100,7 @@ def create_app(maker: Callable[[], AsyncSession] | None = None) -> Starlette:
                 type(error).__name__,
                 grant.attempt_id if grant else "-",
             )
-            return _refuse(503, "unavailable", "authorization_unavailable")
+            return _refuse(503, "unavailable", UNAVAILABLE)
         return Response(headers={VERDICT: "allowed", KEY: key, **NO_STORE})
 
     async def live(_: Request) -> Response:

@@ -40,7 +40,7 @@ COPY backend/vendor/skillevaluator-1.5.0/ vendor/skillevaluator-1.5.0/
 RUN uv sync --frozen --no-dev
 
 COPY backend/app/ app/
-COPY backend/scripts/benchmark_goal_sandbox.py scripts/
+COPY backend/scripts/benchmark_goal_sandbox.py backend/scripts/ensure_app_role.py scripts/
 COPY backend/alembic/ alembic/
 COPY backend/alembic.ini .
 

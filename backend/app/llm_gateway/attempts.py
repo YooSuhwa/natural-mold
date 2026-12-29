@@ -9,6 +9,7 @@ from .contracts import Failure, LLMErrorKind
 K = LLMErrorKind
 LONGEST_WAIT = 30.0
 _SENDS = {K.CONNECT: 3, K.SERVER: 3, K.RATE_LIMIT: 3, K.TIMEOUT: 2, K.GATEWAY: 3}
+UNUSABLE_ANSWER_RETRIES = 1
 SWITCHABLE = frozenset(
     {
         K.CONNECT,
@@ -22,6 +23,12 @@ SWITCHABLE = frozenset(
         K.BAD_REQUEST,
     }
 )
+
+
+def can_switch_route(failure: Failure) -> bool:
+    return failure.kind in SWITCHABLE and not (
+        failure.kind is K.BAD_REQUEST and failure.status is None
+    )
 
 
 @dataclass(frozen=True, slots=True)

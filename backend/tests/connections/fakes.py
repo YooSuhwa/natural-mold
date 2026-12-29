@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from typing import Any
 from urllib.parse import urlencode
 
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.connections import registry
 from app.connections.contracts import (
     Capability,
     Completed,
@@ -20,6 +24,10 @@ from app.connections.contracts import (
     Status,
     ToolResult,
 )
+from app.models.connection_profile import ConnectionProfile
+from app.models.organization import Tenant
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+from tests.conftest import TEST_USER_ID
 
 
 class VaultProvider(ConnectionProvider):
@@ -109,3 +117,29 @@ class DelegatedProvider(BrokerProvider):
 
     async def find_execution(self, profile: Profile, idempotency_key: str) -> ToolResult | None:
         return ToolResult({"created": True}) if idempotency_key in self.calls else None
+
+
+@pytest.fixture
+async def owners_calendar(db: AsyncSession) -> AsyncIterator[DelegatedProvider]:
+    """The test user's calendar, connected in a company that allows the provider."""
+    provider = DelegatedProvider()
+    registry.register(provider)
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    tenant.settings = {**(tenant.settings or {}), "connection_providers": {provider.key: True}}
+    db.add(
+        ConnectionProfile(
+            tenant_id=TEST_TENANT_ID,
+            org_id=TEST_ORG_ID,
+            user_id=TEST_USER_ID,
+            provider_key=provider.key,
+            definition_key="calendar",
+            label="Work",
+            external_account_ref="account",
+            is_default=True,
+        )
+    )
+    await db.commit()
+    try:
+        yield provider
+    finally:
+        registry.unregister(provider.key)

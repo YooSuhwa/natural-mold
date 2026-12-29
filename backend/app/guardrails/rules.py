@@ -2,8 +2,8 @@
 
 A rule is detector packs + entities + stages + an action. The middleware takes a resolved
 ``RuleSet`` and nothing else, so templates, company policy and agent bindings (step 4) only
-have to produce one. Until then the set comes from a built-in template named by
-``GUARDRAIL_DEFAULT_TEMPLATE`` (empty: guardrails off).
+have to produce one. The installation uses kr-minimum by default and
+honours an explicitly empty GUARDRAIL_DEFAULT_TEMPLATE for installations opting out.
 """
 
 from __future__ import annotations

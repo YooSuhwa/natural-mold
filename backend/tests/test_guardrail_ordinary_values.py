@@ -1,0 +1,484 @@
+"""The default policy blocks credentials, not the code and rules that talk about them."""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from collections.abc import Sequence
+
+import pytest
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.tools import tool
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.exceptions import AppError
+from app.guardrails.actions import Applied
+from app.guardrails.checkpoint_input import require_unattended_input
+from app.guardrails.detectors import argument_findings, detect, mask_secret_spans
+from app.guardrails.policy import resolve
+from app.guardrails.rules import BUILTIN_TEMPLATES, RuleSet, Stage
+from app.guardrails.stream import BURST, LOOKBACK, StreamRedactor
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID
+from tests.test_guardrail_middleware import _model, _run, _stored
+
+LOGIN = "def login(username: str, password: str) -> bool:"
+CODE = f"""로그인 예시입니다.
+
+```python
+class LoginRequest(BaseModel):
+    username: str
+    password: SecretStr
+
+class User(Base):
+    username: Mapped[str] = mapped_column(String(50), unique=True)
+    password: Mapped[str] = mapped_column(String(255))
+
+{LOGIN}
+    user = find_user(username)
+    return user is not None and verify(password=password, hashed=user.password)
+
+client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+```
+
+- 비밀번호: 8자 이상, 영문과 숫자를 함께 써 주세요.
+- API 키: 관리자 콘솔에서 발급합니다.
+- AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY
+- 참고 자료: sk-telecom-quarterly-earnings-call.docx
+- 참고 기사: https://news.example.com/sk-hynix-posts-record-operating-profit-2026
+"""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        LOGIN,
+        "async def signup(email: EmailStr, password: SecretStr) -> User:",
+        "type Props = { apiKey: string | null }",
+        "password: Optional[str] = None",
+        "password: Mapped[str] = mapped_column(\n    String(255), nullable=False\n)",
+        "password = models.CharField(max_length=128)",
+        "password: z.string().min(8)",
+        '"password": {"type": "string", "minLength": 8, "description": "로그인 비밀번호"}',
+        "password: string (필수)",
+        'api_key = os.environ["MY_KEY"]',
+        'api_key: str = os.getenv("OPENAI_API_KEY", "")',
+        "client = OpenAI(api_key=settings.openai_api_key)",
+        "self.password = password",
+        "User(email=email, password=hash_password(password))",
+        "const password = req.body.password;",
+        "apiKey: process.env.OPENAI_API_KEY,",
+        "<PasswordInput password={password} />",
+        "password: ${{ secrets.DB_PASSWORD }}",
+        'password: "{{ vault_db_password }}"',
+        "mysql -u root --password=$MYSQL_ROOT_PASSWORD",
+        "if password == confirm_password:",
+        'api_key="YOUR_API_KEY"',
+        "SELECT id FROM users WHERE email = ? AND password = ?",
+        'password = getpass.getpass("Password: ")',
+        "비밀번호: 8자 이상, 영문과 숫자를 함께 써 주세요.",
+        "비밀번호: 4자리 숫자",
+        "패스워드: 사내 규정에 따라 분기마다 변경",
+        "Password: must be 8-64 characters long.",
+        "password: required",
+        "비밀번호: 어떻게 바꾸나요?",
+        "비밀번호: 변경했습니다",
+        "API 키: 관리자 콘솔에서 발급합니다.",
+        "https://finance.example.com/item/main?code=005930",
+        "https://finance.example.com/item/main?code=005930를 분석해 주세요.",
+        "https://example.com/fx?code=KRW",
+        "https://example.com/isin?code=KR7005930003&page=2",
+        "https://example.com/pairs?code=BTC-USD",
+        "https://example.com/help?code=NOT_FOUND",
+        "https://example.com/help?code=HTTP_ERROR",
+        "https://example.com/authors?code=KR",
+        "https://example.com/presets?code=KRW",
+        "https://example.com/registry?code=KR",
+        "로그인(login) 뒤 https://finance.example.com/item/main?code=005930을 여세요.",
+        "https://news.example.com/sk-hynix-posts-record-operating-profit-2026",
+        "https://news.example.com/2026/12/sk-hynix-hbm4-mass-production.html 요약해 줘",
+        "https://example.com/blog/how-sk-hynix-overtook-its-rivals-in-memory?page=2",
+        "출처: https://example.com/sk-innovation-and-sk-ens-complete-merger.",
+        "sk-telecom-quarterly-earnings-call.docx를 번역해 주세요.",
+        "![](images/sk-on-battery-plant-tennessee.png)",
+        "AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}",
+        "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY aws s3 ls",
+        "AWS_SECRET_ACCESS_KEY=\nAWS_REGION=ap-northeast-2",
+        'AWS_SECRET_ACCESS_KEY=""',
+        "AWS_SECRET_ACCESS_KEY:\n  콘솔에서 발급합니다.",
+        "client(aws_secret_access_key=settings.aws_secret_access_key)",
+        "export GOOGLE_APPLICATION_CREDENTIALS=/app/service-account.json",
+        'GOOGLE_APPLICATION_CREDENTIALS="$HOME/.config/gcloud/key.json"',
+        "GOOGLE_APPLICATION_CREDENTIALS: key.json 으로 두면 되나요?",
+        "https://api.example.com/v1/weather?city=Seoul&api_key=YOUR_API_KEY",
+        'curl "https://api.example.com/v1/users?token=$ACCESS_TOKEN"',
+        "`https://api.example.com/items?access_token=<access_token>`로 호출합니다.",
+        "DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/app",
+        "mongodb://<username>:<password>@cluster0.example.net/test",
+        "https://user:$TOKEN@git.example.com/team/repo.git",
+        "비밀번호: 다른 서비스에서 쓰던 것을 그대로 쓰지 마세요.",
+        "비밀번호: SHA-256으로 해시해서 저장합니다.",
+        "비밀번호: 왜 자꾸 틀렸다고 나올까요?",
+        "비밀번호: 영문과 숫자 조합",
+        "초기 비밀번호: 사번 뒤 네 자리와 생년월일입니다.",
+        "API 키: Google Cloud 콘솔에서 만듭니다.",
+        "API 키: 유효 기간이 지나면 401이 나오나요?",
+        "| password | 비밀번호: 화면에는 점으로만 보입니다. |",
+        "Password: never written to the logs.",
+        "Password: if you forget it, click the reset link.",
+        "API key: one per team, rotated every quarter.",
+        "API key: found under Settings > Developer.",
+        "API key: billing must be enabled before you can create one.",
+        "Invalid API key: please check your configuration 이라고 나오는데 원인이 뭘까요?",
+        '"password": "Please enter your password"',
+        "password: z\n    .string()\n    .min(8)",
+        "password: Annotated[str, Field(min_length=8)]",
+        'api_key = config.get("openai", "api_key")',
+        "password: process.env.NODE_ENV === 'test' ? '' : getPassword(),",
+        "'password' => Hash::make($request->password),",
+        "api_key = hashlib.sha256(raw.encode()).hexdigest()",
+        "User.create({ email, password: hashed })",
+        "password: !Ref DBPassword",
+        "password: *default_password",
+        're.search(r"password=(\\S+)", line)',
+        "https://example.com/list?key=created-at",
+        "비밀번호: 최초 로그인 후 직접 설정",
+        "초기 비밀번호: 사번 뒤 네 자리",
+        "API 키: 팀장 승인 후 발급",
+        "- API 키: 분기마다 교체, 담당은 플랫폼팀",
+        "API key: 32-character hexadecimal string, shown once at creation",
+        "- password: 사용자 비밀번호(해시로 저장)",
+        "- 비밀번호: 공백만 입력 → 오류 문구 표시",
+        "지금은 '비밀번호: 필수 입력'이라고 나와.",
+        'password = "<set in production>"',
+        'api_key: SecretStr = SecretStr("")',
+        "초대 링크는 `/invite?token=<초대 토큰>` 형태입니다.",
+        "SLACK_BOT_TOKEN=xoxb-your-token",
+    ],
+)
+def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
+    assert [text[f.start : f.end] for f in detect(text, ["common"]) if f.entity == "SECRET"] == []
+    assert mask_secret_spans(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "secret"),
+    [
+        ("password=hunter2", "hunter2"),
+        ("비밀번호: qwer1234!", "qwer1234!"),
+        ("비밀번호: 1234", "1234"),
+        ("password: letmein", "letmein"),
+        ("password: mypassword", "mypassword"),
+        ("password=password", "=password"),
+        ("password: string1234", "string1234"),
+        ("password: str&3$G", "str&3$G"),
+        ("password: required1!", "required1!"),
+        ("password: your_password1", "your_password1"),
+        ("password=" + "john.smith1990", "john.smith1990"),
+        ("password=$P4SSW0RD", "$P4SSW0RD"),
+        ("password: {xY7!k}", "{xY7!k}"),
+        ("password: abc(123)!", "abc(123)!"),
+        ("connect(password=letmein)", "letmein"),
+        ("password: sunshine (at least 8 characters)", "sunshine"),
+        ('password: "correct horse battery staple"', "correct horse"),
+        ('password: "your dog is cute"', "your dog"),
+        ("비밀번호: 하늘1234", "하늘1234"),
+        ("비밀번호: 푸른 바다", "푸른"),
+        ("비밀번호: 무지개 (8자 이상)", "무지개"),
+        ("비밀번호: 하늘바다 입니다", "하늘바다"),
+        ("비밀번호: 무지개로 설정해 주세요", "무지개"),
+        ("비밀번호: 공유기입니다. 확인해 주세요", "공유기"),
+        ("비밀번호: 1234입니다", "1234"),
+        ('password == "hunter2"', "hunter2"),
+        ('password: str = "hunter2"', "hunter2"),
+        ('const apiKey: string = "zq81fictional0042"', "zq81fictional0042"),
+        ('password := "hunter2"', "hunter2"),
+        ('"password" => "hunter2"', "hunter2"),
+        ('api_key = os.getenv("KEY", "real-9x8y7z")', "real-9x8y7z"),
+        ('api_key = os.getenv(\n    "KEY",\n    "real-9x8y7z",\n)', "real-9x8y7z"),
+        ('"password": {"type": "string", "default": "letmein"}', "letmein"),
+        ("API Key: " + "9f8e7d6c5b4a39281706f5e4d3c2b1a0", "9f8e7d6c"),
+        ("API Key: " + "8350a464901261dd8b54c3d8331caf702444cb83", "8350a464"),
+        ("https://example.com/a?token=005930", "005930"),
+        ("https://example.com/cb?code=4/0AX4XfWhFictionalCode1234567890abcdEFGH", "0AX4XfWh"),
+        ("https://example.com/cb?code=5d3d1c0ab1e5f7c2d9e8&state=1", "5d3d1c0ab1e5f7c2d9e8"),
+        ("https://example.com/cb?code=EIc5bFrl4RibFls1&state=x", "EIc5bFrl4RibFls1"),
+        ("https://example.com/cb?code=b5fd32eacc791df", "b5fd32eacc791df"),
+        ("https://example.com/cb?code=M.C107_BAY.2.U.0a1b2c3d-4e5f", "BAY.2.U.0a1b2c3d"),
+        ("https://example.com/verify?code=482913", "482913"),
+        ("https://example.com/email-verification?lang=ko&code=4829301745", "4829301745"),
+        ("https://example.com/#/account/activation?code=482913", "482913"),
+        ("https://example.com/password/reset?code=AB12CD", "AB12CD"),
+        ("https://login.example.com/?code=482913", "482913"),
+        ("https://example.com/auth?code=482913", "482913"),
+        ("https://example.com/oauth2/authorize?code=482913", "482913"),
+        ("https://example.com/cb?code=482913&state=x", "482913"),
+        ("https://example.com/cb?state=x&code=482913", "482913"),
+        ("https://example.com/login/device?code=WDJB-MJHT", "WDJB-MJHT"),
+        ("https://example.com/device?code=WDJB-MJHT", "WDJB-MJHT"),
+        ("키는 sk-hancom-llm-gateway-production 입니다.", "gateway-production"),
+        ("https://example.com/ sk-hancom-llm-gateway-production", "gateway-production"),
+        ("https://example.com/?next=sk-hancom-llm-gateway-production", "gateway-production"),
+        ("https://example.com/sk-hancom-gateway-master-key-2026", "master-key"),
+        ("https://example.com/sk-ant-api03-fictional-value-zq81-0042", "fictional-value"),
+        ("https://example.com/sk-lf-1a2b3c4d-1111-2222-3333-444455556666", "1a2b3c4d-1111"),
+        ("https://example.com/sk-a1b2-c3d4-e5f6-a7b8-c9d0", "a1b2-c3d4"),
+        ("sk-qwertyuiopasdfghjklzxcvbnmqwerty.txt", "qwertyuiop"),
+        ("AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG/fictional0042", "wJalrXUtnFEMI/K7MDENG"),
+        ('"AWS_SECRET_ACCESS_KEY": "' + 'wJalrXUtnFEMI/fictional0042"', "wJalrXUtnFEMI"),
+        ("aws_secret_access_key = " + "wJalrXUtnFEMI/fictional0042", "wJalrXUtnFEMI"),
+        ('GOOGLE_APPLICATION_CREDENTIALS={"private_key_id": "zq81fictional0042"}', "zq81"),
+        ("https://api.example.com/items?token=letmein", "letmein"),
+        ("https://api.example.com/items?key=YOUR_API_KEY_zq81fictional", "zq81fictional"),
+        ("postgresql://user:s3cretPass@localhost:5432/app", "s3cretPass"),
+        ("postgresql://moldy:password@db.example.com:5432/app", ":password@"),
+        ("https://user:$P4SSW0RD@git.example.com/team/repo.git", "$P4SSW0RD"),
+        ("비밀번호: moonlight 로 바꿔 두었어요", "moonlight"),
+        ("비밀번호: Moonlight 쓰시면 됩니다", "Moonlight"),
+        ("비밀번호: 봄바람 (바꾸지 마세요)", "봄바람"),
+        ("비밀번호: 봄바람이라고 적으면 됩니다", "봄바람"),
+        ("비밀번호: 8자 이상이고 지금은 abcd1234 입니다", "abcd1234"),
+        ("API 키: 운영 zq81-prod-0042, 시험 zq81-test-0043", "zq81-test-0043"),
+        ("password: moonlight for the staging server", "moonlight"),
+        ("password: moonlight, please do not share", "moonlight"),
+        ("password: correct horse battery staple", "correct horse"),
+        ("password: the quick brown fox", "the quick"),
+        ("password: stored in the vault as hunter-2-prod", "hunter-2-prod"),
+        ("password: required (hunter22)", "hunter22"),
+        ('password = b"hunter2"', "hunter2"),
+        ('password = config.get("db", "hunter22")', "hunter22"),
+        ("https://example.com/list?key=" + "zq81fictional0042", "zq81fictional0042"),
+        ("https://example.com/signup?code=482913", "482913"),
+        ("https://example.com/invite?code=AB12CD", "AB12CD"),
+        ("https://example.com/otp?code=482913", "482913"),
+        ("https://example.com/본인확인?code=482913", "482913"),
+        (
+            "AWS_SECRET_ACCESS_KEY:\n  " + "wJalrXUtnFEMIK7MDENG/fictional0042abcdef",
+            "wJalrXUtnFEMIK7MDENG",
+        ),
+        ('api_key: SecretStr = SecretStr("zq81fictional0042")', "zq81fictional0042"),
+        ("비밀번호: hunter22, 최초 로그인 후 직접 설정", "hunter22"),
+        ("비밀번호: 최초 hunter22 로 설정", "hunter22"),
+        ("지금은 '비밀번호: hunter22'라고 나와.", "hunter22"),
+        ("SLACK_BOT_TOKEN=" + "xoxb-your-8412067395-token", "8412067395"),
+    ],
+)
+def test_the_credential_itself_is_still_a_secret(text: str, secret: str) -> None:
+    assert any(f.entity == "SECRET" for f in detect(text, ["common"]))
+    assert secret in text and secret not in mask_secret_spans(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password: use moonlight for now",
+        "password: change it to moonlight",
+        "password: it is moonlight",
+        "password: was moonlight before",
+        "password: set to moonlight for now",
+        "password: the one from last time, moonlight",
+        "password: same as before (moonlight)",
+    ],
+)
+def test_a_sentence_that_tells_the_password_is_not_a_description(text: str) -> None:
+    assert any(f.entity == "SECRET" for f in detect(text, ["common"]))
+
+
+@pytest.mark.parametrize("label", ["AWS_SECRET_ACCESS_KEY=", "password="])
+def test_a_key_is_hidden_whole_wherever_the_value_before_it_stops_being_read(label: str) -> None:
+    key = hashlib.shake_256(b"fictional").hexdigest(20)
+    for length in range(200, 330):
+        text = f"비밀번호: hunter2 {('설명 ' * 120)[:length]} {label}{key} 끝"
+        assert key[-10:] not in mask_secret_spans(text), length
+
+
+def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() -> None:
+    rule = "영문과 숫자를 섞어 주시고 자리를 비울 때는 화면을 잠가 주세요 "
+    for length in range(1, 40):
+        text = f"비밀번호: 사내 규정에 따라 {'아' * length}주 길게 정하고 {rule * 9}"
+        assert mask_secret_spans(text) == text, length
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password: x" + " " * 20_000 + "가",
+        "password: x" + "\t" * 20_000 + "가",
+        '"password": "비밀번호를 ' + "가" * 20_000 + ' 합니다"',
+        '"password": "비밀번호를 ' + "a1" * 10_000 + ' 합니다"',
+        '"password": "키 ' + "가" * 20_000 + ' 합니다"',
+        "f(password: x" + " or a" * 4_000 + " 가",
+        '"password": "비밀번호' + "," * 20_000 + 'x"',
+        '"password": "비밀번호' + "…" * 20_000 + 'x"',
+    ],
+    ids=["spaces", "tabs", "korean", "ascii", "after a noun", "alternatives", "commas", "dots"],
+)
+def test_judging_a_value_stays_linear_on_a_long_line(text: str) -> None:
+    started = time.process_time()
+    mask_secret_spans(text)
+    assert time.process_time() - started < 0.5
+
+
+async def _default(db: AsyncSession) -> RuleSet:
+    from tests.authz.d04_support import seed_scope
+
+    await seed_scope(db)
+    rules = await resolve(db, TEST_TENANT_ID, None, "standard")
+    assert rules is not None and rules.template == "builtin:kr-minimum"
+    return rules
+
+
+async def test_the_default_policy_leaves_code_in_the_question_tool_result_and_answer(
+    db: AsyncSession,
+) -> None:
+    document = "| 이름 | 형식 |\npassword: string (필수)"
+
+    @tool
+    def read_document(name: str) -> str:
+        """Read a synthetic document."""
+        return document
+
+    model = _model(
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"name": "read_document", "args": {"name": "api"}, "id": "doc", "type": "tool_call"}
+            ],
+        ),
+        AIMessage(content=CODE),
+    )
+    question = f"아래 코드에 주석을 달아 줘.\n{LOGIN}"
+    agent, config, _ = await _run(model, question, rules=await _default(db), tools=[read_document])
+    assert question in str(model.seen[0]) or LOGIN in str(model.seen[0])
+    messages = await _stored(agent, config)
+    assert [m.content for m in messages if isinstance(m, ToolMessage)] == [document]
+    assert messages[-1].content == CODE
+
+
+async def _shown(text: str, seed: int) -> str:
+    from app.guardrails.middleware import Guard, _StreamGuard
+
+    redactor = StreamRedactor(_StreamGuard(Guard(BUILTIN_TEMPLATES["kr-minimum"], None)))
+    shown, position = "", 0
+    while position < len(text):
+        size = 1 + (position * 7 + seed) % 12
+        shown += await redactor.feed(("answer", 0), text[position : position + size], "output")
+        position += size
+    return shown
+
+
+@pytest.mark.parametrize("seed", range(20))
+async def test_streamed_code_is_shown_as_written_and_a_streamed_secret_never_is(seed: int) -> None:
+    answer = CODE + "끝.\n" * 90
+    code = await _shown(answer, seed)
+    assert LOGIN in code and answer.startswith(code)
+    for written, parts in (
+        ("password: hunter2", ("hunter", "ter2")),
+        ("AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/fictional0042", ("wJalr", "fictional")),
+        ("https://example.com/?key=YOUR_API_KEY_zq81fictional0042", ("zq81", "0042")),
+        ("sk-hancom-llm-gateway-production", ("hancom", "production")),
+    ):
+        secret = await _shown("설명입니다. " * (16 + seed) + written + "\n" + "끝. " * 90, seed)
+        assert "[비밀값]" in secret and not any(part in secret for part in parts)
+
+
+@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize(
+    ("before", "length", "after"),
+    [
+        ("sk-proj-", 156, "\n"),
+        ("sk-proj-", 156, "입니다. "),
+        ("https://example.com/files?token=", 200, " "),
+        ("https://example.com/files?token=", 1400, "&page=2 "),
+        ('api_key = "', 300, '"\n'),
+        ('{"next":"https://example.com/files?token=', 900, '","page":2}\n'),
+    ],
+)
+async def test_no_part_of_a_long_key_is_streamed(
+    seed: int, before: str, length: int, after: str
+) -> None:
+    key = hashlib.shake_256(b"fictional").hexdigest(length // 2)
+    shown = await _shown(
+        "설명입니다. " * (16 + seed)
+        + "가" * (seed % 7)
+        + " "
+        + before
+        + key
+        + after
+        + "끝. " * 200,
+        seed,
+    )
+    assert "[비밀값]" in shown and "끝. 끝." in shown
+    assert not any(key[at : at + 8] in shown for at in range(length - 7))
+
+
+async def test_a_long_word_that_is_no_secret_is_shown_in_full_and_checked_in_bursts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.guardrails.middleware import Guard, _StreamGuard
+
+    guard = _StreamGuard(Guard(BUILTIN_TEMPLATES["kr-minimum"], None))
+    check, checked = guard.check, list[int]()
+
+    async def counted(texts: Sequence[str], stage: Stage) -> list[Applied]:
+        checked.append(len(texts[0]))
+        return await check(texts, stage)
+
+    monkeypatch.setattr(guard, "check", counted)
+    redactor = StreamRedactor(guard)
+    word = "".join(f"/part{n}" for n in range(400))
+    answer = f"주소는 https://example.com{word} 입니다. " + "끝. " * 200
+    shown = "".join([await redactor.feed(("answer", 0), c, "output") for c in answer])
+    assert answer.startswith(shown) and len(answer) - len(shown) < LOOKBACK + BURST
+    assert sum(checked) < 4 * len(answer)
+
+
+async def test_a_later_value_on_a_long_line_is_not_judged_before_the_rest_arrives() -> None:
+    value = "무지개우산"
+    for filler in range(280, 480, 7):
+        line = (
+            f"API 키: hunter2 {('설명을 적습니다 ' * 60)[:filler]} 비밀번호: {value} "
+            + "설명을 적습니다 " * 25
+            + "zq81fictional0042 "
+        )
+        assert value not in mask_secret_spans(line)
+        assert value not in await _shown(line + "설명을 적습니다 " * 90, filler), filler
+
+
+@pytest.mark.parametrize(
+    ("value", "secret"),
+    [
+        ("VARCHAR(255)", False),
+        ("string", False),
+        ("${DB_PASSWORD}", False),
+        ("8자 이상", False),
+        ("demo-1234", True),
+        ("password", True),
+        ("confirm_password", True),
+    ],
+)
+def test_a_named_argument_holds_a_secret_unless_it_describes_one(value: str, secret: bool) -> None:
+    assert bool(argument_findings(("columns", "password"), value, [])) is secret
+
+
+@pytest.mark.parametrize(
+    ("inputs", "refused"),
+    [
+        ({"schema": {"password": {"type": "string", "minLength": 8}}}, False),
+        ({"password": "string"}, False),
+        ({"password": "letmein"}, True),
+        ({"password": {"value": "letmein"}}, True),
+        ({"password": 12345678}, True),
+        ({"password": 42}, True),
+        ({"link": "https://finance.example.com/?code=005930"}, False),
+    ],
+)
+async def test_an_unattended_request_may_describe_a_password_field(
+    db: AsyncSession, inputs: dict[str, object], refused: bool
+) -> None:
+    await _default(db)
+    if refused:
+        with pytest.raises(AppError) as caught:
+            await require_unattended_input(db, TEST_TENANT_ID, {None}, inputs)
+        assert caught.value.status == 422
+        return
+    await require_unattended_input(db, TEST_TENANT_ID, {None}, inputs)

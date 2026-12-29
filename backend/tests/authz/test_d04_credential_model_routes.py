@@ -138,6 +138,12 @@ async def _managed(
     return f"/api/credentials/{row.id}"
 
 
+async def _version(client: AsyncClient, path: str) -> dict[str, str]:
+    response = await client.get(path)
+    assert response.status_code == 200, response.text
+    return {"If-Match": response.headers["etag"]}
+
+
 async def _stored(path: str) -> tuple[Credential, dict]:
     async with TestSession() as db:
         row = await db.get_one(Credential, UUID(path.rsplit("/", 1)[1]))
@@ -151,7 +157,7 @@ async def test_enforce_credential_manager_reads_edits_tests_and_deletes(
     edit = {"name": "renamed", "status": "disabled", "is_shared": False}
     answers = [
         await client.get(path),
-        await client.patch(path, json=edit),
+        await client.patch(path, headers=await _version(client, path), json=edit),
         await client.post(f"{path}/test"),
         await client.get(f"{path}/audit-logs"),
         await client.delete(path),
@@ -175,7 +181,9 @@ async def test_credential_manager_cannot_keep_a_secret_while_changing_values(
 ) -> None:
     path = await _managed(db, authz)
     address = {"base_url": "https://manager.example/v1"}
-    refused = await client.patch(path, json={"data": address, "merge_data": merge})
+    refused = await client.patch(
+        path, headers=await _version(client, path), json={"data": address, "merge_data": merge}
+    )
     assert refused.status_code == 422
     assert refused.json()["error"]["code"] == "CREDENTIAL_SECRETS_REQUIRED"
     assert refused.json()["error"]["details"] == {"fields": ["api_key"]}
@@ -184,7 +192,9 @@ async def test_credential_manager_cannot_keep_a_secret_while_changing_values(
     assert sent == [("https://owner.example/v1/models", "Bearer owner-secret")]
 
     replaced = {**address, "api_key": "manager-secret"}
-    changed = await client.patch(path, json={"data": replaced, "merge_data": merge})
+    changed = await client.patch(
+        path, headers=await _version(client, path), json={"data": replaced, "merge_data": merge}
+    )
     assert changed.status_code == 200
     assert (await _stored(path))[1] == ({**ENDPOINT, **replaced} if merge else replaced)
 
@@ -194,7 +204,9 @@ async def test_credential_owner_still_changes_only_the_address(
 ) -> None:
     path = await _managed(db, authz, owner=TEST_USER_ID)
     address = {"base_url": "https://moved.example/v1"}
-    changed = await client.patch(path, json={"data": address, "merge_data": True})
+    changed = await client.patch(
+        path, headers=await _version(client, path), json={"data": address, "merge_data": True}
+    )
     assert changed.status_code == 200
     assert (await _stored(path))[1] == {**ENDPOINT, **address}
 
@@ -204,7 +216,9 @@ async def test_a_field_the_definition_does_not_declare_counts_as_a_secret(
 ) -> None:
     path = await _managed(db, authz, data={**ENDPOINT, "extra_header": "x"})
     data = {"base_url": "https://manager.example/v1", "api_key": "manager-secret"}
-    refused = await client.patch(path, json={"data": data, "merge_data": True})
+    refused = await client.patch(
+        path, headers=await _version(client, path), json={"data": data, "merge_data": True}
+    )
     assert refused.status_code == 422
     assert "extra_header" in refused.json()["error"]["message"]
     assert refused.json()["error"]["details"] == {"fields": ["extra_header"]}
@@ -214,9 +228,11 @@ async def test_changing_values_leaves_a_disabled_credential_disabled(
     client: AsyncClient, db, authz: AuthzSwitch
 ) -> None:
     path = await _managed(db, authz)
-    await client.patch(path, json={"status": "disabled"})
+    await client.patch(path, headers=await _version(client, path), json={"status": "disabled"})
     data = {"api_key": "manager-secret"}
-    changed = await client.patch(path, json={"data": data, "merge_data": True})
+    changed = await client.patch(
+        path, headers=await _version(client, path), json={"data": data, "merge_data": True}
+    )
     assert (changed.status_code, changed.json()["status"]) == (200, "disabled")
     assert (await _stored(path))[1] == {**ENDPOINT, **data}
 
@@ -225,7 +241,9 @@ async def test_credential_manager_cannot_change_sharing(
     client: AsyncClient, db, authz: AuthzSwitch
 ) -> None:
     path = await _managed(db, authz)
-    denied = await client.patch(path, json={"name": "renamed", "is_shared": True})
+    denied = await client.patch(
+        path, headers=await _version(client, path), json={"name": "renamed", "is_shared": True}
+    )
     assert denied.status_code == 403
     assert denied.json()["error"]["details"]["required"] == "can_share"
     row, _ = await _stored(path)
@@ -247,7 +265,7 @@ async def test_only_the_credential_owner_sees_what_a_test_sent_and_received(
         tested,
         await client.get(path),
         await client.get("/api/credentials"),
-        await client.patch(path, json={"name": "renamed"}),
+        await client.patch(path, headers=await _version(client, path), json={"name": "renamed"}),
     ]
     assert not any("owner-secret" in answer.text for answer in shown)
     assert shown[1].json()["last_test_result"] == {
@@ -302,8 +320,8 @@ async def test_a_leftover_share_does_not_manage_a_personal_account(
     path = await _managed(db, authz, definition_key, account)
     replaced = {"client_id": "owner-client", "client_secret": "manager-secret"}
     for denied in (
-        await client.patch(path, json={"data": replaced}),
-        await client.patch(path, json={"name": "renamed"}),
+        await client.patch(path, headers=await _version(client, path), json={"data": replaced}),
+        await client.patch(path, headers=await _version(client, path), json={"name": "renamed"}),
         await client.post(f"{path}/test"),
         await client.get(f"{path}/audit-logs"),
     ):

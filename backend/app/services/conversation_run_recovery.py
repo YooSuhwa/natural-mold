@@ -37,6 +37,7 @@ from app.conversation_runs.site import runs_held_by_workers
 from app.credentials.run_resolution import (
     credentials_as_stored,
     credentials_refreshed_or_as_stored,
+    credentials_unrefreshed,
 )
 from app.database import SessionTenant, tenant_session
 from app.exceptions import AppError
@@ -149,7 +150,11 @@ async def _stop(
 
 
 async def _external_effect_needs_review(db: AsyncSession, run_id: uuid.UUID, *, room: bool) -> bool:
-    """A write whose effect is unknown (Rooms: any write); ``auth_rejected`` had none."""
+    """A write whose effect is unknown; ``auth_rejected`` had none.
+
+    ``room``: any write counts. It also does in a run that never pinned a takeover, such as
+    one resumed by an approval: a retry could repeat it.
+    """
     receipt = ConversationRunToolReceipt
     query = select(receipt.tool_call_id).where(
         receipt.run_id == run_id, receipt.effect_kind != "read", receipt.status != AUTH_REJECTED
@@ -157,16 +162,6 @@ async def _external_effect_needs_review(db: AsyncSession, run_id: uuid.UUID, *, 
     if not room:
         query = query.where(receipt.status == "started")
     return await db.scalar(query.limit(1)) is not None
-
-
-async def _unpinned_stop_code(db: AsyncSession, run_id: uuid.UUID) -> str:
-    """Why a run that never pinned a takeover stops, such as one resumed by an approval.
-
-    Its settings did not change. Any write it made counts, as in a Room: a retry could repeat it.
-    """
-    if await _external_effect_needs_review(db, run_id, room=True):
-        return "recovery_effect_unconfirmed"
-    return "recovery_checkpoint_unavailable"
 
 
 async def _require_room_recovery_admission(
@@ -297,14 +292,19 @@ async def _recover(
         from app.authz.connection_pins import pinned_profiles, run_profiles
 
         can_take_over = bool(run.recovery_runtime_digest)
+        if not can_take_over and await _external_effect_needs_review(db, run.id, room=True):
+            await _stop(db, run, "recovery_effect_unconfirmed")
+            return False
+        if not can_take_over:
+            credentials = credentials_unrefreshed()
+        elif recovery_digest_version(run) == 2 and not room:
+            credentials = credentials_refreshed_or_as_stored()
+        else:
+            credentials = credentials_as_stored()
         user = queue_current_user(owner)
         try:
             with (
-                (
-                    credentials_refreshed_or_as_stored()
-                    if recovery_digest_version(run) == 2 and not room
-                    else credentials_as_stored()
-                ),
+                credentials,
                 pinned_profiles(await run_profiles(db, run) if can_take_over else None),
                 recovery_prompt_time(run.started_at),
                 basic_tools_scope(run.metadata_json),
@@ -315,6 +315,7 @@ async def _recover(
                     user,
                     context=context,
                     contract_chat=run.execution_contract_version == 1,
+                    connection_mode="raise" if can_take_over or room else "collect",
                     routed_model_id=await routed_model_id(db, run.id),
                     room_text_policy=(
                         room_gate
@@ -398,7 +399,7 @@ async def _recover(
                 ),
             )
         if not can_take_over:
-            await _stop(db, run, await _unpinned_stop_code(db, run.id))
+            await _stop(db, run, "recovery_checkpoint_unavailable")
             return False
         if (
             not recovery_pin_matches(run, cfg)

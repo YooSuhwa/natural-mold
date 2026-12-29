@@ -13,6 +13,20 @@ from openai import AsyncOpenAI, InternalServerError, OpenAI
 from app.agent_runtime.room_auxiliary_models import RoomAuxiliaryRoute
 from app.agent_runtime.room_call_guard import RoomCallGuard
 from app.agent_runtime.room_moderation import room_moderation_clients
+from app.llm_gateway.attempts import Limits
+from app.llm_gateway.contracts import CallSpec, NullLedger, Route
+from app.llm_gateway.credentials import guard_for_call
+from app.llm_gateway.moderation import Moderation
+
+
+@pytest.fixture
+def meter(monkeypatch: pytest.MonkeyPatch) -> Moderation:
+    model = "omni-moderation-latest"
+    monkeypatch.setattr(
+        "app.llm_gateway.moderation.metered_guard",
+        lambda spec, route: guard_for_call(spec, route, ledger=NullLedger(), limits=Limits(1, 1)),
+    )
+    return Moderation(CallSpec("moderation", uuid4()), Route("openai", model, ""))
 
 
 @pytest.fixture
@@ -42,6 +56,7 @@ async def moderation_wire() -> AsyncIterator[tuple[OpenAI, AsyncOpenAI, list[htt
 
 async def test_input_then_output_rechecks_before_sending_and_sync_is_denied(
     moderation_wire: tuple[OpenAI, AsyncOpenAI, list[httpx.Request]],
+    meter: Moderation,
 ) -> None:
     sync_client, async_client, requests = moderation_wire
     guard = AsyncMock(spec=RoomCallGuard)
@@ -54,6 +69,7 @@ async def test_input_then_output_rechecks_before_sending_and_sync_is_denied(
         async_client,
         guard,
         model_id=model_id,
+        meter=meter,
         route=route,
         model_name=model_name,
     )
@@ -79,6 +95,7 @@ async def test_input_then_output_rechecks_before_sending_and_sync_is_denied(
 
 async def test_no_provider_retry_under_one_room_admission(
     moderation_wire: tuple[OpenAI, AsyncOpenAI, list[httpx.Request]],
+    meter: Moderation,
 ) -> None:
     sync_client, async_client, requests = moderation_wire
     guard = AsyncMock(spec=RoomCallGuard)
@@ -88,6 +105,7 @@ async def test_no_provider_retry_under_one_room_admission(
         async_client,
         guard,
         model_id=model_id,
+        meter=meter,
         route=None,
         model_name="omni-moderation-latest",
     )

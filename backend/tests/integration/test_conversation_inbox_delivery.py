@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.config import settings
 from app.conversation_runs.inbox import AgentInput, InboxReceipt, admit_inbox_post, list_inbox
 from app.database import tenant_session
+from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.services.conversation_run_queue_persistence import InputSender
 from tests.authz.execution_gateway_testkit import seed_graph
@@ -34,6 +35,20 @@ async def test_concurrent_agent_input_has_one_visible_receipt(
             async with AsyncSession(admin, expire_on_commit=False) as setup:
                 owner = await seed_graph(setup)
                 outsider = await seed_graph(setup)
+                sending = ConversationRun(
+                    id=uuid4(),
+                    conversation_id=owner.conversation_ids[0],
+                    agent_id=owner.agent_id,
+                    user_id=owner.context.user_id,
+                    org_id=owner.context.org_id,
+                    tenant_id=owner.context.tenant_id,
+                    source="chat",
+                    run_source="CHAT",
+                    status="running",
+                    is_active=True,
+                )
+                setup.add(sending)
+                await setup.commit()
             sender, target = owner.conversation_ids
             post = AgentInput(
                 target,
@@ -41,7 +56,7 @@ async def test_concurrent_agent_input_has_one_visible_receipt(
                 "conversation_message",
                 "Review the report",
                 str(uuid4()),
-                InputSender(sender, uuid4()),
+                InputSender(sender, sending.id),
             )
             async with (
                 tenant_session(owner.context, maker=sessions) as first,

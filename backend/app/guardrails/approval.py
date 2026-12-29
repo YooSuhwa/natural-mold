@@ -21,28 +21,19 @@ from typing import Any, Final
 from langchain_core.tools import BaseTool
 
 from app.guardrails.actions import label
-from app.guardrails.detectors import detect
+from app.guardrails.detectors import argument_findings, detect
+from app.guardrails.history import leaves
 from app.guardrails.rules import RuleSet
 
 APPROVAL_PACKS: Final = frozenset({"common", "kr"})
 _BUILTIN_TOOLS: Final = ("write_file", "edit_file", "execute")
 
 
-def _texts(value: Any) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, dict):
-        return [t for item in value.values() for t in _texts(item)]
-    if isinstance(value, (list, tuple)):
-        return [t for item in value for t in _texts(item)]
-    return []
-
-
 def approval_entities(rules: RuleSet, args: Any) -> list[str]:
     """Entities in ``args`` whose strongest rule at ``tool_args`` asks for approval."""
     found: list[str] = []
-    for text in _texts(args):
-        for finding in detect(text, sorted(APPROVAL_PACKS)):
+    for path, text in leaves(args):
+        for finding in argument_findings(path, text, detect(text, sorted(APPROVAL_PACKS))):
             rule = rules.rule_for(finding.entity, finding.pack, "tool_args")
             if rule is not None and rule.action == "approval":
                 found.append(finding.entity)

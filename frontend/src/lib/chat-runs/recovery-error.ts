@@ -70,6 +70,7 @@ export function blocksInputRetry(code: RecoveryErrorCode | undefined): boolean {
     code === 'skill_provider_unknown' ||
     code === 'skill_save_pending' ||
     code === 'gate_blocked' ||
+    code === 'gate_private_edit' ||
     code === 'gate_unsupported' ||
     code === 'gate_limit' ||
     code === 'recovery_effect_unconfirmed' ||

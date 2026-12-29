@@ -130,10 +130,16 @@ export function notificationText(item: NotificationView, t: Translate): string {
       return t('kinds.workflowNotify', { ...values, title: field(item, 'title') ?? '' })
     case 'mcp_tool.review_needed':
       return t('kinds.mcpToolReviewNeeded', values)
-    case 'connection.owner_needed':
+    case 'connection.owner_needed': {
+      const date = field(item, 'expires_on')
+      if (item.target?.type === 'credential_expiry') {
+        if (!item.target.accessible || !date) return t('kinds.credentialUnavailable')
+        return t('kinds.credentialExpiry', { ...values, date })
+      }
       if (item.target?.type === 'credential_quota')
         return item.target.accessible ? t('kinds.credentialBalance', values) : t('workUnavailable')
       return t('kinds.ownerNeeded', values)
+    }
     case 'delegation.broken':
       return t('kinds.delegationBroken', values)
     case 'ownership.transferred':

@@ -4,6 +4,7 @@ from enum import StrEnum
 
 
 class LeaderSchedulerJobId(StrEnum):
+    CREDENTIAL_EXPIRY = "credential_expiry"
     CREDENTIAL_ROTATION = "credential_rotation"
     CATALOG_UPDATE = "catalog_update"
     CATALOG_BOOTSTRAP = "catalog_update_bootstrap"
@@ -32,6 +33,7 @@ class LeaderSchedulerJobId(StrEnum):
     ROOM_PROGRESS_PROJECTION = "room_progress_projection"
     MOLDY_PRIVATE_EXPIRY = "moldy_private_expiry"
     CHAT_ARCHIVE_EXPIRY = "chat_archive_expiry"
+    AUDIT_ARCHIVE = "audit_archive"
     RETENTION_SWEEP = "retention_sweep"
     TENANT_PURGE = "tenant_purge"
     TENANT_EXPORT_GC = "tenant_export_gc"

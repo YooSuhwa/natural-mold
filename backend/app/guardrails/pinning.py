@@ -77,6 +77,11 @@ def pin_admission_guardrails(row: ConversationRunInput, admitted: Admitted) -> N
     row.admission_policy_snapshot = admitted.policy.to_snapshot() if admitted.policy else None
 
 
+def mark_unpinned_input(row: ConversationRunInput, tenant_id: uuid.UUID) -> None:
+    row.admission_policy_version = compatibility_version(tenant_id)
+    row.admission_inspection_status = "not_required"
+
+
 def admission_policy_for_input(row: ConversationRunInput, context: OrgContext) -> GatePolicy | None:
     """Restore an owned queued input's original policy, including after a company update."""
     if row.user_id != context.user_id:

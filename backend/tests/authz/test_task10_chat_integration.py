@@ -5,8 +5,8 @@ organization archive endpoint: a leaf parked inside its permit holds no lock,
 so archive commits while it is in flight and the exact lease finishes; the
 materialization transaction commits, rolls back or fails activation with
 archive waiting; checkpoint lineage stays exact; the four
-tool classes dispatch only through the archived lease; MCP discovery timeout
-cleans up before the marker. Only the canonical runner may execute this file.
+tool classes dispatch only through the archived lease; MCP preparation opens no
+remote session before the marker. Only the canonical runner may execute this file.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 
@@ -337,34 +336,20 @@ async def test_native_chat_on_a_lease_waits_for_a_person_before_a_file_write(
     assert "out.txt" not in {name for _, _, names in os.walk(tmp_path) for name in names}
 
 
-class _SlowServer(kit.FakeMcpServer):
-    open_sessions: int = 0
-
-    async def discover(self, key: str, config: dict, inject: dict) -> list[BaseTool]:
-        self.discoveries += 1
-        self.open_sessions += 1
-        try:
-            await asyncio.sleep(5)
-            return []
-        finally:
-            self.open_sessions -= 1
-
-
 async def test_native_chat_answers_without_a_silent_mcp_server(
     task10_lane: Lane, tmp_path: Path
 ) -> None:
     harness = await _chat(task10_lane, tmp_path, [AIMessage("answered")])
-    server = _SlowServer()
-    install_chat(
-        task10_lane.monkeypatch, harness, harness.factory, server, mcp_per_server_timeout=0.05
-    )
+    server = kit.FakeMcpServer()
+    server.install(task10_lane.monkeypatch)
+    install_chat(task10_lane.monkeypatch, harness, harness.factory, server)
     admin = await task10_lane.admin(harness.seeded.graph.context)
 
     row = await finish(_start(harness))
 
     _prepared(harness, row)
     task10_lane.track(row.id, leased=True)
-    assert server.discoveries == 0 and server.open_sessions == 0
+    assert server.discoveries == 0 and server.calls == 0
     assert [harness.seeded.root_model] == kit.SENDS
     archived = await finish(task10_lane.lifecycle(admin, "archive"))
     assert archived.status_code == 200

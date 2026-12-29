@@ -80,15 +80,9 @@ async def test_a_limit_alone_is_audited_and_clearable(
     assert removed["after"] is None
 
 
-@pytest.mark.parametrize("executors", ["mcp,http,builtin,workflow", "mcp,builtin,workflow"])
 async def test_tool_stop_blocks_dispatch_until_admin_release(
-    client: AsyncClient,
-    db: AsyncSession,
-    test_app: FastAPI,
-    monkeypatch: pytest.MonkeyPatch,
-    executors: str,
+    client: AsyncClient, db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "tool_gateway_executors", executors)
     tool, _ = await _registered(db)
     key = f"tool:{tool.id}"
     sent: list[str] = []
@@ -182,7 +176,6 @@ async def test_tool_stop_requires_the_current_version_only_for_a_new_stop(
 async def test_tool_stop_is_scoped_to_the_reviewing_company_and_signed_in_user(
     raw_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.config import settings
     from tests.conftest import register_session
 
     monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")

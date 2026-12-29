@@ -35,7 +35,14 @@ logger = logging.getLogger(__name__)
 
 AuditOutcome = Literal["success", "failure", "denied", "skipped"]
 ROOM_EXECUTION_TARGET = "room_execution"
-ADMISSION_ACTIONS = frozenset({"conversation.message_send", "conversation.run_steer_request"})
+ADMISSION_ACTIONS = frozenset(
+    {
+        "conversation.message_send",
+        "conversation.run_steer_request",
+        "conversation_gate.input_observation",
+        "conversation_gate.output_observation",
+    }
+)
 
 
 def _truncate(value: str | None, limit: int) -> str | None:

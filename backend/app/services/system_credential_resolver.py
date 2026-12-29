@@ -25,7 +25,7 @@ company shared credential of the same company, or a platform credential when all
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 import httpx
@@ -34,9 +34,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.model_factory import PROVIDER_API_KEY_MAP, PROVIDER_MAP
 from app.authz.company_catalog import allows_system_models
+from app.config import settings
 from app.credentials import service as credential_service
 from app.credentials.allowed_hosts import default_allowed_hosts
 from app.credentials.boundary import open_values
+from app.llm_gateway.key_reference import key_stays_with_authz
 from app.models.credential import Credential
 from app.models.organization import Tenant
 from app.models.system_llm_setting import SystemLlmSetting
@@ -67,7 +69,7 @@ class ResolvedSystemModel:
 
     provider: str
     model_name: str
-    api_key: str | None
+    api_key: str | None = field(repr=False)
     base_url: str | None
     tenant_credential: bool = False
     credential_id: UUID | None = None
@@ -77,11 +79,12 @@ async def resolve_system_api_key(db: AsyncSession, provider: str) -> str | None:
     """ENV → ``is_system=True`` Credential lookup → ``None``."""
 
     env_key = PROVIDER_API_KEY_MAP.get(provider)
-    if env_key:
+    if env_key and (settings.llm_gateway_transport != "agentgateway" or provider == "openrouter"):
         return env_key
 
-    cred = await credential_service.find_system_by_definition(db, provider)
-    if cred is None:
+    definition = credential_service.PROVIDER_TO_DEFINITION_KEY.get(provider, provider)
+    cred = await credential_service.find_system_by_definition(db, definition)
+    if cred is None or cred.status != "active":
         return None
     try:
         payload = await open_values(cred, "system")
@@ -163,13 +166,21 @@ def allows_model_destination(
     return True
 
 
-async def _model_values(
-    credential: Credential, *, model_base_url: str | None = None
-) -> tuple[str | None, str | None] | None:
+def _provider(credential: Credential) -> str:
     definition = credential.definition_key
-    provider = credential_service.LLM_DEFINITION_TO_ENV_KEY.get(definition, definition)
+    return credential_service.LLM_DEFINITION_TO_ENV_KEY.get(definition, definition)
+
+
+async def _model_values(
+    credential: Credential, *, model_base_url: str | None = None, direct: bool = False
+) -> tuple[str | None, str | None] | None:
+    """``(key, address)``; ``("", None)`` when the authorization server keeps the key."""
+    provider = _provider(credential)
     if credential.status != "active" or (provider not in PROVIDER_MAP and provider != "litellm"):
         return None
+    if key_stays_with_authz(credential, provider, model_base_url, direct=direct):
+        allowed = allows_model_destination(credential, model_base_url, None, sends_key=True)
+        return ("", None) if allowed else None
     payload = await open_values(credential, "system")
     key = payload.get("api_key") or payload.get("token")
     key_url = payload.get("base_url") or None
@@ -215,14 +226,12 @@ async def resolve_system_model(
     cred = await setting_credential(db, setting.credential_id, tenant=tenant)
     if cred is None:
         raise SystemModelNotConfiguredError(role)
-    values = await _model_values(cred)
+    values = await _model_values(cred, direct=role == "image")
     if values is None:
         raise SystemModelNotConfiguredError(role)
     api_key, base_url = values
     return ResolvedSystemModel(
-        provider=credential_service.LLM_DEFINITION_TO_ENV_KEY.get(
-            cred.definition_key, cred.definition_key
-        ),
+        provider=_provider(cred),
         model_name=setting.model_name,
         api_key=api_key,
         base_url=base_url,

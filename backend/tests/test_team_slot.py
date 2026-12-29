@@ -78,6 +78,12 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(
     await exercise_slot(db, monkeypatch, tmp_path, scenario)
 
 
+@pytest.mark.usefixtures("new_company")
+@pytest.mark.parametrize("scenario", ["approval", "peer", "direct"])
+async def test_a_new_companys_worker_parks_and_resumes_once(db, monkeypatch, tmp_path, scenario):
+    await exercise_slot(db, monkeypatch, tmp_path, scenario)
+
+
 async def exercise_slot(
     db, monkeypatch, tmp_path, scenario, *, sessions=None, saver=None, crash=None
 ):

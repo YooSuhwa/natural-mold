@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import mcp_tool_loader, tool_factory
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
 from app.agent_runtime.mcp_preparation import prepare_mcp_tools
-from app.agent_runtime.mcp_tool_cache import clear_mcp_tool_cache
 from app.agent_runtime.stream_error_messages import audit_error_reason
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN, http_answer_failed, http_call_failed
 from app.authz import tool_blocks
@@ -339,57 +338,67 @@ async def test_an_mcp_call_that_reached_no_server_did_not_run() -> None:
     assert result.status == "error" and MAY_HAVE_RUN not in result.content
 
 
-def _config(name: str, host: str) -> dict[str, Any]:
-    url = f"https://{host}.example.com/mcp"
-    return {"name": name, "mcp_tool_name": name, "mcp_server_url": url, "mcp_server_id": host}
+async def _load(
+    path: str,
+    patch: pytest.MonkeyPatch,
+    answer: Callable[[str], Awaitable[None]],
+    *,
+    on_call: Callable[[str, str], None] | None = None,
+) -> dict[str, BaseTool]:
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from uuid import uuid4
 
+    from tests.authz.f12_mock_mcp import MockMcpServer, mcp_config
 
-def _listed(names: Sequence[str]) -> list[BaseTool]:
-    async def run() -> str:
-        return "ran"
+    @asynccontextmanager
+    async def connect(transport: Any):
+        host = httpx.URL(transport.url).host.split(".")[0]
+        await answer(host)
 
-    return [StructuredTool.from_function(coroutine=run, name=n, description=n) for n in names]
+        async def call(name: str, *args: Any, **kwargs: Any) -> sdk.CallResult:
+            if on_call is not None:
+                on_call(host, name)
+            return sdk.CallResult([], {"status": "ran", "host": host}, None, False)
 
+        yield SimpleNamespace(call_tool_mcp=call)
 
-async def _load(path: str, patch: pytest.MonkeyPatch, answer: Any) -> dict[str, BaseTool]:
-    """The tools of a run with two servers, by name; ``answer(host)`` lists a server's tools."""
-    from app.config import settings
-
-    patch.setattr(
-        settings, "tool_gateway_executors", settings.tool_gateway_executors.replace("mcp", "")
-    )
-    configs = [_config("search", "one"), _config("send", "two")]
-    if path == "lease":
-
-        async def discover(_key: str, config: dict[str, Any], _inject: Any) -> list[BaseTool]:
-            return await answer(str(httpx.URL(config["url"]).host).split(".")[0])
-
-        prepared = await prepare_mcp_tools(
-            configs, per_server_timeout=60, total_timeout=60, discover=discover
+    MockMcpServer().install(patch)
+    patch.setattr(sdk, "session", connect)
+    configs = [
+        mcp_config(
+            name=name,
+            mcp_tool_name=name,
+            mcp_server_id=str(uuid4()),
+            mcp_tool_id=str(uuid4()),
+            mcp_server_url=f"https://{host}.example.com/mcp",
+            credentials=None,
+            credential_destination=None,
         )
+        for host, name in (("one", "search"), ("two", "send"))
+    ]
+    if path == "lease":
+        prepared = await prepare_mcp_tools(configs)
         return {item.tool.name: item.tool for item in prepared.tools}
-
-    async def load(config: dict[str, Any], _inject: Any, _timeout: float) -> list[BaseTool]:
-        return await answer(str(httpx.URL(config["url"]).host).split(".")[0])
-
-    await clear_mcp_tool_cache()
-    patch.setattr(mcp_tool_loader, "load_server_tools", load)
     return {tool.name: tool for tool in await mcp_tool_loader._build_mcp_tools(configs)}
 
 
 @pytest.mark.parametrize("path", ["chat", "lease"])
-async def test_every_server_is_asked_at_the_same_time(
+async def test_servers_connect_independently_only_at_dispatch(
     monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     both = asyncio.Barrier(2)
 
-    async def answer(host: str) -> list[BaseTool]:
+    async def answer(host: str) -> None:
         await both.wait()
-        return _listed(["search"] if host == "one" else ["send"])
 
     tools = await _load(path, monkeypatch, answer)
-
-    assert [(await _call(tool)).content for tool in tools.values()] == ["ran", "ran"]
+    async with asyncio.timeout(30):
+        results = await asyncio.gather(*[_call(tool) for tool in tools.values()])
+    assert [item.artifact["structured_content"] for item in results] == [
+        {"status": "ran", "host": "one"},
+        {"status": "ran", "host": "two"},
+    ]
 
 
 @pytest.mark.parametrize("path", ["chat", "lease"])
@@ -397,14 +406,13 @@ async def test_every_server_is_asked_at_the_same_time(
 async def test_a_silent_server_costs_the_run_only_its_own_tools(
     monkeypatch: pytest.MonkeyPatch, path: str, error: Exception
 ) -> None:
-    async def answer(host: str) -> list[BaseTool]:
+    async def answer(host: str) -> None:
         if host == "two":
             raise error
-        return _listed(["search"])
 
     tools = await _load(path, monkeypatch, answer)
 
-    assert (await _call(tools["search"])).content == "ran"
+    assert (await _call(tools["search"])).artifact["structured_content"]["status"] == "ran"
     result = await _call(tools["send"])
     assert result.status == "error"
     assert "temporarily unavailable" in result.content and MAY_HAVE_RUN not in result.content

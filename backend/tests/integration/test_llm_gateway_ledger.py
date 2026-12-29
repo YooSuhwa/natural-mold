@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -698,6 +699,7 @@ async def test_search_vector_is_available_under_the_recall_deadline_before_settl
     from app import database
     from app.llm_gateway.guard import drain_search_settlements
     from app.models.organization import Tenant
+    from app.outbound.client import outbound_http_client
     from app.services import memory_embedder, memory_vectors
 
     assert company.spec.org_id is not None and company.spec.user_id is not None
@@ -732,15 +734,19 @@ async def test_search_vector_is_available_under_the_recall_deadline_before_settl
 
     def reply(request: httpx.Request) -> httpx.Response:
         assert request.url == httpx.URL("https://api.openai.com/v1/embeddings")
+        assert request.method == "POST"
+        payload = json.loads(request.content)
+        assert payload["model"] == "synthetic-embedding"
+        assert payload["input"] == ["기억"]
+        assert payload["dimensions"] == 2
         return httpx.Response(
             200, json={"data": [{"index": 0, "embedding": [3, 4]}], "usage": {"prompt_tokens": 15}}
         )
 
-    monkeypatch.setattr(
-        memory_embedder,
-        "outbound_http_client",
-        lambda **_kwargs: httpx.AsyncClient(transport=httpx.MockTransport(reply)),
-    )
+    def client(**kwargs: Any) -> httpx.AsyncClient:
+        return outbound_http_client(**kwargs, transport=httpx.MockTransport(reply))
+
+    monkeypatch.setattr("app.llm_gateway.adapters.outbound_http_client", client)
     started = perf_counter()
     [result] = await memory_embedder.search_embeddings(
         embedder, context, ["기억"], seconds=settings.memory_embedding_timeout_seconds

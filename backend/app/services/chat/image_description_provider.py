@@ -28,6 +28,11 @@ from app.authz.service_types import Verdict
 from app.credentials.boundary import open_values
 from app.credentials.company_use import company_credential_usable
 from app.exceptions import AppError
+from app.llm_gateway.image_description_wire import (
+    ImageDescriptionWireError,
+    send_image_description,
+)
+from app.llm_gateway.key_reference import key_stays_with_authz
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -37,10 +42,6 @@ from app.models.model import Model
 from app.models.organization import Organization, Tenant
 from app.outbound.hosts import host_allowed, host_of
 from app.schemas.org_image_description import ImageDescriptionPolicy, https_base_url
-from app.services.chat.image_description_wire import (
-    ImageDescriptionWireError,
-    send_image_description,
-)
 from app.tenancy.attribution import attribute_run
 
 CredentialScope = Literal["personal", "tenant"]
@@ -91,7 +92,6 @@ class ImageDescriptionResult:
     output_tokens: int
     estimated_cost_usd: Decimal
     credential_scope: CredentialScope
-    gateway_booked: bool
 
 
 async def _require_use(context: OrgContext, resource: str) -> None:
@@ -175,6 +175,8 @@ def _validate_model(
 
 async def _dispatch_key(credential: Credential, policy: ImageDescriptionPolicy) -> str:
     try:
+        if key_stays_with_authz(credential, policy.provider, policy.base_url):
+            return ""
         values = await open_values(credential, "run")
     except Exception:
         raise ImageDescriptionDenied("model_unavailable") from None
@@ -420,7 +422,6 @@ async def describe_image(
     """Send a validated raster and this turn's question once; no chat history or file names."""
     from app.llm_gateway.adapters import metered_guard, send_once
     from app.llm_gateway.contracts import BudgetExceeded, CallSpec, Route, Usage
-    from app.llm_gateway.credentials import gateway_enabled
 
     if target.api_key is None or mime_type not in _IMAGE_TYPES:
         raise ImageDescriptionDenied("access_denied")
@@ -447,8 +448,8 @@ async def describe_image(
         input_price=target.input_rate,
         output_price=target.output_rate,
     )
-    guard = metered_guard(spec, route) if gateway_enabled(spec.purpose) else None
-    active = guard.route if guard else route
+    guard = metered_guard(spec, route)
+    active = guard.route
 
     async def attempt() -> tuple[str, int, int]:
         result = await send_image_description(
@@ -467,16 +468,13 @@ async def describe_image(
         return result
 
     try:
-        if guard is None:
-            description, incoming, outgoing = await attempt()
-        else:
-            description, incoming, outgoing = await send_once(
-                guard,
-                attempt,
-                measure=lambda reply: Usage(reply[1], reply[2]),
-                input_tokens=target.context_window,
-                event_id=receipt_id,
-            )
+        description, incoming, outgoing = await send_once(
+            guard,
+            attempt,
+            measure=lambda reply: Usage(reply[1], reply[2]),
+            input_tokens=target.context_window,
+            event_id=receipt_id,
+        )
     except ImageDescriptionWireError as exc:
         raise ImageDescriptionDenied(exc.code) from None
     except BudgetExceeded:
@@ -489,5 +487,4 @@ async def describe_image(
         outgoing,
         incoming * target.input_rate + outgoing * target.output_rate,
         target.credential_scope,
-        guard is not None,
     )

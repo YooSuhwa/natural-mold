@@ -495,7 +495,6 @@ def _arm(guard: ConnectionGuardMiddleware, tools: Sequence[BaseTool]) -> None:
     """With the runtime flag, the guard's credentialed registry tools turn a provider 401
     into the auth error result (3-5) instead of failing."""
 
-    from app.agent_runtime.tool_factory import RegistryTool
     from app.credentials.connection_requirements import runtime_enabled
     from app.tool_gateway.langchain import GatewayTool
 
@@ -503,10 +502,10 @@ def _arm(guard: ConnectionGuardMiddleware, tools: Sequence[BaseTool]) -> None:
         return
     for tool in tools:
         if (
-            isinstance(tool, RegistryTool)
-            or isinstance(tool, GatewayTool)
+            isinstance(tool, GatewayTool)
             and tool.descriptor.executor == "http"
-        ) and tool.name in guard.policy.guarded:
+            and tool.name in guard.policy.guarded
+        ):
             tool.on_auth_rejection(guard.provider_rejected)
 
 

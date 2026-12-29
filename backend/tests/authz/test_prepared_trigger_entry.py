@@ -203,11 +203,17 @@ async def test_archive_wins_before_trigger_activation(
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("legacy_mcp_discovery")
 async def test_mcp_preparation_failure_fails_trigger_before_marker(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seeded = await tkit.seed_trigger(db)
+    prepare = prepared_run_materializer.prepare_mcp_tools
+
+    async def missing(configs: list[dict]) -> Any:
+        assert configs
+        return await prepare([{**cfg, "mcp_approved_definition": None} for cfg in configs])
+
+    monkeypatch.setattr(prepared_run_materializer, "prepare_mcp_tools", missing)
     server = kit.FakeMcpServer(names=("unrelated",))
     harness = tkit.install(monkeypatch, tmp_path, seeded, _scripts(seeded), server)
 
@@ -218,7 +224,7 @@ async def test_mcp_preparation_failure_fails_trigger_before_marker(
     conversation_run = await tkit.conversation_run(run.conversation_run_id)
     assert conversation_run.status == "failed"
     assert conversation_run.runtime_materialized_at is None
-    assert server.discoveries == 1 and kit.SENDS == [] and harness.at_activation == []
+    assert server.discoveries == 0 and kit.SENDS == [] and harness.at_activation == []
     assert get_prepared_run_registry().active_run_ids() == set()
 
 

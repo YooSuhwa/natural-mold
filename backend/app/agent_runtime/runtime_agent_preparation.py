@@ -59,6 +59,7 @@ from app.agent_runtime.tool_factory import create_builtin_tool
 from app.config import settings
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
 from app.conversation_gate.model_middleware import chat_model_build
+from app.conversation_gate.observations import unattended_output
 from app.database import tenant_session
 from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules, guard_for
@@ -107,6 +108,16 @@ def _own_files_kwargs(cfg: Any) -> dict[str, bool]:
     from app.approvals.tool_modes import UNATTENDED_PATHS
 
     return {"own_files": True} if cfg.run_path in UNATTENDED_PATHS else {}
+
+
+def _unwatched(cfg: AgentConfig, *, is_trigger_mode: bool) -> bool:
+    """Nobody can answer a question of this run or hand it another file, also after an approval
+    resumed it like a chat. Whoever called an Agent API stream (``block``) reads along."""
+    from app.approvals.tool_modes import UNWATCHED_PATHS
+
+    return is_trigger_mode or (
+        cfg.run_path in UNWATCHED_PATHS and cfg.unattended_approval != "block"
+    )
 
 
 def _structured_output_kwargs(cfg: AgentConfig) -> dict[str, Any]:
@@ -304,9 +315,9 @@ async def _prepare_agent(
             return compile_workflow_editor(cfg, _fenced_saver()), [], {"configurable": configurable}
 
         from app.agent_runtime.assistant.tools.helpers import get_agent_with_eager_load
-        from app.agent_runtime.model_factory import create_chat_model
         from app.authz.assistant_scope import WRITE
         from app.error_codes import conversation_not_found
+        from app.llm_gateway.credentials import scripted_chat
 
         async with tenant_session(cfg.org_context) as db:
             if (
@@ -318,9 +329,7 @@ async def _prepare_agent(
                 raise conversation_not_found()
             model = graph_model(cfg, "assistant", run_id)
             if model is None:
-                model = create_chat_model(
-                    cfg.provider, cfg.model_name, api_key=cfg.api_key, base_url=cfg.base_url
-                )
+                model = scripted_chat(cfg.provider, cfg.model_name)
             assistant = cfg.compile_graph(
                 db,
                 cfg.target_agent_id,
@@ -340,10 +349,11 @@ async def _prepare_agent(
         timings[name] = int((now - last_mark) * 1000)
         last_mark = now
 
+    unwatched = _unwatched(cfg, is_trigger_mode=is_trigger_mode)
     components = await runtime_attr("_prepare_runtime_components")(
         cfg,
         is_trigger_mode=is_trigger_mode,
-        include_ask_user=not is_trigger_mode,
+        include_ask_user=not unwatched,
         include_agent_memory_file=True,
         timings=timings,
         run_id=run_id,
@@ -356,12 +366,13 @@ async def _prepare_agent(
         if targets := task_lifecycles(cfg.subagents_config):
             delegated.append(DelegatedTaskDispatch(targets))
     attachments = []
-    if cfg.attachment_inputs is not None and cfg.runtime_profile == "standard":
+    inputs = cfg.attachment_inputs
+    if inputs and (inputs.files or not unwatched) and cfg.runtime_profile == "standard":
         from app.agent_runtime.attachment_inputs import AttachmentInputMiddleware
 
         attachments.append(
             AttachmentInputMiddleware(
-                cfg.attachment_inputs,
+                inputs,
                 context_window=128000 if cfg.provider == "e2e_scripted" else cfg.context_window,
             )
         )
@@ -370,6 +381,7 @@ async def _prepare_agent(
     saved, interruption = tools_for(cfg, run_id, is_trigger_mode, components.interrupt_on)
     attachments.extend(saved)
     middleware = root_input_stack(
+        answer_observation=unattended_output(cfg, run_id),
         room_instructions=RoomInstructionMiddleware.for_config(cfg),
         delegated_dispatch=delegated,
         configured=components.middleware or (),

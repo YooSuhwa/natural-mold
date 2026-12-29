@@ -8,11 +8,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from app.config import _settings_from_env_file
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 LANE_ENVIRONMENT_NAMES = {
     "DATA_ROOT",
+    "AUDIT_ARCHIVE_DIR",
     "SKILL_STORAGE_DIR",
     "K_SKILL_SYNC_DIR",
     "K_SKILL_BUILTIN_STORAGE_DIR",
@@ -28,12 +31,14 @@ def _config_probe(cwd: Path, environment: dict[str, str]) -> subprocess.Complete
     probe = (
         "import json; from app.config import settings; "
         "from app.agent_runtime.runtime_config import _DATA_DIR; "
+        "from app.services.audit_archive import _root; "
         "from app.marketplace.skill_runtime import _per_thread_runtime_root; "
         "print(json.dumps({'sentinel': settings.openai_api_key, 'data_root': settings.data_root, "
         "'skills': settings.skill_storage_dir, 'conversations': settings.conversation_output_dir, "
         "'uploads': settings.upload_dir, 'artifacts': settings.artifact_storage_dir, "
         "'agents': settings.agent_image_dir, 'users': settings.user_avatar_dir, "
         "'runtime': str(_DATA_DIR), "
+        "'audit': str(_root()), "
         "'thread_skills': str(_per_thread_runtime_root(_DATA_DIR, 'thread-fixture'))}))"
     )
     inherited = {
@@ -124,6 +129,7 @@ def test_env_file_opt_out_and_run_root_containment(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload["sentinel"] == ""
+    assert Path(payload["audit"]) == run_root / "backend" / "data" / "audit-archive"
     for key in (
         "data_root",
         "skills",
@@ -147,14 +153,19 @@ def test_process_env_precedence_is_preserved_inside_run_root(tmp_path: Path) -> 
             "MOLDY_DISABLE_ENV_FILE": "true",
             "MOLDY_TEST_RUN_ROOT": str(run_root),
             "UPLOAD_DIR": str(explicit_uploads),
+            "AUDIT_ARCHIVE_DIR": "",
         },
     )
 
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["uploads"] == str(explicit_uploads)
+    assert (
+        Path(json.loads(result.stdout)["audit"]) == run_root / "backend" / "data" / "audit-archive"
+    )
 
 
-def test_run_root_rejects_path_escape(tmp_path: Path) -> None:
+@pytest.mark.parametrize("setting", ["UPLOAD_DIR", "AUDIT_ARCHIVE_DIR"])
+def test_run_root_rejects_path_escape(tmp_path: Path, setting: str) -> None:
     run_root = tmp_path / "owned-run"
 
     result = _config_probe(
@@ -162,7 +173,7 @@ def test_run_root_rejects_path_escape(tmp_path: Path) -> None:
         {
             "MOLDY_DISABLE_ENV_FILE": "true",
             "MOLDY_TEST_RUN_ROOT": str(run_root),
-            "UPLOAD_DIR": str(tmp_path / "outside"),
+            setting: str(tmp_path / "outside"),
         },
     )
 

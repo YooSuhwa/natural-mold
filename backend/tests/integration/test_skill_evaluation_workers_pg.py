@@ -14,6 +14,7 @@ from app.config import settings
 from app.database import tenant_session
 from app.dependencies import get_db
 from app.hooks.base import ModelCharge
+from app.llm_gateway import reserved, transports
 from app.models.execution_contract import Attempt, ChargeLink, Reservation
 from app.models.spend_event import SpendEvent
 from app.models.system_llm_setting import SystemLlmSetting
@@ -22,11 +23,11 @@ from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
 from app.services.skill_evaluation_worker_tenants import company_session
 from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionError
-from app.skills.intake import paid
 from app.skills.intake.evaluation import CRITERIA
 from tests.authz.i06_rls_lab import async_url, rls_lab
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.skill_intake.send_paths import answering
 from tests.skill_intake.test_evaluation import _install_for_evaluation
 
 
@@ -41,7 +42,7 @@ class Lane:
         self.router = SkillEvaluationWorker()
         self.release.set()
 
-    async def queue(self, name="first", copies=1):
+    async def quote(self, name="first"):
         created = await self.client.post(
             self.root, json={"name": name, "evals": [{"input": name, "expected": "one"}]}
         )
@@ -60,7 +61,12 @@ class Lane:
             paid_consent=True,
             external_consent=True,
         )
-        runs = path + "/runs"
+        return path + "/runs", body
+
+    async def queue(self, name="first", copies=1):
+        return await self.submit(*await self.quote(name), copies=copies)
+
+    async def submit(self, runs, body, copies=1):
         results = await asyncio.gather(*(self.client.post(runs, json=body) for _ in range(copies)))
         for response in results:
             assert response.status_code == 201, response.text
@@ -88,9 +94,6 @@ class Lane:
         result = await self.client.post(f"{job[0]}/{job[1]}/cancel", json={"reason": "user"})
         assert result.status_code == 200, result.text
         assert result.json()["status"] == "cancelled"
-
-    async def provider(self, *args):
-        return self
 
     async def ainvoke(self, messages):
         self.calls.append(messages[0][1].split()[0])
@@ -151,9 +154,13 @@ async def lane(client, test_app, tmp_path, monkeypatch):
 
             monkeypatch.setitem(test_app.dependency_overrides, get_db, scoped_request)
             monkeypatch.setattr(
+                reserved, "tenant_session", lambda ctx: tenant_session(ctx, maker=service.sessions)
+            )
+            monkeypatch.setattr(
                 "app.routers.skill_evaluations.skill_evaluation_worker", service.router
             )
-            monkeypatch.setattr(paid, "provider", service.provider)
+            model = answering(lambda messages: service.ainvoke(messages))
+            monkeypatch.setattr(transports, "chat_model", model)
             yield service
         finally:
             await app.dispose()

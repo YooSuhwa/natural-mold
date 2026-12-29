@@ -12,9 +12,11 @@ from app.agent_runtime.credential_access import AgentCredentialAccess
 from app.agent_runtime.credential_resolution import (
     _company_usable,
     _credential_owned_by_subject,
-    _decrypt_api_key,
+    needs_moderation_key,
+    usable_chat_key,
 )
 from app.authz.company_catalog import model_scope
+from app.credentials.boundary import has_expired
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.llm_gateway.capabilities import catalog_details
 from app.llm_gateway.registry import registered_bindings
@@ -37,6 +39,8 @@ async def bind_fallback_credentials(
     access: AgentCredentialAccess,
     *,
     record_credential_ids: bool = False,
+    selected_as_primary: bool = False,
+    redaction: bool = False,
 ) -> list[dict[str, Any]] | None:
     if not chain:
         return None
@@ -60,7 +64,9 @@ async def bind_fallback_credentials(
         ):
             bound.append({**entry, "api_key": None})
             continue
-        registered = await registered_bindings(db, target, agent, access)
+        registered = await registered_bindings(
+            db, target, agent, access, backup=True, redaction=redaction
+        )
         if registered is not None:
             bound.extend(binding.candidate() for binding in registered)
             continue
@@ -80,6 +86,7 @@ async def bind_fallback_credentials(
         )
         if (
             cred is not None
+            and (redaction or not has_expired(cred))
             and cred.definition_key == PROVIDER_TO_DEFINITION_KEY.get(target.provider)
             and (
                 not target.base_url
@@ -91,7 +98,12 @@ async def bind_fallback_credentials(
                 or await _company_usable(db, cred, agent, access)
             )
         ):
-            key = await _decrypt_api_key(cred)
+            key = await usable_chat_key(
+                cred,
+                target,
+                direct=selected_as_primary and needs_moderation_key(agent),
+                redaction=redaction,
+            )
         bound_entry = {**entry, "api_key": key}
         if record_credential_ids and key is not None and cred is not None:
             bound_entry["resolved_credential_id"] = str(cred.id)

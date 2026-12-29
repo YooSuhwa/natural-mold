@@ -1,13 +1,14 @@
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import model_factory
 from app.config import settings
+from app.llm_gateway import transports
+from app.llm_gateway.guard import usage_of
 from app.models.conversation_run import ConversationRun
 from app.models.daily_spend_user import DailySpendUser
 from app.models.model import Model
@@ -16,7 +17,7 @@ from app.models.token_usage import TokenUsage
 from app.services import followup_service as service
 from app.services.system_credential_resolver import ResolvedSystemModel
 from tests.authz.unit_scope_fixture import ensure_unit_scope
-from tests.conftest import TEST_USER_ID, override_get_current_user
+from tests.conftest import TEST_USER_ID, TestSession, override_get_current_user
 from tests.test_followup_suggestion import _Msg, _seed_conversation
 
 pytestmark = pytest.mark.asyncio
@@ -25,7 +26,7 @@ pytestmark = pytest.mark.asyncio
 @pytest.fixture
 async def followup(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", False)
-    monkeypatch.setattr(settings, "llm_gateway_callers", "")
+    monkeypatch.setattr("app.database.async_session", TestSession)
     await ensure_unit_scope(db, await override_get_current_user())
     conversation = await _seed_conversation(db)
     run = ConversationRun(
@@ -67,14 +68,30 @@ async def followup(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
             response_metadata={"token_usage": {"prompt_tokens": 12, "completion_tokens": 4}},
         )
     )
-    factory = Mock(return_value=SimpleNamespace(ainvoke=invoke))
-    monkeypatch.setattr(model_factory, "create_chat_model", factory)
+    real_transport = transports.chat_model
+    guards = []
+
+    def transport(guard, **params):
+        guards.append(guard)
+
+        async def call(messages):
+            return await guard.send(lambda: invoke(messages), measure=usage_of, input_tokens=5)
+
+        return SimpleNamespace(model=SimpleNamespace(ainvoke=call), aclose=AsyncMock())
+
+    monkeypatch.setattr(transports, "chat_model", transport)
 
     async def send():
         return await service.generate_followup_suggestion(db, conversation, TEST_USER_ID)
 
     return SimpleNamespace(
-        send=send, invoke=invoke, run=run, model=model, factory=factory, resolver=resolver
+        send=send,
+        invoke=invoke,
+        run=run,
+        model=model,
+        guards=guards,
+        real_transport=real_transport,
+        resolver=resolver,
     )
 
 
@@ -89,15 +106,13 @@ async def test_suggestion_is_billed_once_to_the_system_model(
     assert await case.send() is None
     case.invoke.assert_awaited_once()
     assert summarize(caplog.messages) == {"events": 1, "counts": {"started": 1, "measured": 1}}
-    assert case.factory.call_args.kwargs["_moldy_single_send"]
+    [guard] = case.guards
+    assert guard.limits.per_route == guard.limits.total == 1
     assert case.resolver.call_args.kwargs["tenant_id"] == case.run.tenant_id
-    usage = (await db.scalars(select(TokenUsage))).one()
-    assert usage.auxiliary_run_id == case.run.id and usage.run_id is None
-    assert usage.caller_user_id == TEST_USER_ID and usage.credential_subject_user_id is None
-    assert usage.llm_credential_scope is None and usage.model_name == "suggest"
-    assert usage.total_tokens == 16 and usage.estimated_cost == Decimal("0.0002")
+    assert await db.scalar(select(TokenUsage)) is None
     event = (await db.scalars(select(SpendEvent))).one()
-    assert event.usage_id == usage.id and event.settled_at
+    assert event.settled_at and event.purpose == "followup"
+    assert (event.tokens_in, event.tokens_out, event.cost_usd) == (12, 4, Decimal("0.0002"))
     assert (event.model_id, event.agent_id, event.user_id) == (
         case.model.id,
         case.run.agent_id,
@@ -117,13 +132,16 @@ async def test_suggestion_is_billed_once_to_the_system_model(
 
 async def test_empty_suggestion_still_costs_tokens(db: AsyncSession, followup):
     followup.invoke.return_value = SimpleNamespace(
-        content="", response_metadata={"token_usage": {"prompt_tokens": 7, "completion_tokens": 3}}
+        content="",
+        usage_metadata={"input_tokens": 7, "output_tokens": 3},
+        response_metadata={"token_usage": {"prompt_tokens": 7, "completion_tokens": 3}},
     )
     followup.model.cost_per_output_token = None
     await db.commit()
     assert await followup.send() is None
-    usage = (await db.scalars(select(TokenUsage))).one()
-    assert usage.total_tokens == 10 and usage.estimated_cost is None
+    [event] = (await db.scalars(select(SpendEvent))).all()
+    assert (event.tokens_in, event.tokens_out, event.cost_source) == (7, 3, "unknown")
+    assert await db.scalar(select(TokenUsage)) is None
 
 
 async def test_timeout_is_not_retried(db: AsyncSession, followup):
@@ -178,7 +196,8 @@ async def test_missing_usage_is_visible_and_not_retried(db: AsyncSession, follow
     assert followup.run.metadata_json["followup_suggestion"] == "unmeasured"
     assert await followup.send() is None
     followup.invoke.assert_awaited_once()
-    assert await db.scalar(select(SpendEvent)) is None
+    [event] = (await db.scalars(select(SpendEvent))).all()
+    assert (event.tokens_in, event.tokens_out) == (5, 0)
 
 
 @pytest.mark.parametrize(
@@ -258,7 +277,7 @@ async def test_gateway_settles_the_followup_once_and_keeps_its_origin(
     from tests.llm_gateway.fakes import URLS, Provider
 
     monkeypatch.setattr("app.database.async_session", TestSession)
-    monkeypatch.setattr(settings, "llm_gateway_callers", "followup")
+    monkeypatch.setattr(transports, "chat_model", followup.real_transport)
     provider = Provider("정리해줘", headers={"x-litellm-response-cost": header} if header else {})
     wire = provider.install(monkeypatch)
     followup.model.base_url = URLS["openai"]
@@ -297,7 +316,7 @@ async def gateway_followup(db: AsyncSession, monkeypatch: pytest.MonkeyPatch, fo
     from tests.llm_gateway.fakes import URLS, Provider
 
     monkeypatch.setattr("app.database.async_session", TestSession)
-    monkeypatch.setattr(settings, "llm_gateway_callers", "followup,room_router")
+    monkeypatch.setattr(transports, "chat_model", followup.real_transport)
     followup.model.base_url = URLS["openai"]
     followup.resolver.return_value = ResolvedSystemModel(
         followup.model.provider, followup.model.model_name, "fixture", followup.model.base_url
@@ -436,23 +455,24 @@ async def test_gateway_empty_suggestion_is_still_booked_only_once(
     assert await db.scalar(select(TokenUsage)) is None
 
 
-async def test_followup_switch_uses_the_legacy_path_then_restores_on_the_next_turn(
+async def test_the_old_caller_setting_cannot_duplicate_followup_billing_across_turns(
     db: AsyncSession, gateway_followup, monkeypatch: pytest.MonkeyPatch
 ):
-    from app.llm_gateway.credentials import gateway_enabled
     from app.models.execution_contract import Attempt, ExecutionRequest
 
     case = gateway_followup
     run = case.run
-    with monkeypatch.context() as disabled:
-        disabled.setattr(settings, "llm_gateway_callers", "room_router")
-        assert gateway_enabled("room_router")
+    case.wire.script = ["정리해줘", "표로 정리해줘"]
+    with monkeypatch.context() as legacy:
+        legacy.setenv("LLM_GATEWAY_CALLERS", "room_router")
         assert await case.send() == "정리해줘"
-        assert not case.wire.sent
-        assert await db.scalar(select(Attempt)) is None
-        [old_usage] = (await db.scalars(select(TokenUsage))).all()
-        assert old_usage.auxiliary_run_id == run.id
+        [attempt] = (await db.scalars(select(Attempt))).all()
+        first = await db.get_one(ExecutionRequest, attempt.request_id)
+        assert first.origin_run_id == run.id
+        assert attempt.purpose == "followup"
+        assert await db.scalar(select(TokenUsage)) is None
     assert await case.send() is None
+    assert (await db.scalars(select(Attempt))).one().attempt_id == attempt.attempt_id
     next_turn = ConversationRun(
         conversation_id=run.conversation_id,
         agent_id=run.agent_id,
@@ -468,12 +488,12 @@ async def test_followup_switch_uses_the_legacy_path_then_restores_on_the_next_tu
     await db.commit()
     assert await case.send() == "표로 정리해줘"
     assert await case.send() is None
-    [request] = (await db.scalars(select(ExecutionRequest))).all()
-    assert request.origin_run_id == next_turn.id
-    [usage] = (await db.scalars(select(TokenUsage))).all()
-    assert usage.id == old_usage.id
+    requests = (await db.scalars(select(ExecutionRequest))).all()
+    assert {request.origin_run_id for request in requests} == {run.id, next_turn.id}
+    assert await db.scalar(select(TokenUsage)) is None
+    assert list(await db.scalars(select(SpendEvent.cost_usd))) == [Decimal("0.00018")] * 2
     [daily] = (await db.scalars(select(DailySpendUser))).all()
-    assert daily.request_count == 2 and daily.total_cost_usd == Decimal("0.00038")
+    assert daily.request_count == 2 and daily.total_cost_usd == Decimal("0.00036")
 
 
 async def test_gateway_missing_usage_is_visible_without_reopening_the_followup(

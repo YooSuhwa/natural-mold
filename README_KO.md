@@ -364,6 +364,8 @@ uv run --no-sync python -m app.skills.intake.osv "$SOURCE" "$DEST" "$COLLECTED_A
 
 비공개 채팅 반입과 평가 워커는 기본으로 켜집니다. 각각 `SKILL_INTAKE_CHAT_ENABLED=false`, `SKILL_EVALUATION_ENABLED=false`로 끌 수 있습니다. 유료 평가에는 모델과 단가 설정, 견적별 비용 승인과 외부 전송 동의가 모두 필요합니다. 설치 확인은 평가나 명령 실행을 승인하지 않습니다.
 
+기존 설치를 업그레이드할 때는 새 유료 평가의 접수를 닫고, 진행 중인 평가를 끝낸 다음 업그레이드하세요. 끝나지 않은 유료 평가가 있으면 마이그레이션이 데이터를 바꾸지 않고 멈춥니다. 단계별 명령은 [업그레이드 안내](docs/operator-setup.md#91-기존-설치-업그레이드)에 있습니다.
+
 LiteLLM으로 유료 평가를 실행하려면 서버의 `SKILL_EVALUATION_LITELLM_ORIGIN`에 신뢰하는 HTTPS 주소를 지정하고 시스템 모델의 OpenAI 호환 연결 주소를 해당 주소의 `/v1`으로 설정합니다. `SKILL_EVALUATION_LITELLM_CALL_MAX_USD`에는 게이트웨이에서 보장하는 수수료 포함 호출당 최대 금액을 입력합니다. 실제 실행 평가에서 작업 모델의 호출 한도는 `SKILL_AGENT_EVALUATION_LITELLM_CALL_MAX_USD`에 따로 지정할 수 있습니다. 생략하면 채점 모델과 같은 한도를 적용합니다. 어느 한쪽이라도 해당 모델의 토큰 상한 기준 비용보다 작으면 견적을 발급하지 않습니다. 게이트웨이는 요청마다 고유한 `x-litellm-call-id`와 USD 금액인 `x-litellm-response-cost`, 입력·출력 토큰 수를 반환해야 합니다. 증빙이 누락되면 해당 비용은 확인 대기로 남기고 자동으로 재전송하지 않습니다. 한도를 넘는 응답이 오면 실제 응답 금액을 기록하고 후속 호출을 중지합니다.
 
 다음 금액은 예시입니다. 사용하는 게이트웨이에서 보장하는 상한을 입력하세요.
@@ -569,6 +571,8 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 
 개인과 신규 회사에서는 프로젝트 룸, 3D Office, 실행 중 보충 지시, 목표와 완료 조건, 작업 종료 알림, 백그라운드 하위 에이전트를 기본으로 사용할 수 있습니다. 기존 회사는 이전 설정을 유지합니다.
 
+예전 `.env.example`을 복사해 쓰던 설치를 업그레이드할 때는 `backend/.env`에 빈 `GUARDRAIL_DEFAULT_TEMPLATE=`이 남아 있는지 확인하세요. 남아 있으면 회사 정책을 저장하기 전까지 비밀값 차단과 카드 번호 가림이 꺼집니다. 그 줄을 지우거나 `kr-minimum`을 넣고 재시작하세요.
+
 <details>
 <summary>주요 환경 변수와 기본값 보기</summary>
 
@@ -586,6 +590,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | 구버전과 혼용할 때는 모든 인스턴스에 `false`를 지정합니다. 저장된 주간 한도는 계속 적용되며 관리자가 해제할 수 있습니다. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `true` | 웹과 룸의 텍스트 처리 경로를 각각 설치합니다. 미설정 회사의 룸은 자동 가림을 적용합니다. 룸 스위치를 끄면 새 글과 수정도 중단됩니다. |
 | `CONVERSATION_GATE_WEB_DEFAULT_ENABLED` | `false` | 웹 보호를 설치한 환경에서 정책과 게시 기록이 없는 회사의 일반 웹 채팅에 자동 가림을 적용합니다. |
+| `CONVERSATION_GATE_NEW_COMPANY_MODE` | `observe` | 새 회사와 개인 워크스페이스의 입력 검사를 관찰로 시작합니다. `off`와 `enforce`도 선택할 수 있습니다. 이미 저장한 설정은 유지됩니다. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | 읽기 전용 속성이나 힌트를 신뢰할 MCP 출처의 JSON 목록입니다. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant`(`multi_tenant` 전용), `invite_only`, `closed`. |
 | `DEPLOYMENT_MODE` | `single_tenant` | `multi_tenant`이면 플랫폼 회사 관리가 열립니다. |
@@ -625,15 +630,16 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY` | `1`, `512Mi` | 샌드박스 하나의 한도. |
 | `GUARDRAIL_PII_MODEL_URL` | 빈 값 (Docker 스택은 `http://pii-detector:8095`) | 설정 → 가드레일 모델의 기본 주소입니다. 규칙만 쓰는 정책은 ko-pii를 사용할 수 있습니다. 텍스트 보호 정책이 한국어 모델을 필수로 지정했다면 모델 장애 시 해당 요청을 보류합니다. |
 | `GUARDRAIL_PII_MODEL_API_KEY`, `GUARDRAIL_PII_MODEL_TIMEOUT_SECONDS` | 빈 값, `15` | 서비스가 `PII_DETECTOR_API_KEY`를 설정했을 때만 쓰는 키, 요청 시간 제한. |
-| `GUARDRAIL_DEFAULT_TEMPLATE` | 빈 값 | 회사 정책을 저장하기 전까지 적용할 기본 템플릿. `kr-default`, `kr-natural`, `kr-strict`, `common-basic`, `kr-observe`를 지원합니다. 빈 값이면 템플릿을 선택한 에이전트에만 적용하고, 모르는 이름이면 실행이 실패합니다. |
+| `GUARDRAIL_DEFAULT_TEMPLATE` | `kr-minimum` | 회사 정책을 저장하기 전의 기본 템플릿입니다. `kr-minimum`은 입력의 비밀값을 차단하고 출력의 비밀값과 카드 번호를 가립니다. `kr-default`, `kr-natural`, `kr-strict`, `common-basic`, `kr-observe`도 지원합니다. 빈 값이면 템플릿을 선택한 에이전트에만 적용하고, 알 수 없는 이름을 지정하면 실행을 중단합니다. |
 | `MOLDY_BUILD_EXTRA_CA` | 빈 값 | 루트 `.env`, Docker 전용. TLS를 검사하는 망에서 `pii-detector` 이미지 빌드가 신뢰할 CA 묶음. 이미지에 남지 않습니다. |
 
 </details>
 
-LLM 키는 화면에서 등록하는 것을 권장합니다. 개발 환경에서는 `OPENAI_API_KEY`,
-`ANTHROPIC_API_KEY` 같은 변수를 기동 시 시스템 자격 증명으로 옮기고, 운영 환경은
-이 과정을 건너뜁니다. 도구 키(Tavily, 네이버, Google)는
-[docs/tool-setup-guide.md](docs/tool-setup-guide.md)에 있습니다.
+LLM 키는 화면에서 등록하는 것을 권장합니다. 개인, 회사, 시스템 자격 증명에서 키의 만료일을 정할 수 있습니다. 비워 두면 만료되지 않습니다. 만료일을 지정하면 30일 전부터 해당 키를 관리하는 사용자에게 알림이 오고, 지정한 날짜가 UTC 기준으로 끝나면 키를 사용할 수 없습니다. 자동으로 갱신되는 OAuth 연결에는 만료일을 따로 지정하지 않습니다.
+
+- 로컬에서 직접 실행할 때는 `backend/.env`에 공급자 키를 둘 수 있습니다. 개발 모드에서는 앱을 처음 실행할 때 이 키를 시스템 자격 증명으로 등록합니다.
+- Docker Compose에서 OpenAI, Anthropic, Google의 환경변수 키는 `backend/.env.llm.example`을 복사해 만든 `backend/.env.llm`에만 넣고 `backend/.env`에서는 제거하세요. 인가 서버(`llm-authz`)만 이 파일을 읽습니다. 공식 주소로 가는 요청은 워커가 자격 증명 ID를 보내고 인가 서버가 전송 직전에 키를 확인합니다.
+- 등록 주소, 연결 시험, 모델 목록 조회, 내용 검사와 같은 직접 호출에는 저장한 키가 필요합니다. 서비스 모델에는 설정의 **시스템 자격 증명**에서 키를 등록하세요. `OPENROUTER_API_KEY`와 가드레일 전용 모델의 키는 `backend/.env`에 둡니다. 도구 키 설정은 [도구 설정 안내](docs/tool-setup-guide.md)를 참고하세요.
 
 ### 사진 생성과 편집 연결
 

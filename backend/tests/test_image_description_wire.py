@@ -11,8 +11,8 @@ from dataclasses import dataclass
 import httpx
 import pytest
 
+from app.llm_gateway import image_description_wire as wire
 from app.outbound.client import outbound_http_client
-from app.services.chat import image_description_wire as wire
 
 
 @dataclass(frozen=True)

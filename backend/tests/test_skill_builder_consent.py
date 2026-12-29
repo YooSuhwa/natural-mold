@@ -239,7 +239,9 @@ async def test_interrupt_policy_includes_sandbox_until_consented() -> None:
     session_id = uuid.uuid4()
     cfg = await _builder_cfg(session_id)
 
-    with patch.object(rcb, "create_chat_model", return_value=MagicMock()):
+    with patch(
+        "app.agent_runtime.runtime_preparation_skill_builder.graph_model", return_value=MagicMock()
+    ):
         components = await rcb._prepare_runtime_components(
             cfg,
             is_trigger_mode=False,
@@ -259,7 +261,9 @@ async def test_interrupt_policy_excludes_consented_sandbox() -> None:
     session_id = uuid.uuid4()
     cfg = await _builder_cfg(session_id, skill_builder_consented_tools=["test_skill_draft"])
 
-    with patch.object(rcb, "create_chat_model", return_value=MagicMock()):
+    with patch(
+        "app.agent_runtime.runtime_preparation_skill_builder.graph_model", return_value=MagicMock()
+    ):
         components = await rcb._prepare_runtime_components(
             cfg,
             is_trigger_mode=False,

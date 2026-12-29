@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -271,7 +272,7 @@ async def test_models_left_as_they_are_are_not_asked_about(
     assert await _choice(shared.agent.id) == (current.id, [str(spare.id)], "New")
 
 
-@pytest.mark.parametrize("connected", ["in use", "disabled", "none"])
+@pytest.mark.parametrize("connected", ["in use", "expired", "disabled", "none"])
 async def test_an_editor_is_told_beforehand_exactly_what_a_save_refuses(
     client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent, connected: str
 ) -> None:
@@ -281,7 +282,9 @@ async def test_an_editor_is_told_beforehand_exactly_what_a_save_refuses(
     else:
         key = await db.get_one(Credential, shared.agent.llm_credential_id)
         await tenant_encryption.seal(key, {"api_key": "connected"}, db=db)
-        key.status = "active" if connected == "in use" else "disabled"
+        key.status = "disabled" if connected == "disabled" else "active"
+        if connected == "expired":
+            key.expires_on = datetime.now(UTC).date() - timedelta(days=1)
     owners, someones = [
         (await add_credential(db, owner=owner, definition_key="openai")).id
         for owner in (OTHER_USER_ID, TEST_USER_ID)
@@ -312,7 +315,7 @@ async def test_an_editor_is_told_beforehand_exactly_what_a_save_refuses(
 
     ids = [str(model.id) for model in offered]
     assert str(unlisted.id) not in told.text
-    assert (ids[4] in told.json()["model_ids"]) == (connected != "in use")
+    assert (ids[4] in told.json()["model_ids"]) == (connected in {"disabled", "none"})
     assert set(told.json()["model_ids"]) == {
         i for i in ids if await refused({"model_id": i}, {"model_id": str(current.id)})
     }
@@ -519,12 +522,16 @@ async def test_a_model_that_needs_no_key_is_ready_whatever_is_connected(
     assert next(i["result"] for i in body["items"] if i["kind"] == "llm_model") == "ready"
 
 
+@pytest.mark.parametrize("case", ["wrong-provider", "expired"])
 async def test_the_wrong_key_is_still_masked_in_what_is_read(
-    db: AsyncSession, mine: SharedAgent
+    db: AsyncSession, mine: SharedAgent, case: str
 ) -> None:
     connected = await db.get_one(Credential, mine.agent.llm_credential_id)
     await tenant_encryption.seal(connected, {"api_key": "a-connected-key"}, db=db)
-    mine.agent.model_id = (await _model(db, "anthropic")).id
+    if case == "wrong-provider":
+        mine.agent.model_id = (await _model(db, "anthropic")).id
+    else:
+        connected.expires_on = datetime.now(UTC).date() - timedelta(days=1)
     context = unit_context(TEST_USER_ID)
     talk = Conversation(
         agent_id=mine.agent.id,

@@ -167,9 +167,11 @@ async def test_failed_probe_can_be_repeated_without_spending_or_falling_back(
         assert (call.spec.purpose, call.route.transport) == (purpose, "direct")
     assert first.logical.call_id != recovered.logical.call_id
 
-    monkeypatch.setattr(settings, "llm_gateway_callers", "memory_index")
+    monkeypatch.setenv("LLM_GATEWAY_CALLERS", "memory_index")
     assert await probe(purpose, "openai", check) == "연결됨"
-    assert admitted[-1] is recovered
+    final = admitted[-1]
+    assert final.logical.call_id not in {first.logical.call_id, recovered.logical.call_id}
+    assert (final.spec.purpose, final.route.transport) == (purpose, "direct")
     assert await db.scalar(select(Attempt)) is None
     assert await db.scalar(select(Reservation)) is None
     assert await db.scalar(select(SpendEvent)) is None
@@ -220,22 +222,27 @@ async def test_failed_moderation_releases_its_reservation_and_only_the_next_requ
     clear_model_cache()
     try:
         if restore:
-            with monkeypatch.context() as disabled:
-                disabled.setattr(settings, "llm_gateway_callers", "image_description")
-                [legacy] = build_middleware_instances(_with_moderation_clients(MODERATION, _cfg()))
-                await legacy.abefore_model({"messages": [HumanMessage("전환 전")]}, None)
-                assert await db.scalar(select(Attempt)) is None
-                assert await db.scalar(select(SpendEvent)) is None
+            with monkeypatch.context() as legacy:
+                legacy.setenv("LLM_GATEWAY_CALLERS", "image_description")
+                [before] = build_middleware_instances(_with_moderation_clients(MODERATION, _cfg()))
+                await before.abefore_model({"messages": [HumanMessage("전환 전")]}, None)
+                assert await db.scalar(select(Attempt.outcome)) == "success"
+                assert await db.scalar(select(SpendEvent.tokens_in)) == 17
         [middleware] = build_middleware_instances(_with_moderation_clients(MODERATION, _cfg()))
         with pytest.raises(openai.InternalServerError):
             await middleware.abefore_model({"messages": [HumanMessage("첫 질문")]}, None)
-        [failed] = (await db.scalars(select(Attempt))).all()
+        [failed] = (await db.scalars(select(Attempt).where(Attempt.error_kind.is_not(None)))).all()
         assert (failed.transport, failed.error_kind) == ("direct", "server")
-        assert await db.scalar(select(Reservation.state)) == "released"
-        assert await db.scalar(select(SpendEvent)) is None
+        released = (
+            await db.scalars(select(Reservation).filter_by(effect_id=failed.effect_id))
+        ).one()
+        assert released.state == "released"
+        assert list(await db.scalars(select(SpendEvent.tokens_in))) == ([17] if restore else [])
         await middleware.abefore_model({"messages": [HumanMessage("다음 질문")]}, None)
     finally:
         clear_model_cache()
-    [entry] = (await db.scalars(select(SpendEvent))).all()
-    assert (entry.purpose, entry.tokens_in, entry.tokens_out) == ("moderation", 17, 0)
+    entries = (await db.scalars(select(SpendEvent))).all()
+    assert [(entry.purpose, entry.tokens_in, entry.tokens_out) for entry in entries] == [
+        ("moderation", 17, 0)
+    ] * (2 if restore else 1)
     assert await db.scalar(select(Reservation).where(Reservation.state == "dispatching")) is None

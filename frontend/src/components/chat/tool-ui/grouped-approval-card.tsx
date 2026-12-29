@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl'
 import { useApprovalNavigation } from '../approval-navigation'
 import { useHiTL } from '@/lib/chat/hitl-context'
 import { canRespondToAction } from '@/lib/chat/hitl-readiness'
+import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
 import { Button } from '@/components/ui/button'
 import { parseDeadline, useApprovalDeadline } from '@/lib/hooks/use-approval-deadline'
 import type { Decision } from '@/lib/types'
@@ -36,6 +37,7 @@ function ApprovalGroup({
   retainSubmitted,
 }: GroupProps & { retainSubmitted: (batch: SubmittedBatch | undefined) => void }) {
   const t = useTranslations('chat.approval')
+  const recovery = useTranslations('chat.page.recovery')
   const hitl = useHiTL()
   const navigation = useApprovalNavigation()
   const canRespond = hitl?.canRespond !== false
@@ -51,7 +53,7 @@ function ApprovalGroup({
   const [revisions, setRevisions] = useState<Record<number, number>>({})
   const sendingRef = useRef(false)
   const confirmed = useRef(new Set<number>())
-  const [batchError, setBatchError] = useState(false)
+  const [batchError, setBatchError] = useState<string>()
   const [activeActionIndex, setActiveActionIndex] = useState(0)
   const [batchGeneration, setBatchGeneration] = useState(0)
   const [retryReasons, setRetryReasons] = useState(
@@ -117,7 +119,7 @@ function ApprovalGroup({
       ) {
         throw new Error('Approval is not ready')
       }
-      setBatchError(false)
+      setBatchError(undefined)
       setStagedIds((current) => ({ ...current, [actionIndex]: interruptId }))
       stagedRef.current.set(actionIndex, { decision, displayText, interruptId, costExpiresAt })
     },
@@ -139,13 +141,13 @@ function ApprovalGroup({
         (expiry !== undefined && !(parseDeadline(expiry) > Date.now()))
       ) {
         hitl?.refreshPending?.()
-        setBatchError(true)
+        setBatchError(t('resumeFailed'))
         return
       }
     }
     sendingRef.current = true
     setSending(true)
-    setBatchError(false)
+    setBatchError(undefined)
     if (hitl?.approvalGeneration)
       retainSubmitted({
         generation: hitl.approvalGeneration,
@@ -163,8 +165,8 @@ function ApprovalGroup({
             confirmed.current.add(index)
           }),
         )
-        if (results.some((result) => result.status === 'rejected'))
-          throw new Error('Approval submission incomplete')
+        const failed = results.find((result) => result.status === 'rejected')
+        if (failed) throw failed.reason
       } else {
         const display = batch
           .map(([, item]) => item.displayText)
@@ -177,7 +179,8 @@ function ApprovalGroup({
       }
       if (hitl) navigation?.announce(t('allActionsCompleted'))
       setCompleted(true)
-    } catch {
+    } catch (error) {
+      const gate = conversationGateFailureFromError(error)
       setSubmittedIndexes(new Set(confirmed.current))
       retainSubmitted(undefined)
       hitl?.refreshPending?.()
@@ -196,7 +199,7 @@ function ApprovalGroup({
         setRevisions({})
         setBatchGeneration((value) => value + 1)
       }
-      setBatchError(true)
+      setBatchError(gate ? recovery(gate.notice) : t('resumeFailed'))
     } finally {
       setSending(false)
     }
@@ -321,7 +324,7 @@ function ApprovalGroup({
         <div className="p-3">
           {batchError ? (
             <p role="alert" className="mb-3 text-xs text-destructive">
-              {t('resumeFailed')}
+              {batchError}
             </p>
           ) : null}
           <div key={batchGeneration}>{children}</div>

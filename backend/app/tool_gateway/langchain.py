@@ -65,8 +65,9 @@ class GatewayTool(ReviewedDispatch, BaseTool):
         self._descriptor = descriptor
         self._gateway = gateway
         self._ctx = ctx
-        attach_tool_ref(self, ToolRef(descriptor.resource_key, descriptor.source_name))
-        attach_tool_risk(self, descriptor.risk)
+        if descriptor.connection_requirement is None:
+            attach_tool_ref(self, ToolRef(descriptor.resource_key, descriptor.source_name))
+            attach_tool_risk(self, descriptor.risk)
 
     @property
     def descriptor(self) -> ToolDescriptor:

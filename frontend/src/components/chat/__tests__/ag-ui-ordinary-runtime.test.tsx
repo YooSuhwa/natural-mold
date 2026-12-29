@@ -362,6 +362,37 @@ function expectEditedResume(api: ReturnType<typeof installChatApi>) {
   })
 }
 
+it('says in the card why an edit was refused and takes the corrected one', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi({ editableFile: true })
+  const fetchFixture = globalThis.fetch
+  let refusals = 0
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof init?.body !== 'string' || !init.body.includes('"resume"') || refusals)
+      return fetchFixture(input, init)
+    refusals += 1
+    return Response.json({ error: { code: 'CONVERSATION_GATE_PRIVATE_EDIT' } }, { status: 422 })
+  })
+  const user = userEvent.setup()
+  openChat()
+  await user.type(await screen.findByRole('textbox'), question + '{Enter}')
+  await editReportName(user)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '고친 내용에 개인정보가 있어 승인하지 않았습니다. 개인정보를 빼고 다시 고쳐 주세요.',
+  )
+  expect(api.commands).toHaveLength(1)
+  const name = screen.getByRole('textbox', { name: '파일 이름' })
+  await waitFor(() => expect(name).toBeEnabled())
+  expect(name).toHaveValue('updated.md')
+
+  await user.type(name, '{Backspace>3/}.txt')
+  await user.click(screen.getByRole('button', { name: '수정 후 승인' }))
+  expect(await screen.findByText(answer)).toBeVisible()
+  expect(screen.queryByText(/고친 내용에 개인정보가 있어/)).not.toBeInTheDocument()
+  await expectIssuerDecision('수정 승인됨')
+})
+
 it('announces the edited file approval and restores only the saved decision on re-entry', async () => {
   csrfStore.set('synthetic-csrf')
   const api = installChatApi({ editableFile: true })

@@ -49,7 +49,11 @@ PURPOSES: dict[str, frozenset[str]] = {
         }
     ),
     "redaction": frozenset(
-        {"credentials/run_resolution.py", "services/conversation_history_secrets.py"}
+        {
+            "credentials/run_resolution.py",
+            "services/conversation_history_secrets.py",
+            "agent_runtime/credential_resolution.py",
+        }
     ),
     "refresh": frozenset({"credentials/oauth_refresh.py", "credentials/oauth_service.py"}),
     "probe": frozenset(

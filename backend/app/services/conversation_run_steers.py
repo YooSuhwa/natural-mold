@@ -36,6 +36,7 @@ from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunOwnershipLost, current_run_fence
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.ingress import Admitted
 from app.conversation_gate.runtime_ids import new_inbox_id, new_web_steer_id
 from app.conversation_gate.web_changes import (
     Change,
@@ -613,6 +614,7 @@ async def admit_agent_steer(
     *,
     conversation: Conversation,
     context: OrgContext,
+    admitted: Admitted,
     source: str,
     text: str,
     client_request_id: UUID,
@@ -651,7 +653,17 @@ async def admit_agent_steer(
         await _require_chat_origin(db, run, context)
     except HTTPException:
         return None
-    _require_steer_admission(run, context)
+    pinned = admission_policy_for_run(run.metadata_json, context.tenant_id)
+    if (
+        pinned
+        and pinned.mode != "off"
+        and (
+            admitted.scope.sender != "agent"
+            or admitted.inspection_status != "complete"
+            or admitted.policy_version != pinned.version
+        )
+    ):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     last_sequence = await db.scalar(
         select(func.max(ConversationRunSteer.sequence)).where(
             ConversationRunSteer.conversation_id == conversation.id

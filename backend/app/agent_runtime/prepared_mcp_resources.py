@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from langchain_core.tools import BaseTool
 
 if TYPE_CHECKING:
-    from app.agent_runtime.mcp_strict_loader import StrictMcpTool
+    from app.tool_gateway.executors.mcp import BoundMcpTool
 
 _PROCESS_KEY = secrets.token_bytes(32)
 
@@ -83,7 +83,7 @@ class PreparedMcpResources:
         return frozenset(item.descriptor_id for item in self.tools)
 
 
-def freeze_tool(item: StrictMcpTool) -> PreparedMcpTool:
+def freeze_tool(item: BoundMcpTool) -> PreparedMcpTool:
     tool = item.tool
     schema = tool.args_schema if isinstance(tool.args_schema, dict) else str(tool.args_schema)
     secret_ids = tuple(

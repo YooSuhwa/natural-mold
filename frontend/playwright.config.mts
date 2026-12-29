@@ -181,7 +181,7 @@ const runtimePolicyCaptureSpecGlobs = [
   '**/chat-recovery-discovery.spec.ts',
 ]
 const scriptedFullIgnore = [
-  ...(protectedHttps ? [] : ['**/protected-files.spec.ts']),
+  ...(protectedHttps ? [] : ['**/protected-files.spec.ts', '**/gateway-controls-new-company.spec.ts']),
   '**/account-mail.spec.ts',
   ...(process.env.E2E_CHAT_GOAL_NOTIFICATIONS === '1'
     ? []

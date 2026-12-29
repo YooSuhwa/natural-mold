@@ -5,18 +5,14 @@ import os
 
 from app.config import settings
 from app.database import engine
+from app.llm_gateway import transports
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
-from app.skills.intake import paid
+from tests.skill_intake.send_paths import answering
 
 
-class BlockingModel:
-    async def ainvoke(self, messages):
-        print("sent", flush=True)
-        await asyncio.Event().wait()
-
-
-async def local_model(*args):
-    return BlockingModel()
+async def never_answer(messages):
+    print("sent", flush=True)
+    await asyncio.Event().wait()
 
 
 async def main():
@@ -25,7 +21,7 @@ async def main():
     settings.data_root = os.environ["TEST_ROOT"]
     settings.db_rls_enabled = True
     settings.execution_contract_trials = None
-    paid.provider = local_model
+    transports.chat_model = answering(never_answer)
     worker = SkillEvaluationWorker(max_concurrent=1)
     try:
         if not await worker.start(reconcile_stale=True):

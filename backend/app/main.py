@@ -155,15 +155,6 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
                 await db.rollback()
                 logger.exception("bootstrap_system_credentials failed — continuing startup.")
 
-        from app.agent_runtime.model_factory import (
-            sync_env_fallback_from_credentials,
-        )
-
-        try:
-            await sync_env_fallback_from_credentials(db)
-        except Exception:
-            logger.exception("sync_env_fallback_from_credentials failed — continuing startup.")
-
     from app.agent_runtime.checkpointer import init_checkpointer
 
     await init_checkpointer(

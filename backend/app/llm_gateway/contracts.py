@@ -75,7 +75,7 @@ SYSTEM_PURPOSES = frozenset({"memory_index", "health_check", "llm_system"})
 
 @dataclass(frozen=True, slots=True)
 class Route:
-    """One model at one address with one key. Prices are per token, in US dollars."""
+    """One connection. With agentgateway, credential_id identifies the key and api_key is empty."""
 
     provider: str
     model_name: str
@@ -165,6 +165,16 @@ class Outcome:
     estimated: bool = False
     first_token_ms: int | None = None
     latency_ms: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReservedSend:
+    """A send its owner already approved, paid for and claimed. The gateway only makes it once."""
+
+    job_id: UUID
+    slot: str
+    quote_id: str
+    attempt_id: UUID
 
 
 class Ledger(Protocol):

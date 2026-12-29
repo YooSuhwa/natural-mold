@@ -26,7 +26,7 @@ from timeline_chat_admission_timings import ChatAdmissionTimings
 from timeline_observation import local_app_dsn, marker, sent_data_count
 
 _JOURNAL = re.compile(r'\b(?:from|join)\s+(?:"?public"?\.)?"?room_events"?\b', re.I)
-_READ = re.compile(r"^\s*(?:/\*.*?\*/\s*)*(?:select|with)\b", re.I | re.S)
+_READ = re.compile(r"^\s*(?:/\*(?:[^*]|\*(?!/))*\*/\s*)*(?:select|with)\b", re.I)
 _probe: ContextVar[str | None] = ContextVar("room_probe", default=None)
 _sender: ContextVar[asyncio.Task[Any] | None] = ContextVar("room_sender", default=None)
 

@@ -122,6 +122,15 @@ def checked(tool: McpTool) -> bool:
     return bool(tool.approved_fingerprint or tool.pending_fingerprint or tool.rejected_fingerprint)
 
 
+def has_unapproved(tool: McpTool) -> bool:
+    """Whether a version of it waits for a manager or was refused."""
+    return (
+        tool.review_state != "approved"
+        or tool.pending_definition is not None
+        or tool.rejected_fingerprint is not None
+    )
+
+
 def _room(name: str, definition: Definition) -> Counter[str]:
     return room(name, definition.description, [definition.input_schema, definition.annotations])
 
@@ -320,6 +329,7 @@ __all__ = [
     "checked",
     "decide",
     "fingerprint",
+    "has_unapproved",
     "is_usable",
     "new_pending_tool",
     "observe",

@@ -1,0 +1,148 @@
+[
+  {
+    "rule": "js/clear-text-logging",
+    "path": "frontend/scripts/run-e2e-lane.mjs",
+    "code": [
+      "`실제 모델이 답한 호출: ${answered}번. 한도 ${limit}번에는 취소하거나 실패한 호출도 들어갑니다.`,"
+    ],
+    "reason": "환경변수 가운데 호출 한도(E2E_LLM_MAX_CALLS) 숫자만 보여 준다."
+  },
+  {
+    "rule": "js/cross-window-information-leak",
+    "path": "frontend/src/lib/hooks/use-document-editor.ts",
+    "code": [
+      "{ type: 'CONNECT', protocol: EDITOR_PROTOCOL, session_id, text: current.source.text, theme },"
+    ],
+    "reason": "편집기 iframe은 sandbox로 떼어 놓아 주소(origin)가 없으므로 받을 곳을 '*'로만 적을 수 있다. session_id는 로그인 세션이 아니라 편집 창을 구분하는 값이다."
+  },
+  {
+    "rule": "py/clear-text-logging-sensitive-data",
+    "path": "scripts/i05_load_test.py",
+    "code": [
+      "print(json.dumps(plan(config, chosen, settings), indent=2, default=str))"
+    ],
+    "reason": "비밀번호가 아니라 아직 설정하지 않은 환경변수의 이름을 보여 준다."
+  },
+  {
+    "rule": "py/clear-text-logging-sensitive-data",
+    "path": "scripts/i05_security_check.py",
+    "code": [
+      "print(json.dumps(summary, indent=2))"
+    ],
+    "reason": "비밀번호가 아니라 아직 설정하지 않은 환경변수의 이름을 보여 준다."
+  },
+  {
+    "rule": "py/cookie-injection",
+    "path": "backend/app/auth/cookies.py",
+    "code": [
+      "str(org_id),"
+    ],
+    "reason": "org_id는 UUID이고, 부르는 곳마다 그 사람이 속한 조직인지 확인한 뒤에 넘긴다."
+  },
+  {
+    "rule": "py/path-injection",
+    "path": "backend/app/agent_runtime/builder_v3/image_gen.py",
+    "code": [
+      "base.mkdir(parents=True, exist_ok=True)",
+      "if candidate.exists() and candidate.is_file():"
+    ],
+    "reason": "세션 ID는 UUID이고 파일 이름에서 폴더 부분을 떼므로, 그 세션의 그림 폴더 안에서만 찾는다."
+  },
+  {
+    "rule": "py/path-injection",
+    "path": "backend/app/routers/builder.py",
+    "code": [
+      "return FileResponse(path)"
+    ],
+    "reason": "image_gen.resolve_local_path가 그 세션의 그림 폴더 안에서 찾은 파일만 보낸다."
+  },
+  {
+    "rule": "py/path-injection",
+    "path": "backend/app/services/conversation_file_service.py",
+    "code": [
+      "resolved_base = base.resolve()",
+      "target = (base / file_path).resolve()"
+    ],
+    "reason": "대화 ID는 UUID이고, 대화 폴더를 벗어난 경로는 파일이 없다고 답한다."
+  },
+  {
+    "rule": "py/path-injection",
+    "path": "backend/app/skills/inspector.py",
+    "code": [
+      "target = (root_resolved / rel).resolve()",
+      "if not target.is_file():",
+      "size = target.stat().st_size",
+      "return target.read_bytes()"
+    ],
+    "reason": "_resolve_safely가 스킬 폴더를 벗어나는 경로와 심볼릭 링크를 거절한 뒤에만 읽는다."
+  },
+  {
+    "rule": "py/path-injection",
+    "path": "backend/app/skills/package_hash.py",
+    "code": [
+      "if root.is_symlink() or not root.is_dir():",
+      "entries = sorted(root_path.rglob(\"*\"), key=lambda path: path.relative_to(root_path).as_posix())"
+    ],
+    "reason": "root는 서버가 저장할 때 정한 스킬 폴더이다. 요청에서 받은 경로가 아니다."
+  },
+  {
+    "rule": "py/path-injection",
+    "path": "backend/app/skills/packager.py",
+    "code": [
+      "target = (dest / member.filename).resolve()"
+    ],
+    "reason": "압축을 풀 폴더 밖으로 나가는 항목, 심볼릭 링크, 절대 경로를 모두 거절한다."
+  },
+  {
+    "rule": "py/path-injection",
+    "path": "backend/app/storage/paths.py",
+    "code": [
+      "resolved = (root / path).resolve()",
+      "resolved, base = path.resolve(), root.resolve()"
+    ],
+    "reason": "저장 경로는 서버가 정한다. 상대 경로는 끝까지 푼 뒤 저장 폴더를 벗어나면 거절한다."
+  },
+  {
+    "rule": "py/polynomial-redos",
+    "path": "backend/app/tools/wording.py",
+    "code": [
+      "text = re.sub(r\"(?m)^[ \\t]*#+[ \\t]+(.*)$\", r\"\\1 . \", text)",
+      "text = re.sub(r\"\\n\\s*(?=\\n|[-*•])\", \" . \", text)",
+      "tag = _TAG.match(sentence)"
+    ],
+    "reason": "설명은 10,000자(LONGEST)까지만 읽고, 그 길이에서 1ms 안에 끝난다."
+  },
+  {
+    "rule": "py/redos",
+    "path": "backend/app/agent_runtime/document_tools.py",
+    "code": [
+      "if re.search(r\"\\d(?:[\\W_ㆍ]|과|와|및|부터|and|to|through|or)*$\", before, re.I):",
+      "if re.match(r\"(?:[\\W_ㆍ]|과|와|및|and|or)*\\d\", after, re.I):"
+    ],
+    "reason": "Python의 \\W에는 한글이 들어가지 않아 갈래가 겹치지 않는다. 10만 자를 넣어도 0.1초 안에 끝난다."
+  },
+  {
+    "rule": "py/reflective-xss",
+    "path": "backend/app/routers/credential_oauth.py",
+    "code": [
+      "return HTMLResponse(content=body, status_code=status_code, headers=headers)"
+    ],
+    "reason": "제목과 본문은 코드에 적은 문장이다. 요청에서 온 값은 _script_json이 '<'까지 바꾼 JSON으로만 스크립트에 들어간다."
+  },
+  {
+    "rule": "py/weak-sensitive-data-hashing",
+    "path": "backend/app/agent_runtime/model_client_cache.py",
+    "code": [
+      "return hashlib.sha256(api_key.encode(\"utf-8\")).hexdigest()[:16]"
+    ],
+    "reason": "메모리에 둔 모델 클라이언트를 구분하는 값이다. 저장하거나 밖으로 보내지 않는다."
+  },
+  {
+    "rule": "py/weak-sensitive-data-hashing",
+    "path": "backend/app/execution_digest.py",
+    "code": [
+      "return hashlib.sha256(canonical_bytes(value)).hexdigest()"
+    ],
+    "reason": "비밀번호를 저장하는 곳이 아니다. 실행 내용이 같은지 견주는 지문이다."
+  }
+]

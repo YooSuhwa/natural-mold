@@ -111,6 +111,7 @@ FEATURE_ROUTES: Final[dict[str, CompanyRoute]] = {
 }
 H03_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/audit-events": CompanyRoute("SELF", 200, False),
+    f"GET {_T}/agent-register": CompanyRoute("SELF", 200, False),
 }
 H06_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/usage": CompanyRoute("SELF", 200, False),
@@ -165,6 +166,7 @@ GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_GR}": CompanyRoute("SELF", 200, False),
     f"PUT {_GR}": CompanyRoute("GOVERNANCE", 200, True),
     f"GET {_GR}/conversation-gate": CompanyRoute("SELF", 200, False),
+    f"GET {_T}/conversation-gate/summary": CompanyRoute("SELF", 200, False),
     f"PUT {_GR}/conversation-gate": CompanyRoute("GOVERNANCE", 200, True),
     f"POST {_GR}/conversation-gate/preview": CompanyRoute("GOVERNANCE", 200, False),
     f"GET {_GR}/templates": CompanyRoute("SELF", 200, False),
@@ -193,7 +195,9 @@ GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"PUT {_GR}/tool-tiers/{{resource_key}}": CompanyRoute("GOVERNANCE", 200, False),
     f"POST {_GR}/tool-policies/{{resource_key}}/impact": CompanyRoute("GOVERNANCE", 200, False),
 }
-FILE_ROUTES: Final = frozenset({f"GET {_A}/{{tenant_id}}/exports/{{export_id}}/download"})
+FILE_ROUTES: Final = frozenset(
+    {f"GET {_A}/{{tenant_id}}/exports/{{export_id}}/download", f"GET {_T}/agent-register"}
+)
 COMPANY_ROUTES: Final = {
     **B11_ROUTES,
     **B12_ROUTES,

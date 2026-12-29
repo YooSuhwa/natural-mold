@@ -35,6 +35,8 @@ from app.database import Base
 from app.dependencies import CurrentUser, get_current_user
 from app.main import app
 from app.models.authz import ResourceGrant
+from app.models.credential import Credential
+from app.services.tenants.versioning import etag
 from tests.authz.authz_service_testkit import RecordingClient
 from tests.authz.d04_support import OTHER_ORG_ID, OTHER_USER_ID
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
@@ -209,6 +211,10 @@ class Matrix:
     ) -> None:
         """Place ``target`` for ``actor``, install ``mode`` and assert the RES contract."""
         await place(target, actor)
+        if probe.route == "PATCH /api/credentials/{credential_id}" and headers is None:
+            async with TestSession() as db:
+                current = await db.get_one(Credential, target.id)
+                headers = {"If-Match": etag(current.updated_at)}
         found = probe.gate or policy(probe.route)
         self.use(mode, tuples(found, actor, f"{target.type_}:{target.id}"))
         response = await self.call(client, probe, target, headers)

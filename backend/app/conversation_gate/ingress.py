@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Final, Literal
+from typing import Any, Final, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -33,10 +33,12 @@ from app.conversation_gate.policy import (
     GateScope,
     saved_content_policy,
 )
+from app.conversation_gate.reviewed_edits import reviewed_arguments
+from app.conversation_gate.server_ids import server_ids
 from app.conversation_gate.web_names import declared_names
 from app.exceptions import AppError
 from app.guardrails.actions import apply
-from app.guardrails.detectors import PURPOSE_MODIFIERS, Finding, detect
+from app.guardrails.detectors import PURPOSE_MODIFIERS, Finding, detect, number_text
 from app.guardrails.rules import Rule, RuleSet, matches_pack
 from app.models.conversation_run_input import JsonValue
 from app.schemas.chat_resource_context import (
@@ -46,7 +48,7 @@ from app.schemas.chat_resource_context import (
 from app.schemas.conversation_gate import MAX_OBSERVED_COUNT, PII_ENTITIES, ROOM_GATE_PATHS
 from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.ag_ui_start_input import retry_request_id, start_message_id, web_request_id
-from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
+from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES, MAX_QUEUE_INPUT_DEPTH
 
 _PROOF_KEY: Final = secrets.token_bytes(32)
 INSPECTION_TIMEOUT_SECONDS: Final = 2.0
@@ -96,6 +98,7 @@ def _seal(
         scope.purpose,
         scope.source,
         scope.path,
+        scope.sender,
         version,
         outcome,
         digest,
@@ -134,16 +137,167 @@ def _compatibility_available(scope: GateScope) -> bool:
     return scope.path not in ROOM_GATE_PATHS and not policies.product_path_integrated(scope.path)
 
 
-def admit_unenforced(scope: GateScope, value: object) -> Admitted:
-    if not _compatibility_available(scope):
+async def admit_input(
+    policy: GatePolicy, scope: GateScope, value: dict[str, Any]
+) -> tuple[dict[str, Any], Admitted]:
+    """Inspect content while binding the complete envelope, origin and sender to one proof."""
+    if scope.tenant_id != policy.tenant_id:
         raise GateRejected(GateReason.STALE_POLICY)
-    return _proof(
+    if scope.path in ROOM_GATE_PATHS or (
+        scope.path == "web_ingress" and policies.product_path_integrated(scope.path)
+    ):
+        raise GateRejected(GateReason.STALE_POLICY)
+    if policy.mode == "off":
+        if scope.path == "web_ingress":
+            return value, _proof(
+                scope,
+                value,
+                policies.compatibility_version(scope.tenant_id),
+                "allowed",
+                "not_required",
+                None,
+            )
+        return value, _proof(scope, value, policy.version, "allowed", "not_required", None, policy)
+    if not policies.product_path_integrated("web_ingress") and policy.surface != "room_text":
+        raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    observed: Counter[str] = Counter()
+    given = server_ids(value.get("payload")) if scope.purpose == "delivery" else frozenset()
+    reviewed = (
+        reviewed_arguments(value.get("payload")) if scope.purpose == "delivery" else frozenset()
+    )
+
+    async def inspect(item: Any, depth: int = 0, *, key: str = "") -> Any:
+        if depth > MAX_QUEUE_INPUT_DEPTH:
+            raise GateRejected(GateReason.LIMIT_EXCEEDED)
+        if isinstance(item, str):
+            if item in given:
+                return item
+            if (
+                scope.purpose in {"inbox", "delivery"}
+                and key
+                in {
+                    "id",
+                    "from-conversation",
+                    "task-id",
+                    "attachment_ids",
+                    "expected_head",
+                    "interrupt_id",
+                    "delivery",
+                    "team",
+                    "task",
+                    "question",
+                    "answer",
+                    "checkpoint",
+                }
+                and canonical_runtime_uuid(item)
+            ):
+                return await inspect_text(policy, item, identifier="server")
+            if (
+                scope.purpose == "delivery"
+                and depth == 1
+                and key in {"web_policy_version", "room_slot_digest", "slot"}
+                and re.fullmatch("[0-9a-f]{64}", item)
+            ):
+                return item
+            safe, counts = await inspect_with_observations(policy, item)
+            observed.update(dict(counts))
+            return safe
+        if (
+            scope.purpose == "input"
+            and isinstance(item, int | float)
+            and not isinstance(item, bool)
+        ):
+            digits = number_text(item)
+            safe = await inspect(digits, depth, key=key)
+            return item if safe == digits else safe
+        if isinstance(item, list):
+            return [await inspect(part, depth + 1, key=key) for part in item]
+        if isinstance(item, dict):
+            if id(item) in reviewed:
+                return item
+            result = {}
+            for key, part in item.items():
+                if not isinstance(key, str):
+                    raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+                if key not in given:
+                    await inspect_text(policy, key, identifier="runtime")
+                result[key] = await inspect(part, depth + 1, key=key)
+            return result
+        return item
+
+    try:
+        async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
+            if scope.purpose == "input":
+                result = await inspect(value)
+            elif scope.purpose == "preview":
+                result = {**value, "input_preview": await inspect(value["input_preview"])}
+            elif scope.purpose == "delivery":
+                payload = value["payload"]
+                if (
+                    scope.path == "ag_ui_command_receipts.delivery_encrypted.v1"
+                    and scope.source == "resume"
+                    and isinstance(payload, dict)
+                ):
+                    from app.conversation_gate.private_inputs import read_delivery
+
+                    public = dict(payload)
+                    control = {
+                        name: public.pop(name)
+                        for name in (
+                            "interruptIds",
+                            "approvalRequestIds",
+                            "inheritedApprovalRequestIds",
+                        )
+                        if name in public
+                    }
+                    if "privateInputs" in public:
+                        control["privateInputs"] = read_delivery(public.pop("privateInputs"))
+                    payload = {**await inspect(public), **control}
+                else:
+                    payload = await inspect(payload)
+                result = {**value, "payload": payload}
+            else:
+                result = dict(value)
+                for field_name in (
+                    "text",
+                    "resources",
+                    "queued_extras",
+                    "details",
+                    "input_payload",
+                ):
+                    if field_name not in value:
+                        continue
+                    content = value[field_name]
+                    if (
+                        field_name == "input_payload"
+                        and scope.source in {"edit", "regenerate", "resume"}
+                        and isinstance(content, dict)
+                        and set(content) == {"sealed"}
+                    ):
+                        continue
+                    result[field_name] = await inspect(content)
+    except TimeoutError:
+        raise GateRejected(GateReason.TIMEOUT) from None
+    except GateRejected as exc:
+        if exc.reason == GateReason.POLICY_BLOCKED and scope.source in {
+            "agent_api",
+            "workflow",
+            "webhook",
+        }:
+            raise AppError(
+                "guardrail_blocked", "가드레일 정책에 따라 실행을 멈췄습니다.", 422
+            ) from exc
+        raise
+    counts = tuple(sorted((key, min(value, MAX_OBSERVED_COUNT)) for key, value in observed.items()))
+    return result, _proof(
         scope,
-        value,
-        policies.compatibility_version(scope.tenant_id),
-        "allowed",
-        "not_required",
-        None,
+        result,
+        policy.version,
+        "allowed" if result == value else "redacted",
+        "complete",
+        policy.detector_version,
+        policy,
+        counts,
     )
 
 

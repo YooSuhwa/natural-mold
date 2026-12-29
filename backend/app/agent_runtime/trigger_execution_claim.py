@@ -20,7 +20,11 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof, lock_row
 from app.authz.runtime_access_planner import RuntimeAccessPlan
 from app.authz.trigger_scope import personal_trigger_predicate, require_trigger_actor
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.ingress import admit_input
+from app.conversation_gate.policy import GateScope, current_web_ingress_policy
 from app.exceptions import AppError
+from app.guardrails.conversation_copies import REFUSED_INPUT_PREVIEW
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
@@ -118,12 +122,37 @@ async def claim_trigger_run(
             raise trigger_service.TriggerRunInFlightError(in_flight.id)
         return None
 
+    source = "run_now" if force else "scheduled"
+    try:
+        policy = await current_web_ingress_policy(db, context.tenant_id)
+        checked, proof = await admit_input(
+            policy,
+            GateScope.from_context(context, trigger.id, "input", "trigger", sender="system"),
+            {"message": trigger.input_message},
+        )
+    except GateRejected as exc:
+        code = "guardrail_blocked" if exc.reason == GateReason.POLICY_BLOCKED else exc.code
+        failed = await trigger_service.start_trigger_run(
+            db, trigger, source=source, firing_id=firing_id, admitted_message=REFUSED_INPUT_PREVIEW
+        )
+        await trigger_service.finish_trigger_run(
+            db,
+            trigger=trigger,
+            run=failed,
+            conversation=None,
+            status="failed",
+            reason_code=code,
+            error_message=code,
+            refused=True,
+        )
+        await db.refresh(failed)
+        return failed
     run = await trigger_service.start_trigger_run(
-        db,
-        trigger,
-        source="run_now" if force else "scheduled",
-        firing_id=firing_id,
+        db, trigger, source=source, firing_id=firing_id, admitted_message=checked["message"]
     )
+    from app.conversation_gate.observations import record_input
+
+    await record_input(db, proof, target_type="agent_trigger")
     tools = runtime.tools_config
     return TriggerClaim(
         trigger,

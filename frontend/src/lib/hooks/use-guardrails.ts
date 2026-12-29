@@ -9,11 +9,13 @@ import {
   toolPoliciesApi,
 } from '@/lib/api/guardrails'
 import { agentQueryKeys } from '@/lib/query-keys/agents'
+import { gateReviewKeys } from '@/lib/query-keys/gate-review'
 import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
 import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
 import type {
   AgentGuardrailsUpdate,
   ConversationGatePreferences,
+  GateReviewItem,
   GuardrailPolicyUpdate,
   GuardrailTemplateCreate,
   GuardrailTemplateUpdate,
@@ -22,6 +24,62 @@ import type {
   ToolTierUpdate,
 } from '@/lib/types/guardrails'
 import { useTenantMutation } from './use-tenant-admin'
+
+function byMessage({ items }: { items: GateReviewItem[] }) {
+  const groups = new Map<string, GateReviewItem[]>()
+  for (const item of items) {
+    const group = groups.get(item.message_id) ?? []
+    group.push(item)
+    groups.set(item.message_id, group)
+  }
+  return groups
+}
+
+export function useGateReviews(
+  userId: string,
+  conversationId: string,
+  refreshKey: string | null,
+  optedIn: boolean,
+) {
+  return useQuery({
+    queryKey: gateReviewKeys.list(userId, conversationId, refreshKey),
+    queryFn: () => guardrailsApi.getGateReviews(conversationId),
+    enabled: optedIn,
+    select: byMessage,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: 30_000,
+  })
+}
+
+export function useSubmitGateReview(userId: string, conversationId: string, item: GateReviewItem) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (correct: boolean) =>
+      guardrailsApi.submitGateReview(
+        conversationId,
+        {
+          audit_event_id: item.audit_event_id,
+          entity: item.entity,
+          correct,
+        },
+        item.updated_at,
+      ),
+    onSettled: () =>
+      client.invalidateQueries({ queryKey: gateReviewKeys.all(userId, conversationId) }),
+  })
+}
+
+export function useGateSummary(tenantId: string, isAdmin: boolean) {
+  return useQuery({
+    queryKey: tenantAdminKeys.gateSummary(tenantId),
+    queryFn: () => guardrailsApi.getGateSummary(tenantId),
+    enabled: isAdmin,
+    retry: false,
+    staleTime: 0,
+    refetchInterval: 30_000,
+  })
+}
 
 export function useConversationGateSettings(tenantId: string) {
   return useQuery({

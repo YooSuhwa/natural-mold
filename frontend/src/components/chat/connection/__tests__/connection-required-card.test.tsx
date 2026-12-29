@@ -634,6 +634,7 @@ describe('api key (1-A17)', () => {
 })
 
 describe('shared key of the owner (C05, S10, 1-A17, 2-A10)', () => {
+  const version = '2026-12-26T01:02:03.123456'
   const jiraType = {
     key: 'jira_api',
     display_name: 'Jira API',
@@ -655,6 +656,7 @@ describe('shared key of the owner (C05, S10, 1-A17, 2-A10)', () => {
     credentials.get.mockResolvedValue({
       id: 'c-shared',
       name: 'Team Jira',
+      updated_at: version,
       definition_key: 'jira_api',
       status: 'disabled',
       is_system: false,
@@ -695,11 +697,15 @@ describe('shared key of the owner (C05, S10, 1-A17, 2-A10)', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: '바꾸기' }))
 
     await waitFor(() =>
-      expect(credentials.update).toHaveBeenCalledWith('c-shared', {
-        data: { api_key: 'new-secret' },
-        merge_data: true,
-        status: 'active',
-      }),
+      expect(credentials.update).toHaveBeenCalledWith(
+        'c-shared',
+        {
+          data: { api_key: 'new-secret' },
+          merge_data: true,
+          status: 'active',
+        },
+        version,
+      ),
     )
     await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
     expect(credentials.create).not.toHaveBeenCalled()

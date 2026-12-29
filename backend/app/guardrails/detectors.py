@@ -30,6 +30,7 @@ from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME, is_field_label
 from ko_pii.dictionaries.surnames import COMPOUND_SURNAMES, surname_prefix_len
 from ko_pii.dictionaries.titles import is_title
 
+from app.guardrails.ordinary_values import assigned_spans, describes, ordinary_signature
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
 
 
@@ -59,7 +60,31 @@ _SECRET_PATTERNS = tuple(
     for p in SECRET_CONTENT_PATTERNS
 )
 _AWS_KEY = re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])", re.ASCII)
-_SECRET_PATTERNS += (_AWS_KEY,)
+_PROVIDER_KEY = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:AIza[A-Za-z0-9_-]{35}|tvly-[A-Za-z0-9-]{24,})(?![A-Za-z0-9_-])", re.ASCII
+)
+_SECRET_PATTERNS += (_AWS_KEY, _PROVIDER_KEY)
+_SECRET_KEY = re.compile(r"password|passwd|비밀번호|패스워드|api[ _-]?(?:key|키)", re.IGNORECASE)
+_SETTING = r"AWS_SECRET_ACCESS_KEY|GOOGLE_APPLICATION_CREDENTIALS"
+_SETTING_NAME = re.compile(rf"(?:{_SETTING})\s*[:=]")
+_NO_VALUE = re.compile(r"[ \t]*(?:\"\"|''|[,;}]|\r?\n)")
+_AWS_KEY_BELOW = re.compile(
+    r"AWS_SECRET_ACCESS_KEY[\"']?[ \t]*[:=][ \t]*\r?\n\s*([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])",
+    re.IGNORECASE,
+)
+_FIELD = rf"(?<![\w?&#])(?:{_SECRET_KEY.pattern}|{_SETTING})"
+_VALUE = r"""["']?[ \t]*[:=][ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]"""
+_ASSIGNMENT = re.compile(rf"{_FIELD}{_VALUE}+))", re.IGNORECASE)
+_ASSIGNED = re.compile(rf"{_FIELD}{_VALUE}))", re.IGNORECASE)
+_OPEN_FIELD = re.compile(rf"{_FIELD}[\"']?[ \t]*(?:[:=][^\r\n]*)?\Z", re.IGNORECASE)
+_VALUE_START = re.compile(
+    rf"(?:{_SECRET_KEY.pattern}|{_SETTING})[\"']?\s*(?:[:=]|\Z)|api[ _-]?(?:ke?)?\Z|-----BEGIN",
+    re.IGNORECASE,
+)
+_SPACES = " \t\n\r\f\v"
+_SPACED_WORD = re.compile(rf"[^{_SPACES}]+")
+_LONGEST_NUMBERS = 128
+_WORD = "".join(map(chr, (*range(0x21, 0x7F), *range(0xFF10, 0xFF1A))))
 _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 
@@ -609,7 +634,11 @@ def _without_hash_digits(text: str, findings: list[Finding]) -> list[Finding]:
     spans = [m.span() for m in _HASH_TOKEN.finditer(text) if not m[0].isdigit()]
     if not spans:
         return findings
-    return [f for f in findings if not any(a <= f.start and f.end <= b for a, b in spans)]
+    return [
+        f
+        for f in findings
+        if f.entity == "SECRET" or not any(a <= f.start and f.end <= b for a, b in spans)
+    ]
 
 
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
@@ -649,19 +678,94 @@ def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Fi
     ]
 
 
+def secret_field(key: object) -> bool:
+    return isinstance(key, str) and _SECRET_KEY.fullmatch(key) is not None
+
+
+def secret_argument(path: tuple[object, ...], text: str) -> bool:
+    """Field names belong to one call, not the cache of detections for the text itself."""
+    return bool(text) and any(secret_field(key) for key in path) and not describes(text)
+
+
+def argument_findings(path: tuple[object, ...], text: str, found: list[Finding]) -> list[Finding]:
+    if secret_argument(path, text):
+        return [*found, Finding("SECRET", 0, len(text), 1.0, "common")]
+    return found
+
+
+def last_word_start(text: str) -> int:
+    """A word is a run of the characters that keys and addresses are made of."""
+    return len(text.rstrip(_WORD))
+
+
+def open_end(text: str, longest: int) -> str:
+    """Where a stream stops inside a word or a field: ``password: Sec`` of ``SecretStr``.
+
+    A field longer than ``longest`` has shown enough to be judged, but a later one has not.
+    """
+    word, field = last_word_start(text), _OPEN_FIELD.search(text)
+    if field and len(text) - field.start() > longest:
+        field = _OPEN_FIELD.search(text, len(text) - longest)
+    return text[min(word, field.start()) if field else word :]
+
+
+def settled_end(text: str) -> int:
+    """How much of a stream no later text can turn into a key or a card number.
+
+    An unfinished word, a named field and a run of numbers are left for later: ``4111 1111``.
+    """
+    value = _VALUE_START.search(text)
+    end = value.start() if value else len(text)
+    end = max(text.rfind(space, 0, end) for space in _SPACES) + 1
+    floor = max(0, end - _LONGEST_NUMBERS)
+    for word in reversed(list(_SPACED_WORD.finditer(text, floor, end))):
+        if any(char.isnumeric() for char in word[0]):
+            end = word.start()
+        elif any(char.isalpha() for char in word[0]):
+            return end
+    return 0 if floor else end
+
+
+def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
+    """Keep the field label and quotes intact when masking an explicitly assigned value."""
+    spans = {span for match in _ASSIGNMENT.finditer(text) for span in assigned_spans(text, match)}
+    spans.update(match.span(1) for match in _AWS_KEY_BELOW.finditer(text))
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start < merged[-1][1]:
+            merged[-1] = merged[-1][0], max(merged[-1][1], end)
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _harmless(match: re.Match[str]) -> bool:
+    """Nothing secret in the signature itself; ``_assigned_secrets`` judges a setting's value."""
+    text = match.string
+    if _SETTING_NAME.fullmatch(match[0]):
+        judged = _ASSIGNED.match(text, match.start()) or _NO_VALUE.match(text, match.end())
+        return judged is not None
+    return ordinary_signature(match)
+
+
 def mask_secret_spans(text: str) -> str:
     """Mask secret signatures in persisted event bodies, including before policy decisions."""
     for pattern in _SECRET_PATTERNS:
-        text = pattern.sub("[비밀값]", text)
-    return text
+        text = pattern.sub(lambda m: m[0] if _harmless(m) else "[비밀값]", text)
+    parts: list[str] = []
+    cursor = 0
+    for start, end in _assigned_secrets(text):
+        parts.extend((text[cursor:start], "[비밀값]"))
+        cursor = end
+    return "".join((*parts, text[cursor:])) if parts else text
 
 
 def _secrets(text: str) -> list[Finding]:
-    return [
-        Finding("SECRET", m.start(), m.end(), 1.0, "common")
-        for pattern in _SECRET_PATTERNS
-        for m in pattern.finditer(text)
-    ]
+    spans = dict.fromkeys(
+        m.span() for pattern in _SECRET_PATTERNS for m in pattern.finditer(text) if not _harmless(m)
+    )
+    spans.update(dict.fromkeys(_assigned_secrets(text)))
+    return [Finding("SECRET", start, end, 1.0, "common") for start, end in spans]
 
 
 class CommonPack:
@@ -772,6 +876,11 @@ def _joint_findings(text: str) -> dict[str, list[Finding]]:
         "common": _secrets(text) + _ko_pii(text, "common", resolve_overlaps(common)),
         "kr": _ko_pii(text, "kr", resolve_overlaps(korean)) + rrn_fallback(text, "kr"),
     }
+
+
+def number_text(value: int | float) -> str:
+    """The digits a person would write: a card number can arrive as ``4111111111111111.0``."""
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
 
 
 def detect(text: str, packs: Sequence[str]) -> list[Finding]:

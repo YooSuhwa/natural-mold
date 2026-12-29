@@ -7,6 +7,7 @@ import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 
 import { AgentAvatar } from '@/components/agent/agent-avatar'
+import { AiAnswerNotice } from '@/components/chat/ai-answer-notice'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import { isVisibleInPublic } from '@/components/chat/moldy-shared-transcript'
 import { Button } from '@/components/ui/button'
@@ -73,7 +74,7 @@ function SharedArticle({ data: view }: { data: SharedConversationView }) {
 
       <main className="flex-1">
         <article className="mx-auto w-full max-w-3xl px-5 sm:px-6">
-          <Hero data={data} messageCount={visibleMessages.length} />
+          <Hero data={data} visibleMessages={visibleMessages} />
 
           {visibleMessages.length === 0 && !requestStopped ? (
             <EmptyConversation />
@@ -124,11 +125,17 @@ function SharedHeader() {
   )
 }
 
-function Hero({ data, messageCount }: { data: SharedConversationView; messageCount: number }) {
+function Hero({
+  data,
+  visibleMessages,
+}: {
+  data: SharedConversationView
+  visibleMessages: Message[]
+}) {
   const locale = useLocale()
 
   const t = useTranslations('sharedConversation')
-  const readingMinutes = useReadingMinutes(data.messages)
+  const readingMinutes = useReadingMinutes(visibleMessages)
   const dateLabel = useMemo(
     () => formatLongDate(data.conversation_created_at, locale),
     [data.conversation_created_at, locale],
@@ -156,13 +163,15 @@ function Hero({ data, messageCount }: { data: SharedConversationView; messageCou
         >
           <Badge variant="secondary">
             <MessageSquareIcon />
-            {t('footer.messageCount', { count: messageCount })}
+            {t('footer.messageCount', { count: visibleMessages.length })}
           </Badge>
-          <Badge variant="secondary">
-            {readingMinutes < 1
-              ? t('readingTime.underOneMinute')
-              : t('readingTime.minutes', { minutes: readingMinutes })}
-          </Badge>
+          {readingMinutes > 0 && (
+            <Badge variant="secondary">
+              {readingMinutes < 1
+                ? t('readingTime.underOneMinute')
+                : t('readingTime.minutes', { minutes: Math.ceil(readingMinutes) })}
+            </Badge>
+          )}
         </div>
         {data.agent.description ? (
           <p
@@ -185,6 +194,7 @@ function EmptyConversation() {
         <MessageSquareIcon className="size-5 text-primary-foreground" />
       </div>
       <p className="text-sm text-muted-foreground">{t('empty')}</p>
+      <AiAnswerNotice />
     </div>
   )
 }
@@ -285,6 +295,6 @@ function useReadingMinutes(messages: Message[]): number {
       if (typeof m.content !== 'string') return acc
       return acc + m.content.split(/\s+/).filter(Boolean).length
     }, 0)
-    return Math.max(1, Math.ceil(totalWords / 200))
+    return totalWords / 200
   }, [messages])
 }

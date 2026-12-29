@@ -1,4 +1,4 @@
-"""The HTTP gateway and its rollback path preserve the same public write warnings."""
+"""A retired executor setting cannot route HTTP writes around the gateway."""
 
 from __future__ import annotations
 
@@ -18,7 +18,17 @@ from tests.test_tool_failures import _http_tool
 from tests.tool_gateway.write_notices import NOTICE, stream_failure
 
 
-@pytest.mark.parametrize("gateway", [True, False], ids=["gateway", "rollback"])
+@pytest.fixture(params=[None, "mcp"], ids=["default", "legacy-mcp-only"])
+def retired_setting(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    retired_setting = request.param
+    if retired_setting is None:
+        monkeypatch.delenv("TOOL_GATEWAY_EXECUTORS", raising=False)
+    else:
+        monkeypatch.setenv("TOOL_GATEWAY_EXECUTORS", retired_setting)
+    assert not hasattr(type(settings)(), "tool_gateway_executors")
+
+
+@pytest.mark.usefixtures("retired_setting")
 @pytest.mark.parametrize(
     ("method", "failure", "kind"),
     [
@@ -35,13 +45,10 @@ from tests.tool_gateway.write_notices import NOTICE, stream_failure
 )
 async def test_http_response_or_lost_write_survives_the_tool_callback(
     monkeypatch: pytest.MonkeyPatch,
-    gateway: bool,
     method: str,
     failure: type[httpx.TransportError] | int,
     kind: str | None,
 ) -> None:
-    if not gateway:
-        monkeypatch.setattr(settings, "tool_gateway_executors", "mcp")
     sends: list[str] = []
 
     def submit(request: httpx.Request) -> httpx.Response:
@@ -51,7 +58,7 @@ async def test_http_response_or_lost_write_survives_the_tool_callback(
         raise failure("private-detail", request=request)
 
     tool = _http_tool(monkeypatch, submit, method)
-    assert isinstance(tool, GatewayTool) is gateway
+    assert isinstance(tool, GatewayTool) and tool.descriptor.executor == "http"
     answer = await stream_failure(tool, kind)
     assert sends == [method]
     assert (MAY_HAVE_RUN in answer.content) == bool(kind)
@@ -61,7 +68,7 @@ async def test_http_response_or_lost_write_survives_the_tool_callback(
         assert "private-detail" not in answer.content
 
 
-@pytest.mark.parametrize("gateway", [True, False], ids=["gateway", "rollback"])
+@pytest.mark.usefixtures("retired_setting")
 @pytest.mark.parametrize(
     ("method", "error", "kind"),
     [
@@ -73,13 +80,10 @@ async def test_http_response_or_lost_write_survives_the_tool_callback(
 )
 async def test_interrupted_http_request_only_warns_after_a_write(
     monkeypatch: pytest.MonkeyPatch,
-    gateway: bool,
     method: str,
     error: type[Exception],
     kind: str | None,
 ) -> None:
-    if not gateway:
-        monkeypatch.setattr(settings, "tool_gateway_executors", "mcp")
     sent: list[str] = []
 
     def submit(request: httpx.Request) -> httpx.Response:
@@ -87,7 +91,7 @@ async def test_interrupted_http_request_only_warns_after_a_write(
         raise error("private-detail")
 
     tool = _http_tool(monkeypatch, submit, method)
-    assert isinstance(tool, GatewayTool) is gateway
+    assert isinstance(tool, GatewayTool) and tool.descriptor.executor == "http"
     answer = await stream_failure(tool, kind)
     assert sent == [method]
     assert "private-detail" not in answer.content
@@ -115,12 +119,10 @@ async def test_invalid_post_body_does_not_report_an_unconfirmed_write(
     assert MAY_HAVE_RUN not in answer.content
 
 
-@pytest.mark.parametrize("gateway", [True, False], ids=["gateway", "rollback"])
+@pytest.mark.usefixtures("retired_setting")
 async def test_http_write_stops_when_ownership_is_lost_before_transport(
-    monkeypatch: pytest.MonkeyPatch, gateway: bool
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    if not gateway:
-        monkeypatch.setattr(settings, "tool_gateway_executors", "mcp")
 
     async def lost() -> None:
         raise fence.RunOwnershipLost("ownership lost")
@@ -134,12 +136,8 @@ async def test_http_write_stops_when_ownership_is_lost_before_transport(
         await tool.ainvoke({"name": tool.name, "args": {}, "type": "tool_call", "id": "submit"})
 
 
-@pytest.mark.parametrize("gateway", [True, False], ids=["gateway", "rollback"])
-async def test_fenced_http_deadline_blocks_another_write(
-    monkeypatch: pytest.MonkeyPatch, gateway: bool
-) -> None:
-    if not gateway:
-        monkeypatch.setattr(settings, "tool_gateway_executors", "mcp")
+@pytest.mark.usefixtures("retired_setting")
+async def test_fenced_http_deadline_blocks_another_write(monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[str] = []
 
     def submit(request: httpx.Request) -> httpx.Response:
@@ -153,18 +151,15 @@ async def test_fenced_http_deadline_blocks_another_write(
     assert sent == ["POST"]
 
 
-@pytest.mark.parametrize("gateway", [True, False], ids=["gateway", "rollback"])
+@pytest.mark.usefixtures("retired_setting")
 @pytest.mark.parametrize(
     ("error", "kind"), [(TimeoutError, "timeout"), (RuntimeError, "unconfirmed")]
 )
 async def test_reviewed_write_interrupted_after_restoring_private_arguments(
     monkeypatch: pytest.MonkeyPatch,
-    gateway: bool,
     error: type[Exception],
     kind: str,
 ) -> None:
-    if not gateway:
-        monkeypatch.setattr(settings, "tool_gateway_executors", "mcp")
     visible = {"message": "답장은 [이메일]"}
     delivered: list[str] = []
 

@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import math
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, DecimalException
@@ -13,7 +11,8 @@ from langchain_core.messages import AIMessage, BaseMessage
 
 from app.exceptions import AppError
 from app.execution_digest import canonical_bytes
-from app.outbound.client import outbound_http_client
+from app.llm_gateway.adapters import raw_chat
+from app.llm_gateway.guard import GatewayGuard
 from app.services.skill_evaluation_usage import ModelPricing
 
 from . import evaluation_gateway
@@ -23,7 +22,6 @@ from .evaluation_routes import LIMITS, call_ceiling
 from .evaluation_send import DIRECT
 
 _INVALID = (ValueError, KeyError, TypeError, AttributeError, RecursionError, DecimalException)
-_RESPONSE_BYTES = 1024 * 1024
 
 
 class PreparationError(ValueError):
@@ -42,17 +40,18 @@ class PaidReply:
     reason_code: str | None = None
     finish_reason: str | None = field(repr=False, default=None)
     tokens_cached: int | None = None
+    not_sent: str | None = None
 
 
-def _endpoint(route: dict) -> str:
+def _check_endpoint(route: dict) -> None:
     provider, url = route["provider"], route["base_url"]
-    if provider == "openai_compatible":
-        if evaluation_gateway.endpoint(url) != url:
-            raise PreparationError("evaluation_changed")
-        return url + "/chat/completions"
-    if provider not in DIRECT or DIRECT[provider] != url:
+    pinned = (
+        evaluation_gateway.endpoint(url)
+        if provider == "openai_compatible"
+        else DIRECT.get(provider)
+    )
+    if pinned != url:
         raise PreparationError("evaluation_changed")
-    return url + ("/v1/messages" if provider == "anthropic" else "/chat/completions")
 
 
 def _check_ceiling(route: dict) -> None:
@@ -192,52 +191,34 @@ class PreparedCall:
     def route(self) -> dict:
         return json.loads(self._route)
 
-    async def send(self, *, api_key: str, timeout_seconds: float) -> PaidReply:
+    async def send(self, guard: GatewayGuard) -> PaidReply:
+        """A refused reply may still state a charge. Anything that broke is raised instead."""
         if self._sent.is_set():
             raise PreparationError("already_sent")
         self._sent.set()
-        if not api_key.strip() or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+        route, to = self.route, guard.route
+        provider = route["provider"]
+        if (to.provider, to.model_name, to.base_url) != (
+            provider,
+            route["model_name"],
+            route["base_url"],
+        ):
             raise PreparationError("evaluation_changed")
-        route = self.route
-        url = _endpoint(route)
         _check_ceiling(route)
         headers = {"Content-Type": "application/json"}
-        if route["provider"] == "anthropic":
-            headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
-        else:
-            headers["Authorization"] = "Bearer " + api_key
-            if route["provider"] == "openai_compatible":
-                headers["Cache-Control"] = "no-cache, no-store"
-        started = time.monotonic_ns()
-        try:
-            async with (
-                asyncio.timeout(timeout_seconds),
-                outbound_http_client(
-                    https_only=True,
-                    ssrf_guard=True,
-                    environment_proxies=False,
-                    follow_redirects=False,
-                    timeout=timeout_seconds,
-                ) as client,
-                client.stream("POST", url, headers=headers, content=self.body) as response,
-            ):
-                payload = bytearray()
-                async for chunk in response.aiter_bytes():
-                    if len(payload) + len(chunk) > _RESPONSE_BYTES:
-                        raise ValueError("provider_unknown")
-                    payload.extend(chunk)
-                receipt_headers = [
-                    (name, value)
-                    for name, value in response.headers.raw
-                    if name.lower().startswith(b"x-litellm-")
-                ]
-                raw = httpx.Response(
-                    response.status_code, headers=receipt_headers, content=bytes(payload)
-                )
-                reply = _reply(raw, route, self.input_limit, self.output_limit)
-        except (OSError, ValueError, httpx.HTTPError):
-            reply = PaidReply(reason_code="provider_unknown")
-        return replace(reply, duration_ms=(time.monotonic_ns() - started) // 1_000_000)
+        if provider == "anthropic":
+            headers["anthropic-version"] = "2023-06-01"
+        elif provider == "openai_compatible":
+            headers["Cache-Control"] = "no-cache, no-store"
+
+        def read(response: httpx.Response) -> PaidReply:
+            return replace(
+                _reply(response, route, self.input_limit, self.output_limit),
+                duration_ms=round(response.elapsed.total_seconds() * 1000),
+            )
+
+        path = "/v1/messages" if provider == "anthropic" else "/chat/completions"
+        return await raw_chat(guard, path, read, headers=headers, content=self.body)
 
 
 def prepare_call(
@@ -249,7 +230,7 @@ def prepare_call(
     output_limit: int,
 ) -> PreparedCall:
     try:
-        _endpoint(route)
+        _check_endpoint(route)
         purpose = route["purpose"]
         max_input, max_output = LIMITS[purpose]
         limits = (input_limit, output_limit, route["input_limit"], route["output_limit"])

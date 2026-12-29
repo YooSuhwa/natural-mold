@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import { Profiler, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/lib/api/client'
 import { HiTLContext, type HiTLContextValue } from '@/lib/chat/hitl-context'
 import { createHiTLDecisionCoordinator } from '@/lib/chat/standard-interrupt'
 import type { Decision } from '@/lib/types'
@@ -1291,6 +1292,26 @@ describe('ApprovalCard', () => {
       expect(screen.getByText('allActionsCompleted')).toBeInTheDocument()
     })
     expect(group).toHaveAttribute('data-hitl-pending-actions', '0')
+  })
+
+  it('says why the privacy check refused a batch', async () => {
+    const registerDecision = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValue(new ApiError(422, 'CONVERSATION_GATE_PRIVATE_EDIT', 'refused'))
+    render(
+      <HiTLContext.Provider value={{ onResumeDecisions: vi.fn(), registerDecision }}>
+        <GroupedApprovalCard count={2}>
+          <PendingApproval count={2} />
+          <PendingApproval index={1} count={2} />
+        </GroupedApprovalCard>
+      </HiTLContext.Provider>,
+    )
+
+    fireEvent.click(screen.getByTestId('approval-approve-all-button'))
+    fireEvent.click(await screen.findByTestId('approval-send-batch'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('gate_private_edit')
+    expect(screen.getByTestId('approval-group')).toHaveAttribute('data-hitl-pending-actions', '2')
   })
 
   it('keeps a rejected item draft after the entire batch fails', async () => {

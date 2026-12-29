@@ -29,6 +29,7 @@ from app.authz.room_execution_scope import require_room_work_actor
 from app.authz.scoping import private_scoped
 from app.authz.service import AuthzService
 from app.chat_recovery.identity import recovery_digest
+from app.credentials.boundary import current_first
 from app.credentials.run_resolution import CREDENTIAL_POLICY_COLUMNS, RunCredentialResolver
 from app.credentials.run_subject import subject_for_agent
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
@@ -110,7 +111,7 @@ async def _model_candidates(
         personal = await db.scalar(
             private_scoped(matching, Credential, account)
             .where(Credential.is_system.is_(False))
-            .order_by(Credential.created_at.desc())
+            .order_by(*current_first())
             .limit(1)
         )
         if personal is not None:

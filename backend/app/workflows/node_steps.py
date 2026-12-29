@@ -71,7 +71,6 @@ async def system_model(context: OrgContext) -> tuple[ModelCall, str]:
     from app.llm_gateway.contracts import CallSpec
     from app.llm_gateway.credentials import (
         auxiliary_chat,
-        gateway_enabled,
         system_catalog_model,
         system_route,
     )
@@ -79,8 +78,7 @@ async def system_model(context: OrgContext) -> tuple[ModelCall, str]:
 
     async with platform_session("system_llm.resolve", maker=async_session) as db:
         resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
-        enabled = gateway_enabled("workflow_node", resolved.provider)
-        catalog = await system_catalog_model(db, context.tenant_id, resolved) if enabled else None
+        catalog = await system_catalog_model(db, context.tenant_id, resolved)
         route = system_route(resolved, catalog)
     spec = CallSpec(
         "workflow_node",
@@ -96,7 +94,7 @@ async def system_model(context: OrgContext) -> tuple[ModelCall, str]:
             description="The answer in the required JSON shape.",
             args_schema=output_model(schema),
         )
-        async with auxiliary_chat(spec, route, enabled=enabled) as chat:
+        async with auxiliary_chat(spec, route) as chat:
             reply = await chat.bind_tools([tool], tool_choice=OUTPUT_TOOL).ainvoke(messages)
         usage = getattr(reply, "usage_metadata", None) or {}
         calls = [item for item in (reply.tool_calls or []) if item.get("name") == OUTPUT_TOOL]
@@ -109,7 +107,7 @@ async def system_model(context: OrgContext) -> tuple[ModelCall, str]:
             tokens_out=int(usage.get("output_tokens") or 0),
         )
 
-    call.gateway_booked = enabled
+    call.gateway_booked = resolved.provider != "e2e_scripted"
     return call, resolved.model_name
 
 

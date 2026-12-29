@@ -151,10 +151,10 @@ class State(TypedDict):
     result: str
 
 
-def _graph(tool: Any) -> Any:
+def _graph(tool: Any, inquiry: str = "환불해 주세요") -> Any:
     async def node(_: State) -> State:
         call = {
-            "args": {"inquiry": "환불해 주세요"},
+            "args": {"inquiry": inquiry},
             "id": "call-1",
             "name": tool.name,
             "type": "tool_call",
@@ -279,6 +279,45 @@ async def test_a_call_starts_one_run_waits_and_resumes_with_its_result(
         "output": {"answer": "환불 처리했습니다"},
     }
     assert len((await db.execute(sa.select(WorkflowRun))).scalars().all()) == 1
+
+
+async def test_a_chat_reads_the_result_of_a_run_that_keeps_its_input_masked(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    from tests.test_ingress_every_entrance import CONTACT, _policy
+
+    physical, agent, conversation = await seed_runtime_run()
+    conversation_id, chat_run_id = conversation.id, physical.id
+    workflow = await _published(client, db, str(agent.id))
+    links = {"workflow_ids": [workflow["id"]]}
+    await client.put(f"/api/agents/{agent.id}/workflow-tools", json=links)
+    physical = await db.merge(physical)
+    physical.status, physical.is_active = "running", True
+    await _allow_workflow(db, workflow["id"])
+    await _policy(db)
+    (tool,) = chat_tool.workflow_tools_for_run(
+        await _cfg_with_tools(db, agent.id, conversation_id), str(chat_run_id)
+    )
+    assert isinstance(tool, chat_tool.WorkflowChatTool)
+    inquiry = f"{CONTACT}로 환불해 주세요"
+    graph, thread = _graph(tool, inquiry), {"configurable": {"thread_id": "t-1"}}
+    assert "__interrupt__" in await graph.ainvoke({"result": ""}, thread, durability="sync")
+    (run,) = (await db.execute(sa.select(WorkflowRun))).scalars()
+    assert run.input == {"inquiry": "[이메일]로 환불해 주세요"}
+    run.status, run.output = "completed", {"answer": "환불 처리했습니다"}
+    run.finished_at = datetime.now(UTC).replace(tzinfo=None)
+    await db.commit()
+
+    async def found(text: str) -> str | None:
+        owner, args = unit_context(TEST_USER_ID), {"inquiry": text}
+        return await chat_tool.finished_chat_result(
+            db, owner, tool, conversation_id, chat_run_id, "call-1", args
+        )
+
+    result = json.dumps(chat_tool.run_result(run), ensure_ascii=False)
+    assert (await found(inquiry), await found(f"{CONTACT}로 교환해 주세요")) == (result, None)
+    done = await graph.ainvoke(Command(resume={"status": "completed"}), thread, durability="sync")
+    assert done["result"] == result
 
 
 @pytest.mark.asyncio

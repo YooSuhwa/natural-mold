@@ -172,7 +172,7 @@ test.describe('Smoke Test - Static Pages', () => {
     await page.waitForLoadState('domcontentloaded')
     await expect(page).toHaveURL(/\/settings\/usage$/)
 
-    await expect(page.getByRole('heading', { name: '사용량' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '사용량', exact: true })).toBeVisible()
 
     expect(errors.console).toEqual([])
     expect(errors.network).toEqual([])

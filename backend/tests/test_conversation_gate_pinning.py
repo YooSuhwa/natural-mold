@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import admit, admit_unenforced
+from app.conversation_gate.ingress import admit, admit_input
 from app.conversation_gate.policy import GatePolicy, GateScope
 from app.guardrails.pinning import (
     PinnedGuardrails,
@@ -90,7 +90,8 @@ async def test_input_pin_uses_the_admission_transaction_and_rejects_replacement(
     context = unit_context(TEST_USER_ID)
     conversation, _ = await _run(db, await _agent(db))
     scope = GateScope.from_context(context, conversation, "inbox", "chat")
-    proof = admit_unenforced(scope, {"text": "hello"})
+    policy = GatePolicy(context.tenant_id, "off")
+    _, proof = await admit_input(policy, scope, {"text": "hello"})
     row = ConversationRunInput(
         conversation_id=conversation,
         user_id=context.user_id,
@@ -100,7 +101,7 @@ async def test_input_pin_uses_the_admission_transaction_and_rejects_replacement(
         position=1,
         input_payload={},
     )
-    other = admit_unenforced(replace(scope, user_id=uuid4()), {})
+    _, other = await admit_input(policy, replace(scope, user_id=uuid4()), {})
     for invalid in (other, replace(proof, policy_version="0" * 64)):
         with pytest.raises(GateRejected) as rejected:
             pin_admission_guardrails(row, invalid)
@@ -111,7 +112,7 @@ async def test_input_pin_uses_the_admission_transaction_and_rejects_replacement(
     assert row.admission_policy_version == proof.policy_version
     assert row.admission_inspection_status == "not_required"
     assert row.admission_detector_version is None
-    assert admission_policy_for_input(row, context) is None
+    assert admission_policy_for_input(row, context) == policy
     with pytest.raises(GateRejected) as repin:
         pin_admission_guardrails(row, proof)
     assert repin.value.reason == GateReason.INVALID_ADMISSION

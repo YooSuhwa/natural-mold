@@ -7,7 +7,7 @@ list, test, and rotate credentials without decrypting them.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -49,6 +49,7 @@ class Credential(NullableOrgScope, Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
     allowed_hosts: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
+    expires_on: Mapped[date | None] = mapped_column(nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(nullable=True)
     last_tested_at: Mapped[datetime | None] = mapped_column(nullable=True)
     last_test_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)

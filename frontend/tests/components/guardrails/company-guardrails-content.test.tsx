@@ -17,6 +17,7 @@ import { orgApiMock } from '../organizations/org-admin-mocks'
 import { makeOverview, VERSION } from '../company-settings/company-mocks'
 
 const guardrailsApi = vi.hoisted(() => ({
+  getGateSummary: vi.fn(),
   getConversationGate: vi.fn(),
   previewConversationGate: vi.fn(),
   putConversationGate: vi.fn(),
@@ -63,6 +64,7 @@ const DEFAULT_RULES = [
 const gateSettings: ConversationGateSettings = {
   configured: {
     web_mode: 'off',
+    display_restriction: 'protected',
     on_detection: 'redact',
     required_detector: 'common',
     prohibit_original: false,
@@ -124,7 +126,7 @@ const template = (overrides: Partial<GuardrailTemplate> = {}): GuardrailTemplate
 const settingsLoad = { timeout: 10_000 }
 
 async function chatProtectionMode(name: string) {
-  const modes = await screen.findByRole('group', { name: '웹 채팅 보호 모드' }, settingsLoad)
+  const modes = await screen.findByRole('group', { name: '진입 검사' }, settingsLoad)
   return within(modes).getByRole('button', { name, exact: true })
 }
 
@@ -142,6 +144,15 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     orgApiMock.meOrganizationsApi.list.mockResolvedValue([makeOrganization()])
     guardrailsApi.getPolicy.mockResolvedValue(policy())
     guardrailsApi.getConversationGate.mockResolvedValue(gateSettings)
+    guardrailsApi.getGateSummary.mockResolvedValue({
+      items: [],
+      days: 14,
+      confirmed_count: 0,
+      incorrect_count: 0,
+      false_positive_rate: null,
+      can_enforce: false,
+      review_required: false,
+    })
     guardrailsApi.listTemplates.mockResolvedValue([template()])
     toolPoliciesApi.list.mockResolvedValue({ policies: [] })
     toolPoliciesApi.targets.mockResolvedValue([])
@@ -160,6 +171,113 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
       saved: false,
       updated_at: VERSION,
     })
+  })
+
+  it.each([
+    [199, 0, false],
+    [200, 5, false],
+    [200, 4, true],
+  ] as const)(
+    'shows only counts and requires manual enforcement after %i reviews with %i incorrect',
+    async (confirmed, incorrect, eligible) => {
+      orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+      const observing: ConversationGateSettings = {
+        ...gateSettings,
+        supported_entities: ['EMAIL', 'PERSON', 'ADDRESS'],
+        configured: {
+          ...gateSettings.configured,
+          web_mode: 'observe',
+          display_restriction: 'none',
+        },
+        effective: { ...gateSettings.effective, web_ingress: 'observe', web_output: 'observe' },
+      }
+      guardrailsApi.getConversationGate.mockResolvedValue(observing)
+      guardrailsApi.getGateSummary.mockResolvedValue({
+        days: 14,
+        confirmed_count: confirmed,
+        incorrect_count: incorrect,
+        false_positive_rate: incorrect / confirmed,
+        can_enforce: eligible,
+        review_required: true,
+        items: [
+          {
+            date: '2026-12-25',
+            entity: 'EMAIL',
+            inputs: 301,
+            outputs: 55,
+            confirmed_count: confirmed,
+            incorrect_count: incorrect,
+            false_positive_rate: incorrect / confirmed,
+          },
+        ],
+      })
+      guardrailsApi.putConversationGate.mockResolvedValue(observing)
+      render(<CompanyGuardrailsContent />)
+      expect(await screen.findByText('최근 14일간의 관찰 결과')).toBeVisible()
+      expect(
+        screen.getByText(
+          `확인 ${confirmed}건 · 틀림 ${incorrect}건 (${(incorrect / confirmed) * 100}%)`,
+        ),
+      ).toBeVisible()
+      await userEvent.click(screen.getByText('날짜와 유형별 감지 건수', { selector: 'summary' }))
+      const row = screen.getByRole('row', { name: /2026-12-25 이메일 301 55/ })
+      expect(within(row).getByRole('cell', { name: String(confirmed) })).toBeVisible()
+      const enforce = screen.getByRole('button', { name: '강제 적용' })
+      expect(enforce).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.getByRole('button', { name: '그대로 표시' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      expect(guardrailsApi.putConversationGate).not.toHaveBeenCalled()
+      if (!eligible) {
+        expect(enforce).toBeDisabled()
+        expect(screen.getByText(/200건 이상 확인하고 틀림 비율이 2%/)).toBeVisible()
+        return
+      }
+      expect(enforce).toBeEnabled()
+      await userEvent.click(enforce)
+      expect(guardrailsApi.putConversationGate).not.toHaveBeenCalled()
+      await userEvent.click(screen.getByRole('button', { name: '채팅 보호 설정 저장' }))
+      expect(guardrailsApi.putConversationGate).toHaveBeenCalledWith(
+        'tenant-1',
+        {
+          ...observing.configured,
+          web_mode: 'enforce',
+          display_restriction: 'protected',
+          entity_actions: { PERSON: 'observe', ADDRESS: 'observe' },
+        },
+        VERSION,
+      )
+    },
+  )
+
+  it('keeps enforcement unavailable until an admin can read the review result again', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    guardrailsApi.getConversationGate.mockResolvedValue({
+      ...gateSettings,
+      configured: { ...gateSettings.configured, web_mode: 'observe', display_restriction: 'none' },
+      effective: { ...gateSettings.effective, web_ingress: 'observe', web_output: 'observe' },
+    })
+    guardrailsApi.getGateSummary.mockRejectedValueOnce(new ApiError(503, 'unavailable', 'busy'))
+    render(<CompanyGuardrailsContent />)
+    const retry = await screen.findByRole('button', { name: '다시 시도' })
+    const enforce = screen.getByRole('button', { name: '강제 적용' })
+    expect(enforce).toBeDisabled()
+    expect(screen.queryByText('최근 14일간의 관찰 결과')).not.toBeInTheDocument()
+    guardrailsApi.getGateSummary.mockResolvedValue({
+      days: 14,
+      confirmed_count: 200,
+      incorrect_count: 0,
+      false_positive_rate: 0,
+      can_enforce: true,
+      review_required: true,
+      items: [],
+    })
+    await userEvent.click(retry)
+    expect(await screen.findByText('확인 200건 · 틀림 0건 (0%)')).toBeVisible()
+    expect(enforce).toBeEnabled()
+    expect(enforce).toHaveAttribute('aria-pressed', 'false')
+    expect(guardrailsApi.putConversationGate).not.toHaveBeenCalled()
   })
 
   it('saves the desired protection without claiming a pending path is enforced', async () => {
@@ -363,7 +481,7 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
       await userEvent.click(toggle)
       expect(toggle).not.toBeChecked()
       expect(toggle).toHaveAccessibleDescription(
-        '웹 채팅 보호 모드를 ‘강제 적용’으로 설정하면 선택할 수 있습니다.',
+        '진입 검사를 ‘강제 적용’으로 설정하면 선택할 수 있습니다.',
       )
       await userEvent.click(screen.getByRole('button', { name: '채팅 보호 설정 저장' }))
       expect(guardrailsApi.putConversationGate).toHaveBeenCalledWith(
@@ -554,6 +672,8 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
       }),
     ).toBeDisabled()
     expect(screen.queryByText('회사 템플릿')).not.toBeInTheDocument()
+    expect(guardrailsApi.getGateSummary).not.toHaveBeenCalled()
+    expect(screen.queryByText('최근 14일간의 관찰 결과')).toBeNull()
     expect(guardrailsApi.listTemplates).not.toHaveBeenCalled()
     expect(await screen.findByText(/정해 둔 도구별 정책이 없습니다/)).toBeInTheDocument()
     expect(toolPoliciesApi.targets).not.toHaveBeenCalled()

@@ -11,22 +11,46 @@ have arrived, everything but the last ``LOOKBACK`` is released, and the tail sta
 text or the block's finish event. A value split across deltas is therefore seen whole; the
 finish event carries the full checked text, which is what clients keep. Detection (the
 model pack is a network call) runs about once per ``BURST`` characters, not per token.
+
+A key or an address can be longer than that, so a word is only judged and released once it
+ends. One that passes ``LONGEST`` is judged as far as it goes; if that hides it, the rest of it
+is dropped.
+
+An answer checked for keys and card numbers alone, as by default, does not wait for the window.
+Both are whole once their words are, so finished words leave at once. Only a field such as
+``password:`` is held as above, and judged together with what is already on the screen.
 """
 
 from __future__ import annotations
 
+import string
 from typing import Any, ClassVar
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langgraph.stream import StreamTransformer
 
 from app.agent_runtime.write_failure import UnconfirmedEffectText, WriteFailureText
-from app.guardrails.actions import block_notice
+from app.guardrails.actions import Applied, block_notice
+from app.guardrails.detectors import last_word_start, open_end, settled_end
 from app.guardrails.public_sources import OMITTED, has_signed_link, safe_tool_result
-from app.guardrails.rules import Stage
+from app.guardrails.rules import RuleSet, Stage
 
 LOOKBACK = 128
 BURST = 128
+LONGEST = 512
+CONTEXT = 1_000
+_VALUE = string.ascii_letters + string.digits + "０１２３４５６７８９_.~%+/=-"
+
+
+def _checks_words(rules: RuleSet, stage: Stage) -> bool:
+    """Whether only keys and card numbers are looked for; names and addresses need a window."""
+    return stage == "output" and all(
+        rule.packs == ("common",)
+        and rule.entities is not None
+        and rule.entities <= {"SECRET", "CARD"}
+        for rule in rules.rules
+        if stage in rule.stages
+    )
 
 
 class StreamRedactor:
@@ -35,6 +59,8 @@ class StreamRedactor:
     def __init__(self, guard: Any) -> None:
         self.guard = guard
         self._held: dict[tuple[Any, ...], str] = {}
+        self._shown: dict[tuple[Any, ...], str] = {}
+        self._hidden: set[tuple[Any, ...]] = set()
         self._blocked: set[tuple[Any, ...]] = set()
 
     async def check(self, text: str, stage: Stage) -> str:
@@ -51,29 +77,67 @@ class StreamRedactor:
     async def feed(self, key: tuple[Any, ...], text: str, stage: Stage) -> str:
         if key in self._blocked:
             return ""
+        if key in self._hidden:
+            text = text.lstrip(_VALUE)
+            if not text:
+                return ""
+            self._hidden.discard(key)
         held = self._held.get(key, "") + text
         if stage == "tool_result" and has_signed_link(held):
             self._blocked.add(key)
             self._held.pop(key, None)
             return OMITTED
-        if len(held) < LOOKBACK + BURST:
+        by_word = _checks_words(self.guard.rules, stage)
+        if by_word and (settled := settled_end(held)):
+            [applied] = await self.guard.check([held[:settled]], stage)
+            if applied.blocked:
+                return self._block(key, applied, stage)
+            return self._show(key, applied.text, held[settled:])
+        unfinished = open_end(held, LONGEST)
+        endless = len(unfinished) > LONGEST
+        if endless:
+            unfinished = ""
+        keep = LOOKBACK + len(unfinished)
+        if not endless and last_word_start(held[:-keep]) < BURST:
             self._held[key] = held
             return ""
-        [applied] = await self.guard.check([held], stage)
+        window, before = held.removesuffix(unfinished), self._shown.get(key, "")
+        [applied] = await self.guard.check([before + window], stage)
+        if any(decision.start < len(before) for decision in applied.decisions):
+            before = ""
+            [applied] = await self.guard.check([window], stage)
         if applied.blocked:
-            self._blocked.add(key)
-            self._held.pop(key, None)
-            return block_notice(applied.decisions, stage, self.guard.rules, for_display=True)
-        cut = len(applied.text) - LOOKBACK
-        self._held[key] = applied.text[cut:]
-        return applied.text[:cut]
+            return self._block(key, applied, stage)
+        checked = applied.text[len(before) :] + unfinished
+        cut = last_word_start(checked[:-keep])
+        if endless:
+            cut = cut or max(0, len(checked) - LOOKBACK)
+            end_is_masked = not checked.endswith(held[-8:])
+            if end_is_masked:
+                self._hidden.add(key)
+        if by_word:
+            return self._show(key, checked[:cut], checked[cut:])
+        self._held[key] = checked[cut:]
+        return checked[:cut]
+
+    def _show(self, key: tuple[Any, ...], text: str, rest: str) -> str:
+        self._shown[key] = (self._shown.get(key, "") + text)[-CONTEXT:]
+        self._held[key] = rest
+        return text
+
+    def _block(self, key: tuple[Any, ...], applied: Applied, stage: Stage) -> str:
+        self._blocked.add(key)
+        self._held.pop(key, None)
+        return block_notice(applied.decisions, stage, self.guard.rules, for_display=True)
 
     def drop(self, key: tuple[Any, ...]) -> None:
         self._held.pop(key, None)
+        self._shown.pop(key, None)
+        self._hidden.discard(key)
 
     def drop_prefix(self, prefix: Any) -> None:
-        for key in [k for k in self._held if k[0] == prefix]:
-            del self._held[key]
+        for key in [k for k in {**self._held, **self._shown} if k[0] == prefix]:
+            self.drop(key)
         self._blocked = {k for k in self._blocked if k[0] != prefix}
 
     async def message(self, message: BaseMessage) -> BaseMessage:

@@ -66,7 +66,7 @@ async def _find_or_start(
             allowed_parents.add(fence.resume_parent)
         if (
             existing.workflow_id != workflow_id
-            or existing.input != inputs
+            or not await runner.started_with(db, context, existing, inputs)
             or existing.started_from != "chat_tool"
             or existing.parent_conversation_run_id not in allowed_parents
         ):

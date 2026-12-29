@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -106,6 +107,38 @@ async def test_two_popups_finish_independently(sign_in: SignIn, client: AsyncCli
     first, second = await sign_in.start(client, "One"), await sign_in.start(client, "Two")
     for started in (second, first):
         assert "moldy.oauth.completed" in (await sign_in.finish(client, started)).text
+
+
+@pytest.mark.parametrize("ending", ["connected", "declined", "refused"])
+@pytest.mark.parametrize(
+    ("page", "told"),
+    [
+        ("https://app.example", ["https://app.example"]),
+        ("https://elsewhere.example", []),
+        (None, []),
+    ],
+    ids=["allowed page", "other page", "unknown page"],
+)
+async def test_only_the_page_that_started_the_sign_in_hears_how_it_ended(
+    sign_in: SignIn,
+    client: AsyncClient,
+    other: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    page: str | None,
+    told: list[str],
+    ending: str,
+) -> None:
+    """``refused``: a browser that did not start the sign-in opened its callback."""
+    monkeypatch.setattr(settings, "cors_allowed_origins", "https://app.example,https://b.example")
+    if page:
+        client.headers["Origin"] = page
+    started = await sign_in.start(client, "Inbox")
+    query = {"error": "access_denied"} if ending == "declined" else {}
+
+    closed = await sign_in.finish(other if ending == "refused" else client, started, **query)
+
+    assert closed.status_code == (400 if ending == "refused" else 200)
+    assert re.findall(r"https://\w+\.example", closed.text) == told
 
 
 @pytest.mark.parametrize(

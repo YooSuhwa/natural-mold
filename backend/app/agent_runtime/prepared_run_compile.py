@@ -49,6 +49,7 @@ from app.agent_runtime.summarization_defaults import create_summarization_middle
 from app.conversation_gate.model_middleware import chat_model_build, irreversible_guard
 from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
 from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent
+from app.llm_gateway.attempts import UNUSABLE_ANSWER_RETRIES
 
 if TYPE_CHECKING:
     from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
@@ -165,7 +166,7 @@ def compile_children(
         if model_middleware and path in model_middleware:
             head.extend(model_middleware[path])
         else:
-            head.append(EmptyContentRetryMiddleware(max_retries=1))
+            head.append(EmptyContentRetryMiddleware(max_retries=UNUSABLE_ANSWER_RETRIES))
         spec = prepared_child_spec(
             child,
             backend=backend,

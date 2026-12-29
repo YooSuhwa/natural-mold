@@ -154,6 +154,7 @@ async def _merge_target(
     kind: str,
     target: Target | None,
     since: datetime,
+    expires_on: PayloadValue = None,
 ) -> Notification | None:
     tenant_id, org_id = scope
     same_target = (
@@ -161,6 +162,10 @@ async def _merge_target(
         if target is None
         else and_(Notification.target_type == target.type, Notification.target_id == target.id)
     )
+    if target is not None and target.type == "credential_expiry":
+        same_target = and_(
+            same_target, Notification.payload["expires_on"].as_string() == expires_on
+        )
     return await db.scalar(
         select(Notification)
         .where(
@@ -252,7 +257,11 @@ async def notify(
         await _prune(db, user_id, stamp)
         await lock_notification_key(db, user_id, kind, target and target.id, tenant_id, org_id)
         window = WINDOWS.get(kind, MERGE_WINDOW)
-        row = await _merge_target(db, user_id, (tenant_id, org_id), kind, target, stamp - window)
+        if target and target.type == "credential_expiry":
+            window = timedelta(days=31)
+        row = await _merge_target(
+            db, user_id, (tenant_id, org_id), kind, target, stamp - window, body.get("expires_on")
+        )
         if row is None:
             row = Notification(
                 user_id=user_id,

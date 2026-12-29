@@ -234,9 +234,10 @@ async def test_unattended_allowlist_filters_every_primary_candidate_before_decry
     opened: list[UUID] = []
     original = resolver._decrypt_api_key
 
-    async def observed(credential: Credential) -> str | None:
+    async def observed(credential: Credential, *, redaction: bool = False) -> str | None:
+        assert not redaction
         opened.append(credential.id)
-        return await original(credential)
+        return await original(credential, redaction=redaction)
 
     monkeypatch.setattr(resolver, "_decrypt_api_key", observed)
     assert await resolve_llm_api_key_for_agent(db, agent, access) == "synthetic-approved"

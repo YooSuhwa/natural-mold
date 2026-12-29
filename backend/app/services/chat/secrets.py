@@ -86,14 +86,16 @@ async def collect_conversation_secret_values(
         return secrets
     try:
         api_key = await resolve_llm_api_key_for_agent(
-            db, agent, AgentCredentialAccess(context, identity)
+            db, agent, AgentCredentialAccess(context, identity), redaction=True
         )
         if api_key:
             secrets |= collect_secret_values(api_key)
     except LLMCredentialRequiredError:
         connected = agent.llm_credential
         if connected is not None and goes_to_another_provider(connected, agent.model):
-            secrets |= collect_secret_values(await usable_chat_key(connected, agent.model))
+            secrets |= collect_secret_values(
+                await usable_chat_key(connected, agent.model, redaction=True)
+            )
     except Exception:
         logger.debug("secret-collect api_key skipped for %s", conversation.id, exc_info=True)
 
@@ -102,7 +104,7 @@ async def collect_conversation_secret_values(
         collect_url_userinfo(getattr(model, "base_url", None), secrets)
         try:
             routes = await registered_bindings(
-                db, model, agent, AgentCredentialAccess(context, identity)
+                db, model, agent, AgentCredentialAccess(context, identity), redaction=True
             )
             for binding in routes or []:
                 secrets.update(collect_secret_values(binding.key))
@@ -112,7 +114,7 @@ async def collect_conversation_secret_values(
     try:
         fallback_chain = await resolve_fallback_chain(db, agent.model_fallback_list)
         fallback_chain = await bind_fallback_credentials(
-            db, fallback_chain, agent, AgentCredentialAccess(context, identity)
+            db, fallback_chain, agent, AgentCredentialAccess(context, identity), redaction=True
         )
         for entry in fallback_chain or []:
             if isinstance(entry, dict):

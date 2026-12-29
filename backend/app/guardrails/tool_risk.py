@@ -350,8 +350,8 @@ def hides_stand_in(policy: ToolRiskPolicy, ref: ToolRef, level: ToolRiskLevel | 
     name but no ref or risk level of its own (a connection substitute): it blocks the tool
     itself (``ref`` at ``level``), or the stand-in, which ``blocked_names`` judges as Deep
     Agents' own tool of that name. A stand-in whose name another server's tool has too is
-    renamed when the graph is built (``mcp_tool_loader._disambiguate``), and a name no
-    policy names is judged at ``read_only``: a blocked ``read_only`` hides it as well."""
+    renamed when the graph is built, and a name no policy names is judged at ``read_only``:
+    a blocked ``read_only`` hides it as well."""
     company, own, own_level = _company_view(policy, ref.name)
     return (
         policy.blocks(ref, level)

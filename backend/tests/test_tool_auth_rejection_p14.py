@@ -32,6 +32,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command, Interrupt
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import mcp_auth_context, recovery_tool_middleware
@@ -49,9 +50,9 @@ from app.agent_runtime.runtime.connection_guard_policy import (
     GuardedTool,
 )
 from app.agent_runtime.runtime_config import AgentConfig
-from app.agent_runtime.tool_factory import RegistryTool
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.approvals import recording, service
+from app.authz.connection_pins import remember_profiles
 from app.chat_recovery.fence import (
     RunFence,
     claim_run_owner,
@@ -67,6 +68,7 @@ from app.chat_recovery.identity import (
 from app.chat_recovery.receipts import ToolRecoveryBlocked, blocking_receipt_code
 from app.config import settings
 from app.credentials import tenant_encryption
+from app.credentials.boundary import open_values
 from app.credentials.creation import CredentialCreation
 from app.credentials.oauth_refresh import resolve_oauth_credential
 from app.credentials.registry import registry
@@ -75,6 +77,7 @@ from app.guardrails.pinning import pin_run_guardrails
 from app.mcp import sdk
 from app.models.agent import Agent
 from app.models.approval_grant import ApprovalGrant
+from app.models.connection_profile import ConnectionProfile
 from app.models.conversation import Conversation
 from app.models.conversation_run import (
     ConversationRun,
@@ -82,6 +85,8 @@ from app.models.conversation_run import (
     utc_now_naive,
 )
 from app.models.credential import Credential
+from app.models.mcp_tool import AgentMcpToolLink
+from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.tool import AgentToolLink, Tool
 from app.models.user import User
 from app.services import conversation_run_recovery as recovery
@@ -90,6 +95,7 @@ from app.services.conversation_run_creation import create_run
 from app.services.conversation_run_queue_worker_metadata import queue_current_user
 from app.services.conversation_run_recovery import _external_effect_needs_review
 from app.services.conversation_run_task_registry import RunTaskRegistry
+from tests.authz.d04_support import add_server
 from tests.authz.f07_support import FakeToolModel, respond
 from tests.authz.p14_mock_gmail import (
     DEFINITION,
@@ -772,9 +778,30 @@ async def test_only_a_call_that_ends_with_the_401_is_the_providers_refusal() -> 
 
     refusal = AsyncMock(return_value=("refused", {"mcp_auth_error": {"interrupt": {"a": 1}}}))
     call = {"id": "call-1", "name": TOOL, "args": {}, "type": "tool_call"}
-    own = RegistryTool.from_function(coroutine=send, name=TOOL)
-    after = RegistryTool.from_function(coroutine=send_again, name=TOOL)
-    assert isinstance(own, RegistryTool) and isinstance(after, RegistryTool)
+    from app.tool_gateway.contracts import ToolCallContext
+    from app.tool_gateway.executors.common import descriptor
+    from app.tool_gateway.executors.http import HttpExecutor
+    from app.tool_gateway.gateway import Gateway
+    from app.tool_gateway.langchain import GatewayTool
+    from app.tools.registry import registry as tool_registry
+    from app.tools.risk import risk_from_definition
+
+    spec = descriptor(
+        "http",
+        key="tool:gmail",
+        name=TOOL,
+        source=TOOL,
+        description="Send",
+        schema={"type": "object"},
+        risk=risk_from_definition(tool_registry.require(TOOL)),
+    )
+
+    def wrap(operation: Callable[..., Awaitable[str]]) -> GatewayTool:
+        return GatewayTool(
+            spec, Gateway(HttpExecutor(spec, operation), timeout_seconds=30), ToolCallContext()
+        )
+
+    own, after = wrap(send), wrap(send_again)
     own.on_auth_rejection(refusal)
     after.on_auth_rejection(refusal)
 
@@ -785,8 +812,9 @@ async def test_only_a_call_that_ends_with_the_401_is_the_providers_refusal() -> 
         "call-1",
         "refused",
     )
-    with pytest.raises(RuntimeError):
-        await after.ainvoke(call)
+    uncertain = await after.ainvoke(call)
+    assert isinstance(uncertain, ToolMessage) and uncertain.status == "error"
+    assert not uncertain.artifact and uncertain.content == MAY_HAVE_RUN
     refusal.assert_awaited_once_with(TOOL, None)
 
 
@@ -1055,13 +1083,48 @@ async def test_other_error_results_of_a_write_still_stop(
     )
 
 
+async def _own_account(
+    db: AsyncSession, kind: str, resource_id: uuid.UUID, token: str
+) -> tuple[ConnectionProfile, Credential]:
+    """The user's default account for a tool or MCP server that asks each user for one. Its
+    token has expired and a refresh would replace it."""
+    scope = {"org_id": TEST_ORG_ID, "tenant_id": TEST_TENANT_ID, "user_id": TEST_USER_ID}
+    credential = await gmail_credential(db, TEST_USER_ID, token, expires_in=-100)
+    account = ConnectionProfile(
+        **scope, label=token, credential_id=credential.id, definition_key=DEFINITION
+    )
+    db.add(account)
+    await db.flush()
+    await db.execute(update(ResourceCredentialBinding).values(is_default=False))
+    db.add(
+        ResourceCredentialBinding(
+            **scope,
+            resource_type=kind,
+            resource_id=resource_id,
+            profile_id=account.id,
+            credential_id=credential.id,
+            is_default=True,
+        )
+    )
+    await db.flush()
+    return account, credential
+
+
+async def _stored_token(credential_id: uuid.UUID) -> str:
+    async with TestSession() as db:
+        return (await open_values(await db.get_one(Credential, credential_id), "run"))[
+            "access_token"
+        ]
+
+
 async def _pinned_gmail_run(
-    monkeypatch: pytest.MonkeyPatch, *, version: int = 2
+    monkeypatch: pytest.MonkeyPatch, *, version: int = 2, own_account: bool = False
 ) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
     """A recovery-pinned web chat run with the Gmail send tool whose first generation
     prepared with a token that has expired since, then died: ``(run, conversation,
     credential)``. Recovery is on and launching the next generation is recorded.
-    ``version=1``: pinned as a run of the previous release was (the token values)."""
+    ``version=1``: pinned as a run of the previous release was (the token values).
+    ``own_account``: the tool asks each user for their account."""
     monkeypatch.setattr(
         "app.services.conversation_stream_service.resolve_llm_api_key_for_agent",
         resolve_llm_api_key_for_agent,
@@ -1074,7 +1137,6 @@ async def _pinned_gmail_run(
         )
         agent = await db.get_one(Agent, uuid.UUID(agent_id))
         agent.llm_credential_id = model_key.id
-        credential = await gmail_credential(db, TEST_USER_ID, "first-token", expires_in=-100)
         tool = Tool(
             user_id=TEST_USER_ID,
             org_id=TEST_ORG_ID,
@@ -1082,12 +1144,16 @@ async def _pinned_gmail_run(
             definition_key=TOOL,
             name=TOOL,
             parameters=dict(MAIL),
-            credential_mode="shared",
-            credential_id=credential.id,
+            credential_mode="per_user" if own_account else "shared",
             credential_definition_key=DEFINITION,
         )
         db.add(tool)
         await db.flush()
+        if own_account:
+            _account, credential = await _own_account(db, "tool", tool.id, "first-token")
+        else:
+            credential = await gmail_credential(db, TEST_USER_ID, "first-token", expires_in=-100)
+            tool.credential_id = credential.id
         db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id))
         await db.commit()
         user = await db.get_one(User, TEST_USER_ID)
@@ -1113,6 +1179,7 @@ async def _pinned_gmail_run(
             cfg, guardrail_rules=guard.rules, guardrail_resolved=True, tool_risk=guard.tool_risk
         )
         assert pin_recovery_digest(run, pinned)
+        remember_profiles(run, pinned.tools_config or ())
         if version == 1:
             run.recovery_runtime_digest = recovery_runtime_digest(pinned)
             run.metadata_json = {
@@ -1343,6 +1410,142 @@ async def test_a_version_1_takeover_still_reads_the_token_as_stored(
     [cfg] = resolved
     assert _token(cfg) == "first-token"
     assert calls == []
+
+
+async def test_a_takeover_goes_on_with_the_account_the_run_started_with(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user made another account the default while the worker was gone."""
+    run_id, _conversation_id, credential_id = await _pinned_gmail_run(monkeypatch, own_account=True)
+    async with TestSession() as db:
+        run = await db.get_one(ConversationRun, run_id)
+        [link] = await db.scalars(
+            select(AgentToolLink).where(AgentToolLink.agent_id == run.agent_id)
+        )
+        _account, other = await _own_account(db, "tool", link.tool_id, "other-token")
+        await db.commit()
+    _google_refreshes(monkeypatch)
+    resolved = _observe_resolution(monkeypatch)
+
+    run = await _takeover(monkeypatch, run_id)
+
+    assert (run.status, run.error_code, run.owner_generation) == ("running", None, 2)
+    [cfg] = resolved
+    assert _token(cfg) == await _stored_token(credential_id) == "refreshed-token"
+    assert await _stored_token(other.id) == "other-token"
+
+
+async def _approved_run(kind: str, account: str, *, wrote: bool) -> tuple[uuid.UUID, uuid.UUID]:
+    """A run resumed by an approval, which pins no takeover, whose worker died: ``(run,
+    credential)``. Its agent requires a tool or MCP server on the user's own account, whose
+    token has expired. Since then the account became ``account``."""
+    conversation_id, agent_id, first = await _running_run()
+    async with TestSession() as db:
+        if kind == "tool":
+            resource: Any = Tool(
+                user_id=TEST_USER_ID,
+                org_id=TEST_ORG_ID,
+                tenant_id=TEST_TENANT_ID,
+                definition_key=TOOL,
+                name=TOOL,
+                parameters=dict(MAIL),
+            )
+            db.add(resource)
+            await db.flush()
+            link: Any = AgentToolLink(agent_id=uuid.UUID(agent_id), tool_id=resource.id)
+        else:
+            resource, remote = await add_server(db)
+            link = AgentMcpToolLink(agent_id=uuid.UUID(agent_id), mcp_tool_id=remote.id)
+        resource.credential_mode, resource.credential_definition_key = "per_user", DEFINITION
+        link.required = True
+        db.add(link)
+        used, credential = await _own_account(db, kind, resource.id, "first-token")
+        run = await db.get_one(ConversationRun, first.run_id)
+        run.source, run.heartbeat_at = "resume", utc_now_naive() - timedelta(hours=1)
+        if account != "unknown":
+            key = "tool_id" if kind == "tool" else "mcp_server_id"
+            remember_profiles(run, [{key: str(resource.id), "profile_id": str(used.id)}])
+        if account == "replaced":
+            _account, newer = await _own_account(db, kind, resource.id, "other-token")
+            newer.status = "expired"
+        elif account in ("revoked", "expired"):
+            credential.status = account
+        if wrote:
+            db.add(
+                ConversationRunToolReceipt(
+                    run_id=run.id,
+                    tenant_id=run.tenant_id,
+                    org_id=run.org_id,
+                    tool_call_id="sent-mail",
+                    tool_name=TOOL,
+                    arguments_sha256="5" * 64,
+                    effect_kind="external_write",
+                    owner_generation=run.owner_generation,
+                    status="completed",
+                )
+            )
+        await pin_run_guardrails(
+            db,
+            run_id=run.id,
+            conversation_id=uuid.UUID(conversation_id),
+            context=unit_context(TEST_USER_ID),
+            agent_id=uuid.UUID(agent_id),
+            runtime_profile="standard",
+            resume=False,
+        )
+        credential_id = credential.id
+        await db.commit()
+    return first.run_id, credential_id
+
+
+@pytest.mark.parametrize("wrote", [True, False], ids=["wrote", "wrote-nothing"])
+@pytest.mark.parametrize("account", ["unknown", "same", "revoked", "expired", "replaced"])
+@pytest.mark.parametrize("kind", ["tool", "mcp_server"])
+async def test_a_run_no_worker_takes_over_ends_for_what_it_did_and_leaves_the_account_alone(
+    monkeypatch: pytest.MonkeyPatch, kind: str, account: str, wrote: bool
+) -> None:
+    """``unknown``: neither the run nor a parent of it recorded the account it used."""
+    run_id, credential_id = await _approved_run(kind, account, wrote=wrote)
+    monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
+    _google_refreshes(monkeypatch)
+
+    run = await _takeover(monkeypatch, run_id)
+
+    reason = "recovery_effect_unconfirmed" if wrote else "recovery_checkpoint_unavailable"
+    assert (run.status, run.error_code) == ("failed", reason)
+    assert await _stored_token(credential_id) == "first-token"
+
+
+@pytest.mark.parametrize(
+    ("lost", "wrote", "reason"),
+    [
+        ("agent", True, "recovery_authority_revoked"),
+        ("model key", False, "recovery_authority_revoked"),
+        ("model key", True, "recovery_effect_unconfirmed"),
+    ],
+)
+async def test_a_run_no_worker_takes_over_still_says_when_its_agent_cannot_run(
+    monkeypatch: pytest.MonkeyPatch, lost: str, wrote: bool, reason: str
+) -> None:
+    """A write to check comes before a setting that is missing, not before lost access."""
+    run_id, _credential_id = await _approved_run("tool", "same", wrote=wrote)
+    monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
+    if lost == "agent":
+        async with TestSession() as db:
+            owner = User(id=uuid.uuid4(), email="owner@test.com", name="Owner")
+            db.add(owner)
+            await db.flush()
+            await db.execute(update(Agent).values(user_id=owner.id))
+            await db.commit()
+    else:
+        monkeypatch.setattr(
+            "app.services.conversation_stream_service.resolve_llm_api_key_for_agent",
+            resolve_llm_api_key_for_agent,
+        )
+
+    run = await _takeover(monkeypatch, run_id)
+
+    assert (run.status, run.error_code) == ("failed", reason)
 
 
 def test_the_revision_is_updated_at_and_a_keep_leaves_it() -> None:

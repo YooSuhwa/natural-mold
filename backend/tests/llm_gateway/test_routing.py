@@ -833,7 +833,7 @@ async def test_recovery_reuses_the_designated_successor_only_while_still_allowed
         assert (resumed.model_id, resumed.checkpoint_id) == (str(successor.id), "saved")
 
 
-async def test_classifier_switch_restores_authorized_transport_without_disabling_routing(
+async def test_classifier_tracks_both_supported_transports_under_the_old_caller_setting(
     chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import json
@@ -884,7 +884,8 @@ async def test_classifier_switch_restores_authorized_transport_without_disabling
 
     with one_wire_for_both_paths(monkeypatch, reply):
         with monkeypatch.context() as disabled:
-            disabled.setattr(settings, "llm_gateway_callers", "followup")
+            disabled.setenv("LLM_GATEWAY_CALLERS", "followup")
+            disabled.setattr(settings, "llm_gateway_transport", "direct")
             assert await classify() == Choice("light", "classifier")
         assert await classify() == Choice("light", "classifier")
     direct, restored = wire

@@ -30,8 +30,8 @@ from app.authz.organization_execution_gateway import (
 from app.authz.organization_execution_proof import ExecutionTransactionProof
 from app.authz.room_access import room_not_found
 from app.authz.room_execution_context import RoomExecutionContext
-from app.conversation_gate.ingress import Admitted, admit_unenforced, require_admitted
-from app.conversation_gate.policy import GateScope
+from app.conversation_gate.ingress import Admitted, admit_input, require_admitted
+from app.conversation_gate.policy import GateScope, Sender, current_web_ingress_policy
 from app.feature_settings import child_instructions_allowed
 from app.models.agent import Agent
 from app.models.agent_api import AgentApiRun
@@ -88,6 +88,7 @@ class OwnedExecutionRequest:
     run_metadata: dict[str, JsonValue] | None = None
     allow_legacy_resume: bool = False
     store_private_command: bool = False
+    sender: Sender = "user"
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,7 +258,7 @@ def _participant_attribution(
 
 def _preview_value(request: OwnedExecutionRequest) -> tuple[GateScope, dict[str, object]]:
     scope = GateScope.from_context(
-        request.context, request.conversation_id, "preview", request.source
+        request.context, request.conversation_id, "preview", request.source, sender=request.sender
     )
     return scope, {
         "root_agent_id": str(request.root_agent_id),
@@ -277,7 +278,15 @@ async def admit_chat_execution(
     if request.source != "chat":
         raise ExecutionOwnershipError("Expected a chat execution")
     scope, body = _preview_value(request)
-    return await accept_owned_execution(db, request, admitted=admit_unenforced(scope, body))
+    checked, proof = await admit_input(
+        await current_web_ingress_policy(db, scope.tenant_id), scope, body
+    )
+    return await accept_owned_execution(
+        db,
+        replace(request, input_preview=checked["input_preview"]),
+        admitted=proof,
+        policy_version=proof.policy_version,
+    )
 
 
 async def admit_room_input_execution(

@@ -23,9 +23,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
+from sqlalchemy import ColumnElement, and_
+
 from app.credentials import service as credential_service
+from app.exceptions import AppError
 from app.models.credential import Credential
 
 DecryptPurpose = Literal["run", "redaction", "refresh", "probe", "system", "install"]
@@ -73,9 +77,42 @@ class ResolvedCredential:
     definition_key: str | None = None
 
 
+def has_expired(credential: Credential, *, today: date | None = None) -> bool:
+    """The key remains usable through the end of the named UTC calendar day."""
+    end = getattr(credential, "expires_on", None)
+    return (
+        isinstance(end, date)
+        and credential.definition_key not in credential_service.OAUTH_DEFINITIONS
+        and end < (today or datetime.now(UTC).date())
+    )
+
+
+def expired_key(today: date) -> ColumnElement[bool]:
+    return and_(
+        Credential.expires_on.is_not(None),
+        Credential.expires_on < today,
+        Credential.definition_key.not_in(credential_service.OAUTH_DEFINITIONS),
+    )
+
+
+def current_first() -> tuple[ColumnElement[Any], ColumnElement[Any]]:
+    """The order in which a run picks a key by itself: the newest, expired ones after the rest."""
+    return expired_key(datetime.now(UTC).date()), Credential.created_at.desc()
+
+
+def require_current(credential: Credential) -> None:
+    if has_expired(credential):
+        raise AppError(
+            "credential_expired",
+            "키의 만료일이 지났어요. 연결 설정에서 새 키로 교체해 주세요.",
+            403,
+        )
+
+
 async def open_values(credential: Credential, purpose: DecryptPurpose) -> dict[str, Any]:
     """Decrypt ``credential`` (external references resolved) for ``purpose``."""
-    del purpose
+    if purpose not in {"redaction", "refresh"}:
+        require_current(credential)
     return await credential_service.decrypt_with_external(credential)
 
 
@@ -84,5 +121,9 @@ __all__ = [
     "DecryptPurpose",
     "ResolvedCredential",
     "SecretValues",
+    "current_first",
+    "expired_key",
     "open_values",
+    "has_expired",
+    "require_current",
 ]

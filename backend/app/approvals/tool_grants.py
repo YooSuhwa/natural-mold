@@ -34,7 +34,7 @@ from app.guardrails.tool_risk import ToolRiskPolicy, level_of
 from app.models.conversation import Conversation
 from app.models.conversation_tool_grant import ConversationToolGrant
 from app.services import audit_service
-from app.tool_gateway.registry import stored_name
+from app.tool_gateway.registry import runtime_name
 from app.tools.keys import (
     ToolRef,
     agent_ref,
@@ -51,30 +51,6 @@ FILESYSTEM_WRITE_TOOLS: Final = ("write_file", "edit_file")
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
-
-
-def runtime_name(config: dict[str, Any]) -> str:
-    """The name a run gives this tool (``tool_factory`` / ``mcp_tool_loader`` rules)."""
-    from app.agent_runtime.tool_factory import (
-        _safe_tool_name,
-        create_builtin_tool,
-        registry_tool_name,
-    )
-    from app.tools.registry import registry
-
-    if name := stored_name(config):
-        return name
-    key = str(config.get("definition_key") or "")
-    if key == "mcp":
-        return str(config.get("mcp_tool_name") or config.get("name") or "mcp")
-    if key.startswith("builtin:"):
-        tool = create_builtin_tool(key)
-        if tool is not None:
-            return tool.name
-    definition = registry.get(key) if key else None
-    if definition is not None:
-        return registry_tool_name(config, definition)
-    return _safe_tool_name(str(config.get("name") or key or "tool"))
 
 
 async def agent_tools(

@@ -134,12 +134,6 @@ async def test_a_new_tool_cannot_rename_an_existing_one(
 
 
 async def test_mcp_preview_and_lease_preserve_the_remote_name_for_invocation() -> None:
-    async def run() -> str:
-        return "weather"
-
-    async def discover(_key, _config, _inject) -> list[BaseTool]:
-        return [StructuredTool.from_function(coroutine=run, name="forecast", description="Get")]
-
     configs = [
         {
             "definition_key": "mcp",
@@ -155,7 +149,7 @@ async def test_mcp_preview_and_lease_preserve_the_remote_name_for_invocation() -
     ]
     expected = {"forecast_seoul", "forecast_busan"}
     preview = planned_mcp_tools(configs)
-    loaded = await load_selected_mcp_tools_strict(configs, discover=discover)
+    loaded = await load_selected_mcp_tools_strict(configs)
     assert {t.name for t in preview} == expected
     assert {item.tool.name for item in loaded} == expected
     for item in loaded:

@@ -242,22 +242,15 @@ def _guard_implicit_child_retries(
     supplied: list[dict[str, Any]] | None,
     root_middleware: Sequence[AgentMiddleware],
 ) -> list[dict[str, Any]]:
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
+    from app.llm_gateway.middleware import RouteFallbackMiddleware
 
     name = GENERAL_PURPOSE_SUBAGENT["name"]
     if any(child.get("name") == name for child in supplied or ()):
         return normalized
     retries: list[AgentMiddleware] = []
     for mw in root_middleware:
-        if isinstance(mw, DirectStreamRetryMiddleware):
-            retries.append(
-                DirectStreamRetryMiddleware(
-                    fallbacks=[],
-                    max_attempts=mw.max_attempts,
-                    check_authority=mw.check_authority,
-                    initial_delay=mw.initial_delay,
-                )
-            )
+        if isinstance(mw, RouteFallbackMiddleware):
+            retries.append(RouteFallbackMiddleware(fallbacks=[], limits=mw.limits))
         elif mw.name == "EmptyContentRetryMiddleware":
             retries.append(mw)
     return [
@@ -622,6 +615,13 @@ def build_agent_impl(
                         "request and applicable safety policies if they conflict with a note."
                     ),
                 )
+            )
+    if conversation_gate is not None:
+        from app.conversation_gate.observations import OutputObservation, observing
+
+        if observing(conversation_gate):
+            compatible_middleware.insert(
+                0, OutputObservation(conversation_gate, guard.scope if guard else None)
             )
     from app.skills.execution.skill_approval import install
 

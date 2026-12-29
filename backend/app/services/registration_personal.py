@@ -29,6 +29,7 @@ from app.authz.registration_queries import RegistrationOrganization
 from app.authz.resource_lifecycle import apply_lifecycle
 from app.authz.runtime import get_authz
 from app.config import settings
+from app.conversation_gate.policy import new_company_gate_settings
 from app.models.organization import Organization, Tenant
 from app.models.user import User
 from app.services import audit_service
@@ -64,7 +65,7 @@ async def create_personal_tenant(
         slug=f"personal-{tenant_id.hex[:24]}",
         status="active",
         limits=personal_tenant_limits(),
-        settings={"kind": PERSONAL_TENANT_KIND},
+        settings={"kind": PERSONAL_TENANT_KIND, **new_company_gate_settings()},
         secrets_namespace=tenant_secrets_namespace(tenant_id),
         data_keys={},
         created_at=now,

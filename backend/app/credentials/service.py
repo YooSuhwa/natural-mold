@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, assert_never
 
 from sqlalchemy import select
@@ -37,6 +37,7 @@ from app.credentials.mutation_scope import (
     CredentialPatch,
     CredentialScope,
     CredentialTestRecord,
+    accept_credential_version,
     load_scoped_credential,
     manages_for_owner,
     require_actor,
@@ -250,63 +251,14 @@ PROVIDER_TO_DEFINITION_KEY: dict[str, str] = {
 }
 
 
-def is_llm_definition(definition_key: str) -> bool:
-    """True when ``definition_key`` participates in ``_ENV_FALLBACK`` sync."""
+def key_expiry(definition_key: str, expires_on: date | None) -> date | None:
+    if expires_on is not None and definition_key in OAUTH_DEFINITIONS:
+        from app.exceptions import ValidationError
 
-    return definition_key in LLM_DEFINITION_TO_ENV_KEY
-
-
-async def get_provider_keys(
-    db: AsyncSession, *, system_only: bool = False
-) -> dict[str, str | None]:
-    """LLM provider → api_key dict for ``_ENV_FALLBACK`` sync (ADR-013).
-
-    Returns a dict keyed by ``_ENV_FALLBACK`` key (``anthropic``/``openai``/
-    ``google``/``openrouter``). Decrypts each matching credential and extracts
-    the ``api_key`` (or ``token``) field.
-
-    - When ``system_only=True`` only ``is_system=True`` rows are read.
-    - When ``system_only=False`` system rows take precedence; user rows fill
-      gaps. Within the same priority tier the most recently created row wins
-      (``created_at DESC``). Rows that fail to decrypt are skipped with a log.
-
-    Empty / missing entries are omitted from the result so the caller can
-    decide its own fallback policy (typically: don't overwrite existing ENV).
-    """
-
-    stmt = (
-        select(Credential)
-        .where(
-            Credential.definition_key.in_(LLM_DEFINITION_TO_ENV_KEY.keys()),
-            Credential.status == "active",
-            Credential.scope != "tenant",
+        raise ValidationError(
+            "validation_error", "자동 갱신되는 OAuth 연결에는 만료일을 설정할 수 없어요."
         )
-        .order_by(Credential.is_system.desc(), Credential.created_at.desc())
-    )
-    if system_only:
-        stmt = stmt.where(Credential.is_system.is_(True))
-
-    result = await db.execute(stmt)
-    rows = list(result.scalars().all())
-
-    out: dict[str, str | None] = {}
-    for cred in rows:
-        env_key = LLM_DEFINITION_TO_ENV_KEY.get(cred.definition_key)
-        if env_key is None or env_key in out:
-            continue
-        try:
-            payload = await decrypt_with_external(cred)
-        except Exception:
-            logger.exception(
-                "get_provider_keys: failed to decrypt credential %s (%s)",
-                cred.id,
-                cred.definition_key,
-            )
-            continue
-        api_key = payload.get("api_key") or payload.get("token")
-        if api_key:
-            out[env_key] = str(api_key)
-    return out
+    return expires_on
 
 
 async def write_audit_log(
@@ -359,6 +311,8 @@ async def create(
     db: AsyncSession,
     creation: CredentialCreation,
     context: OrgContext | PlatformScope,
+    *,
+    operator_id: uuid.UUID | None = None,
 ) -> Credential:
     """Persist personal scope or an explicitly requested platform credential."""
     match context:
@@ -388,6 +342,7 @@ async def create(
         tenant_id=tenant_id,
         scope=scope,
         definition_key=creation.definition_key,
+        expires_on=key_expiry(creation.definition_key, creation.expires_on),
         allowed_hosts=default_allowed_hosts(creation.definition_key),
         name=creation.name,
         is_shared=creation.is_shared,
@@ -403,11 +358,18 @@ async def create(
     await write_audit_log(
         db,
         credential_id=cred.id,
-        actor_user_id=user_id,
+        actor_user_id=user_id or operator_id,
         action="create",
         source=creation.source,
-        metadata={"definition_key": creation.definition_key},
+        metadata={
+            "definition_key": creation.definition_key,
+            "expires_on": cred.expires_on.isoformat() if cred.expires_on else None,
+        },
     )
+    if cred.expires_on is not None:
+        from app.credentials.expiry_notices import remind_if_due
+
+        await remind_if_due(db, cred)
     return cred
 
 
@@ -428,9 +390,17 @@ async def _require_manager_patch(
         raise credential_secrets_required(sorted(kept))
 
 
-async def update(db: AsyncSession, patch: CredentialPatch, context: CredentialScope) -> Credential:
+async def update(
+    db: AsyncSession,
+    patch: CredentialPatch,
+    context: CredentialScope,
+    *,
+    if_match: str | None = None,
+) -> Credential:
     require_actor(context, patch.actor_user_id)
     credential = await load_scoped_credential(db, patch.credential_id, context)
+    if if_match is not None:
+        accept_credential_version(credential, if_match)
     if manages_for_owner(credential, context):
         await _require_manager_patch(db, credential, patch)
     metadata: dict[str, Any] = {}
@@ -458,6 +428,13 @@ async def update(db: AsyncSession, patch: CredentialPatch, context: CredentialSc
         metadata["data_changed"] = True
     if patch.is_shared is not None:
         credential.is_shared = patch.is_shared
+        metadata["is_shared"] = patch.is_shared
+    if patch.expires_on != "unchanged":
+        metadata["expires_on_before"] = (
+            credential.expires_on.isoformat() if credential.expires_on else None
+        )
+        credential.expires_on = key_expiry(credential.definition_key, patch.expires_on)
+        metadata["expires_on"] = patch.expires_on.isoformat() if patch.expires_on else None
     if patch.status is not None:
         credential.status = patch.status
         metadata["status"] = patch.status
@@ -468,7 +445,7 @@ async def update(db: AsyncSession, patch: CredentialPatch, context: CredentialSc
     ):
         credential.status = "auth_needed"
         metadata["status"] = credential.status
-    if metadata:
+    if metadata or if_match is not None:
         await write_audit_log(
             db,
             credential_id=credential.id,
@@ -480,6 +457,10 @@ async def update(db: AsyncSession, patch: CredentialPatch, context: CredentialSc
     await db.flush([credential])
     if "status" in metadata:
         await sync_local_status(db, credential)
+    if credential.expires_on is not None:
+        from app.credentials.expiry_notices import remind_if_due
+
+        await remind_if_due(db, credential)
     return credential
 
 
@@ -565,9 +546,8 @@ __all__ = [
     "encrypt_data",
     "find_system_by_definition",
     "get_for_user",
-    "get_provider_keys",
     "get_system",
-    "is_llm_definition",
+    "key_expiry",
     "list_audit_logs",
     "list_for_user",
     "list_system",

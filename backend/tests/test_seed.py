@@ -124,3 +124,15 @@ class TestBootstrap:
         assert json.dumps(decrypted, sort_keys=True) == json.dumps(
             {"client_id": "n-id", "client_secret": "n-secret"}, sort_keys=True
         )
+
+
+async def test_gateway_worker_cannot_seed_operator_keys_from_its_environment(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    for key in ("OPENAI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_CSE_ID", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(key, "environment-fixture")
+    rows = await bootstrap_system_credentials(db)
+    assert not any(row.definition_key in {"openai", "anthropic", "google_search"} for row in rows)

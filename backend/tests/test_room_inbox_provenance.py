@@ -14,7 +14,7 @@ from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.room_execution_scope import room_context_for_input
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import admit_unenforced
+from app.conversation_gate.ingress import admit_input
 from app.conversation_gate.policy import GatePolicy, GateScope
 from app.conversation_gate.room_delivery import (
     require_admitted_room_message,
@@ -81,7 +81,7 @@ async def test_web_proof_cannot_authorize_a_room_assignment_receipt(db: AsyncSes
     delivery = await db.scalar(select(RoomDelivery).where(RoomDelivery.input_id == input_id))
     assert delivery is not None
     scope = GateScope.from_context(scene.actor, execution.conversation_id, "inbox", "chat")
-    proof = admit_unenforced(scope, {})
+    _, proof = await admit_input(GatePolicy(scope.tenant_id, "off"), scope, {})
     with pytest.raises(GateRejected) as refused:
         await post_to_inbox(db, RoomAssignmentInput(execution, delivery.id), admitted=proof)
     assert refused.value.reason is GateReason.INVALID_ADMISSION

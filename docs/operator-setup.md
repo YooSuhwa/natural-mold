@@ -268,8 +268,22 @@ bash scripts/run-internal-tls-lane.sh
 
 | 역할 | 접속 설정 | 권한 |
 |------|-----------|------|
-| 마이그레이션 역할 | `MIGRATION_DATABASE_URL` | 모든 테이블 소유자, `BYPASSRLS`(또는 superuser). Alembic과 `rls_activation`만 사용 |
-| 앱 역할 | `DATABASE_URL`, `DATABASE_URL_SYNC` | 소유자가 아님, `NOBYPASSRLS`, superuser/우회 역할의 구성원도 아님. DML 권한만 |
+| 마이그레이션 역할 | `MIGRATION_DATABASE_URL` | 모든 테이블 소유자, `BYPASSRLS`(또는 superuser). 이관과 초기 설정에서만 사용 |
+| 앱 역할 | `DATABASE_URL`, `DATABASE_URL_SYNC` | 소유자가 아님, `NOBYPASSRLS`, superuser/우회 역할의 구성원도 아님. 테이블별 DML과 감사 정리 함수 실행 권한 |
+
+`au01`부터 앱은 `audit_events`에 기록을 추가하고 조회할 수 있습니다. 보관 기간이 지난 기록은
+`purge_audit_events`로, 폐기일이 지난 회사의 기록은 `purge_deleted_tenant_audit`로만 지웁니다.
+역할을 분리하지 않은 로컬 개발 DB에서도 같은 함수를 쓰지만 테이블 소유자의 권한은 유지합니다.
+
+매일 전날까지의 감사 기록을 UTC 날짜와 회사별로 나눠 `AUDIT_ARCHIVE_DIR`에 JSONL로 백업합니다.
+기본 경로는 `DATA_ROOT` 아래 `audit-archive`입니다. 배포할 때는 별도 저장장치를 연결하세요.
+회사별 `audit_retention_days`는 기본 365일이며 90~3650일 사이로 설정할 수 있습니다.
+회사를 폐기할 때는 당일 기록도 백업하고 회사 폴더의 `retention.json`과 폐기 내역에 보관 기간을 남깁니다.
+해당 기간이 지난 회사 파일은 정리하고, 회사에 속하지 않는 `platform` 폴더의 파일은 보존합니다.
+
+`RETENTION_SWEEP_ENABLED=false`여도 백업과 백업 파일 정리는 계속하고 매일 하는 DB 정리는 생략합니다.
+백업에 실패하면 DB 정리나 회사 폐기를 멈춥니다. 저장 공간과 쓰기 권한을 확인하고 손상된 파일이 있다면
+정상 백업으로 복원하세요. 다음 작업에서 빠진 기록을 다시 복사합니다.
 
 체크포인터(`DATABASE_URL_SYNC`)와 APScheduler 작업 저장소는 시작할 때 테이블을 만들려고 합니다. 역할을 분리하면 m92가 마이그레이션 역할로 `checkpoint*`·`apscheduler_jobs` 테이블을 미리 만들고, 앱은 LangGraph 마이그레이션이 모두 기록되어 있으면 `setup()`을 건너뜁니다. 그래서 앱 역할에는 스키마 `CREATE` 권한이 필요 없습니다. LangGraph를 올려 새 체크포인트 마이그레이션이 생기면 앱이 `setup()`을 다시 시도하므로, 업그레이드 전에 마이그레이션 역할로 `alembic upgrade head`를 먼저 실행하거나 그 한 번만 `CREATE` 권한이 있는 역할로 기동합니다.
 
@@ -315,6 +329,23 @@ python -m app.migrations.org_authz_v1.rls_activation audit --file /tmp/moldy-rls
 개인과 신규 회사는 백그라운드 하위 에이전트와 작업 종료 알림을 기본으로 씁니다. 두 기능은 따로 켜고 끕니다. 알림을 꺼도 하위 에이전트의 결과는 맡긴 대화로 돌아옵니다.
 
 ### 9.1 기존 설치 업그레이드
+
+**p01 유료 스킬 평가**
+
+이 버전부터 유료 스킬 평가는 LLM Gateway로만 모델을 호출합니다. 이전 버전에서 접수한 유료 평가가 끝나지 않았으면 `alembic upgrade head`가 데이터를 바꾸지 않고 멈춥니다. 다음 순서로 업그레이드하세요.
+
+1. 새 유료 평가의 접수를 닫습니다. 기본 Compose에서는 `docker compose stop office-gateway`로 웹 화면을 내립니다. 이미 열어 둔 화면은 API 포트(기본 8001)로 바로 접수하므로 이 포트도 방화벽이나 앞단 프록시에서 막습니다. 진행 중인 평가는 API 프로세스에서 실행되므로 API와 워커는 끄지 않습니다. `SKILL_EVALUATION_ENABLED=false`나 회사 정책으로 평가를 끄면 진행 중인 평가까지 실패하므로 이 단계에서는 쓰지 않습니다.
+2. 진행 중인 평가가 끝날 때까지 기다립니다. 다음 명령이 `0`을 출력하면 모두 끝난 상태입니다. 기다리기 어려운 평가는 접수를 닫기 전에 평가 화면에서 취소하세요.
+
+   ```bash
+   docker compose exec postgres psql -U moldy -d moldy -qAt \
+     -c "SET app.scope = 'platform'" \
+     -c "SELECT count(*) FROM skill_evaluation_runs WHERE status IN ('queued', 'running', 'grading') AND run_config->>'v' = '2'"
+   ```
+
+3. 새 버전으로 업그레이드한 뒤 웹 화면과 API 포트를 다시 엽니다. 이전 버전에서 받고 접수하지 않은 견적은 만료되므로 평가 화면에서 다시 받습니다.
+
+마이그레이션이 멈췄다면 이전 버전을 다시 시작하고 2단계부터 진행하세요. 끝난 평가의 결과와 비용 기록은 업그레이드 뒤에도 그대로 볼 수 있습니다.
 
 **i117 기능 기본값**
 

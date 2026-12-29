@@ -304,21 +304,14 @@ async def test_a_handle_the_previous_release_pinned_after_a_refresh_still_matche
     await recheck_resource_connections(db, plan, (previous,), (), ())
 
 
-@pytest.mark.parametrize("version", [1, 2])
-async def test_a_room_takeover_reads_an_expired_token_as_stored(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, version: int
-) -> None:
-    """A Room run's takeover does not refresh the expired token, whatever its pin version.
-    A refused refresh would leave the connection ``auth_needed``, and the room guard would
-    then refuse the next model call (``room_not_found``) without a card, even when the run
-    never calls the tool. The connection stays ``active`` and the tool's own 401 handling
-    answers a call, as a takeover did before."""
+async def _lost_room_run(db: AsyncSession) -> tuple[ConversationRun, Credential]:
+    """A Room run whose worker died. Its agent requires a tool whose token has expired."""
     work = await make_direct_work(db)
     [agent] = work.agents
     tool = await add_tool(db, owner=work.actor.user_id)
     credential = await gmail_credential(db, work.actor.user_id, "expired-token", expires_in=-60)
     tool.credential_id = credential.id
-    db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id))
+    db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id, required=True))
     await db.commit()
     await bind_request_authz(
         direct_work_authz(
@@ -336,16 +329,52 @@ async def test_a_room_takeover_reads_an_expired_token_as_stored(
     intake = await room_context_for_input(db, delivery.input_id)
     claimed = await claim_next_input(db, conversation_id=delivery.conversation_id, context=intake)
     assert claimed is not None
-    run_id = claimed.run.id
     claimed.run.status = "running"
     claim_run_owner(claimed.run, "lost-worker")
     claimed.run.heartbeat_at = utc_now_naive() - timedelta(hours=1)
-    if version == 2:
-        claimed.run.metadata_json = {
-            **(claimed.run.metadata_json or {}),
-            RUNTIME_DIGEST_VERSION: 2,
-        }
     await db.commit()
+    return claimed.run, credential
+
+
+async def _sweep(run_id: UUID) -> None:
+    await recovery.recover_stale_chat_runs(
+        session_factory=TestSession,
+        company_session=lambda _scope: TestSession(),
+        registry=RunTaskRegistry(worker_instance_id="replacement"),
+        stale_before=utc_now_naive() - timedelta(minutes=1),
+        run_id=run_id,
+    )
+
+
+async def test_a_room_run_whose_connection_was_taken_away_ends_without_the_right_to_go_on(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, credential = await _lost_room_run(db)
+    credential.status = "revoked"
+    await db.commit()
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
+    monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
+
+    await _sweep(run.id)
+
+    await db.refresh(run)
+    assert (run.status, run.error_code) == ("failed", "recovery_authority_revoked")
+
+
+@pytest.mark.parametrize("version", [1, 2])
+async def test_a_room_takeover_reads_an_expired_token_as_stored(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    """A Room run's takeover does not refresh the expired token, whatever its pin version.
+    A refused refresh would leave the connection ``auth_needed``, and the room guard would
+    then refuse the next model call (``room_not_found``) without a card, even when the run
+    never calls the tool. The connection stays ``active`` and the tool's own 401 handling
+    answers a call, as a takeover did before."""
+    lost, credential = await _lost_room_run(db)
+    run_id = lost.id
+    if version == 2:
+        lost.metadata_json = {**(lost.metadata_json or {}), RUNTIME_DIGEST_VERSION: 2}
+        await db.commit()
     calls: list[str] = []
 
     async def refuse(_values: dict[str, Any]) -> dict[str, Any]:
@@ -367,13 +396,7 @@ async def test_a_room_takeover_reads_an_expired_token_as_stored(
 
     monkeypatch.setattr(recovery, "resolve_agent_context", observed)
 
-    await recovery.recover_stale_chat_runs(
-        session_factory=TestSession,
-        company_session=lambda _scope: TestSession(),
-        registry=RunTaskRegistry(worker_instance_id="replacement"),
-        stale_before=utc_now_naive() - timedelta(minutes=1),
-        run_id=run_id,
-    )
+    await _sweep(run_id)
 
     run = await db.get_one(ConversationRun, run_id, populate_existing=True)
     assert run.error_code != "recovery_authority_revoked"

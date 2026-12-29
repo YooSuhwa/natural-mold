@@ -34,10 +34,6 @@ def _cfg() -> AgentConfig:
     )
 
 
-async def _never(*_args: Any) -> list[Any]:
-    raise AssertionError("discovery must not run")
-
-
 def _resolver() -> Any:
     return _runtime_preparation_bindings().resolve_runtime_credentials
 
@@ -58,7 +54,7 @@ def _seams() -> dict[str, Callable[[], Awaitable[Any] | Any]]:
         ),
         "_build_mcp_tools": lambda: executor._build_mcp_tools([{"name": "x"}]),
         "load_selected_mcp_tools_strict": lambda: mcp_strict_loader.load_selected_mcp_tools_strict(
-            [], discover=_never
+            []
         ),
         "_load_memory_context": lambda: memory_context._load_memory_context(cfg),
         "get_checkpointer": checkpointer.get_checkpointer,

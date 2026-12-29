@@ -115,18 +115,6 @@ async def setup_db():
 
 
 @pytest.fixture
-def legacy_mcp_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Exercise the explicit fallback for discovery, cache and pre-catalog fixtures."""
-    monkeypatch.setattr(
-        settings,
-        "tool_gateway_executors",
-        ",".join(
-            kind for kind in settings.tool_gateway_executors.split(",") if kind.strip() != "mcp"
-        ),
-    )
-
-
-@pytest.fixture
 def automatic_web_protection(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.config import settings
 
@@ -148,6 +136,22 @@ async def unconfigured_company(db: AsyncSession) -> None:
         if key not in {SETTINGS_KEY, WEB_PUBLISHED_KEY}
     }
     await db.commit()
+
+
+@pytest.fixture
+def new_company(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Create the unit company with the settings sign-up gives, input inspection included."""
+    from app.conversation_gate.policy import new_company_gate_settings
+    from tests.authz import unit_scope_fixture
+
+    monkeypatch.setattr(unit_scope_fixture, "legacy_chat_settings", new_company_gate_settings)
+
+
+@pytest.fixture(params=["inspection_off", "new_company"])
+def each_company(request: pytest.FixtureRequest) -> None:
+    """Run the test in a company that opted out of input inspection and in a new one."""
+    if request.param == "new_company":
+        request.getfixturevalue("new_company")
 
 
 @pytest.fixture(autouse=True)
@@ -225,7 +229,7 @@ def _patch_conversation_run_worker_session(monkeypatch):
     monkeypatch.setattr("app.services.tool_connection_wait_open.async_session", TestSession)
     from app.database import platform_session
     from app.guardrails import model_settings
-    from app.llm_gateway import health, registry
+    from app.llm_gateway import health, registry, reserved
 
     monkeypatch.setattr(
         health,
@@ -238,6 +242,7 @@ def _patch_conversation_run_worker_session(monkeypatch):
         lambda reason: platform_session(reason, maker=TestSession),
     )
     from app.agent_runtime import chat_steer_middleware
+    from app.conversation_gate import observations as gate_observations
     from app.database import tenant_session
     from app.guardrails import events as guardrail_events
     from app.guardrails import pseudonyms as guardrail_pseudonyms
@@ -247,7 +252,9 @@ def _patch_conversation_run_worker_session(monkeypatch):
 
     for module in (
         registry,
+        reserved,
         guardrail_events,
+        gate_observations,
         guardrail_pseudonyms,
         jobs_router,
         mcp_decisions,

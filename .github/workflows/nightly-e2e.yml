@@ -157,6 +157,7 @@ jobs:
               - e2e/document-artifact-viewers.spec.ts
               - e2e/auth.spec.ts
               - e2e/org-switch-isolation.spec.ts
+              - e2e/gateway-controls-new-company.spec.ts
           - name: protected-webkit
             project: scripted-protected-webkit
             controls:

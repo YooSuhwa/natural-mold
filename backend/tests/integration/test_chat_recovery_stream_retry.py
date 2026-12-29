@@ -15,11 +15,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 from app.agent_runtime.runtime_component_builder import _build_model_candidates
 from app.agent_runtime.stream_retry_authority import check_stream_attempt
 from app.authz.conversation_run_scope import RunConversationTarget, RunExecutionTarget
 from app.database import tenant_session
+from app.llm_gateway.lifetime import model_lifetime
 from app.models.conversation_run import ConversationRun
 from app.services import conversation_run_service, conversation_stream_service, trace_storage
 from app.services.conversation_run_delivery import _publish_error
@@ -39,6 +39,7 @@ from tests.agent_runtime.test_direct_stream_retry import (
     _error,
     _messages,
     _stream,
+    authorized_routes,
 )
 from tests.agent_runtime.test_direct_stream_retry import gateway as gateway
 from tests.authz.unit_scope_fixture import unit_context
@@ -102,6 +103,7 @@ async def _ready_replacement(
             replacement.close()
 
 
+@model_lifetime()
 async def test_gateway_retry_fences_replaced_worker_before_second_send(
     gateway: Gateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -151,9 +153,7 @@ async def test_gateway_retry_fences_replaced_worker_before_second_send(
             await check_stream_attempt()
 
         models = _build_model_candidates(_config())
-        middleware = DirectStreamRetryMiddleware(
-            fallbacks=models[1:], initial_delay=0, check_authority=admission
-        )
+        middleware = authorized_routes(models, admission)
         graph = create_agent(model=models[0], middleware=[middleware], checkpointer=InMemorySaver())
         config = {"configurable": {"thread_id": str(conversation_id)}}
 

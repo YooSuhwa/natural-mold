@@ -30,6 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/shared/empty-state'
 import { ResourcePage, ResourcePanel } from '@/components/shared/resource-layout'
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
+import { OrganizationActivity } from '@/components/usage/organization-activity'
 import { SpendLineChart } from '@/components/usage/spend-line-chart'
 import { SpendBarChart } from '@/components/usage/spend-bar-chart'
 import { formatDisplayNumber } from '@/lib/utils/display-format'
@@ -368,6 +369,7 @@ export default function UsagePage() {
             </div>
           )}
         </SettingsSectionCard>
+        <OrganizationActivity range={range} />
       </ResourcePage>
     </SettingsShell>
   )

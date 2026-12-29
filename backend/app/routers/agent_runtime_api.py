@@ -461,7 +461,7 @@ async def _run_wait_response(
                 context=principal.context,
                 public_run_id=run.public_id,
                 config=cfg,
-                messages=messages,
+                messages=list((run.input or {})["messages"]),
                 api_run_id=run.id,
                 approval=runtime_service.approval_mode(deployment, native_wait=native),
             )
@@ -688,7 +688,7 @@ async def _run_stream_response(
         context=principal.context,
         public_run_id=run.public_id,
         config=cfg,
-        messages=messages,
+        messages=list((run.input or {})["messages"]),
     )
 
     await _record_agent_api_run_audit(
@@ -776,7 +776,7 @@ async def _run_openai_stream_response(
         context=principal.context,
         public_run_id=run.public_id,
         config=cfg,
-        messages=messages,
+        messages=list((run.input or {})["messages"]),
     )
 
     async def generator() -> AsyncGenerator[str, None]:

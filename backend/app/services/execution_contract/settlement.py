@@ -126,7 +126,7 @@ async def _ledger(
             agent_id=actor.actor_agent_id,
             date=line.occurred_on,
             event_id=line.event_id,
-            model_id=call.model_id if call else None,
+            model_id=(call.model_id if call else None) or attempt.model_id,
             cost_usd=line.amount * direction,
             tokens_in=call.tokens_in if call else 0,
             tokens_out=call.tokens_out if call else 0,
@@ -134,6 +134,8 @@ async def _ledger(
         )
         await write_daily_spend(db, [entry])
         spend = await db.get(SpendEvent, pk, with_for_update=True, populate_existing=True)
+        if spend:
+            spend.purpose = attempt.purpose
     if not spend:
         raise ContractError("missing_receipt")
     payload = spend.payload or {}

@@ -148,11 +148,13 @@ def _predicate(
     return or_(own, and_(table.c.tenant_id.is_(None), or_(*owning))) if owning else own
 
 
-def company_tables(tenant_id: UUID) -> list[CompanyTable]:
+def company_tables(tenant_id: UUID, *, for_purge: bool = False) -> list[CompanyTable]:
     """Every company-scoped table with its row predicate, parents first."""
     known: dict[str, ColumnElement[bool]] = {}
     found: list[CompanyTable] = []
     for table in metadata().sorted_tables:
+        if for_purge and table.name == "audit_events":
+            continue
         where = _predicate(table, tenant_id, known)
         if where is not None:
             known[table.name] = where
@@ -183,7 +185,7 @@ def inbound_references(tenant_id: UUID, tables: list[CompanyTable]) -> list[Inbo
     known = {item.table.name: item.where for item in tables}
     found: list[Inbound] = []
     for table in metadata().sorted_tables:
-        if table.name == ROOT:
+        if table.name in {ROOT, "audit_events"}:
             continue
         outside = _outside_rows(table, tenant_id, known)
         if outside is None:

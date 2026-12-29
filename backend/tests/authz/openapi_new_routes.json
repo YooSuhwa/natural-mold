@@ -9718,6 +9718,109 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/gate-feedback": {
+      "get": {
+        "operationId": "list_gate_reviews_api_conversations__conversation_id__gate_feedback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateReviewItems"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Gate Reviews",
+        "tags": [
+          "conversation-gate"
+        ]
+      },
+      "post": {
+        "operationId": "submit_gate_feedback_api_conversations__conversation_id__gate_feedback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GateFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Gate Feedback",
+        "tags": [
+          "conversation-gate"
+        ]
+      }
+    },
     "/api/conversations/{conversation_id}/goal": {
       "get": {
         "operationId": "read_conversation_goal_api_conversations__conversation_id__goal_get",
@@ -13154,6 +13257,16 @@
             "schema": {
               "format": "uuid",
               "title": "Credential Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "If-Match",
               "type": "string"
             }
           }
@@ -24028,6 +24141,311 @@
         ]
       }
     },
+    "/api/orgs/{org_id}/usage/approvals": {
+      "get": {
+        "operationId": "get_org_approvals_api_orgs__org_id__usage_approvals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive start date.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Inclusive end date (default: today).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (default: today).",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgApprovalsPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Org Approvals",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/usage/attempts": {
+      "get": {
+        "operationId": "get_org_attempts_api_orgs__org_id__usage_attempts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Kind"
+            }
+          },
+          {
+            "description": "Inclusive start date.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Inclusive end date (default: today).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (default: today).",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgAttemptsPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Org Attempts",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/usage/calls": {
+      "get": {
+        "operationId": "get_org_calls_api_orgs__org_id__usage_calls_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "purpose",
+              "enum": [
+                "purpose",
+                "model",
+                "day"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive start date.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Inclusive end date (default: today).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (default: today).",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgCallsPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Org Calls",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
     "/api/orgs/{org_id}/usage/members": {
       "get": {
         "operationId": "get_org_usage_by_member_api_orgs__org_id__usage_members_get",
@@ -24104,6 +24522,87 @@
           }
         },
         "summary": "Get Org Usage By Member",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/usage/tools": {
+      "get": {
+        "operationId": "get_org_tools_api_orgs__org_id__usage_tools_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive start date.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Inclusive end date (default: today).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (default: today).",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgToolsPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Org Tools",
         "tags": [
           "organization administration"
         ]
@@ -33306,6 +33805,16 @@
               "title": "Credential Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "If-Match",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -33886,6 +34395,50 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/agent-register": {
+      "get": {
+        "operationId": "download_agent_register_api_tenants__tenant_id__agent_register_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Agent Register",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/audit-events": {
       "get": {
         "operationId": "list_tenant_audit_events_api_tenants__tenant_id__audit_events_get",
@@ -34383,6 +34936,49 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/conversation-gate/summary": {
+      "get": {
+        "operationId": "get_gate_summary_api_tenants__tenant_id__conversation_gate_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateObservationSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Gate Summary",
+        "tags": [
+          "conversation-gate"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/credentials": {
       "get": {
         "operationId": "get_company_credentials_api_tenants__tenant_id__credentials_get",
@@ -34547,6 +35143,22 @@
               "format": "uuid",
               "title": "Credential Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
             }
           }
         ],
@@ -54826,6 +55438,18 @@
           "title": "Definition Key",
           "type": "string"
         },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
+        },
         "is_shared": {
           "default": false,
           "title": "Is Shared",
@@ -55159,6 +55783,18 @@
           "title": "Definition Key",
           "type": "string"
         },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
+        },
         "field_keys": {
           "items": {
             "type": "string"
@@ -55349,6 +55985,18 @@
             }
           ],
           "title": "Data"
+        },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
         },
         "is_shared": {
           "anyOf": [
@@ -57881,6 +58529,200 @@
         "arguments"
       ],
       "title": "FunctionCall",
+      "type": "object"
+    },
+    "GateFeedbackRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "audit_event_id": {
+          "format": "uuid",
+          "title": "Audit Event Id",
+          "type": "string"
+        },
+        "correct": {
+          "title": "Correct",
+          "type": "boolean"
+        },
+        "entity": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Entity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "audit_event_id",
+        "entity",
+        "correct"
+      ],
+      "title": "GateFeedbackRequest",
+      "type": "object"
+    },
+    "GateObservationDay": {
+      "properties": {
+        "confirmed_count": {
+          "default": 0,
+          "title": "Confirmed Count",
+          "type": "integer"
+        },
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        },
+        "entity": {
+          "title": "Entity",
+          "type": "string"
+        },
+        "false_positive_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "False Positive Rate"
+        },
+        "incorrect_count": {
+          "default": 0,
+          "title": "Incorrect Count",
+          "type": "integer"
+        },
+        "inputs": {
+          "default": 0,
+          "title": "Inputs",
+          "type": "integer"
+        },
+        "outputs": {
+          "default": 0,
+          "title": "Outputs",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "date",
+        "entity"
+      ],
+      "title": "GateObservationDay",
+      "type": "object"
+    },
+    "GateObservationSummary": {
+      "properties": {
+        "can_enforce": {
+          "title": "Can Enforce",
+          "type": "boolean"
+        },
+        "confirmed_count": {
+          "title": "Confirmed Count",
+          "type": "integer"
+        },
+        "days": {
+          "title": "Days",
+          "type": "integer"
+        },
+        "false_positive_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "False Positive Rate"
+        },
+        "incorrect_count": {
+          "title": "Incorrect Count",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/GateObservationDay"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "review_required": {
+          "title": "Review Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "days",
+        "items",
+        "confirmed_count",
+        "incorrect_count",
+        "false_positive_rate",
+        "can_enforce",
+        "review_required"
+      ],
+      "title": "GateObservationSummary",
+      "type": "object"
+    },
+    "GateReviewItem": {
+      "properties": {
+        "audit_event_id": {
+          "format": "uuid",
+          "title": "Audit Event Id",
+          "type": "string"
+        },
+        "correct": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Correct"
+        },
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "entity": {
+          "title": "Entity",
+          "type": "string"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "updated_at",
+        "audit_event_id",
+        "message_id",
+        "entity",
+        "count",
+        "correct"
+      ],
+      "title": "GateReviewItem",
+      "type": "object"
+    },
+    "GateReviewItems": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/GateReviewItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "GateReviewItems",
       "type": "object"
     },
     "GitHub": {
@@ -70436,6 +71278,298 @@
       "title": "OrgAgentUsagePage",
       "type": "object"
     },
+    "OrgApprovalUsage": {
+      "properties": {
+        "approved": {
+          "title": "Approved",
+          "type": "integer"
+        },
+        "asked": {
+          "title": "Asked",
+          "type": "integer"
+        },
+        "expired": {
+          "title": "Expired",
+          "type": "integer"
+        },
+        "p50_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P50 Seconds"
+        },
+        "rejected": {
+          "title": "Rejected",
+          "type": "integer"
+        },
+        "risk_tier": {
+          "title": "Risk Tier",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "risk_tier",
+        "asked",
+        "approved",
+        "rejected",
+        "expired",
+        "p50_seconds"
+      ],
+      "title": "OrgApprovalUsage",
+      "type": "object"
+    },
+    "OrgApprovalsPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/OrgApprovalUsage"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "OrgApprovalsPage",
+      "type": "object"
+    },
+    "OrgAttempt": {
+      "properties": {
+        "cost_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Source"
+        },
+        "error_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Kind"
+        },
+        "first_token_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "First Token Ms"
+        },
+        "http_status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Http Status"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "provider_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Provider Request Id"
+        },
+        "purpose": {
+          "title": "Purpose",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "transport": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Transport"
+        }
+      },
+      "required": [
+        "run_id",
+        "purpose",
+        "model",
+        "transport",
+        "status",
+        "error_kind",
+        "http_status",
+        "provider_request_id",
+        "first_token_ms",
+        "cost_source"
+      ],
+      "title": "OrgAttempt",
+      "type": "object"
+    },
+    "OrgAttemptsPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/OrgAttempt"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Cursor"
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "title": "OrgAttemptsPage",
+      "type": "object"
+    },
+    "OrgCallUsage": {
+      "properties": {
+        "cache_read_tokens": {
+          "title": "Cache Read Tokens",
+          "type": "integer"
+        },
+        "calls": {
+          "title": "Calls",
+          "type": "integer"
+        },
+        "cost_usd": {
+          "title": "Cost Usd",
+          "type": "number"
+        },
+        "failed": {
+          "title": "Failed",
+          "type": "integer"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "p50_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P50 Ms"
+        },
+        "p95_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P95 Ms"
+        },
+        "sends": {
+          "title": "Sends",
+          "type": "integer"
+        },
+        "unknown_cost_calls": {
+          "title": "Unknown Cost Calls",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "key",
+        "calls",
+        "sends",
+        "failed",
+        "cost_usd",
+        "unknown_cost_calls",
+        "cache_read_tokens",
+        "p50_ms",
+        "p95_ms"
+      ],
+      "title": "OrgCallUsage",
+      "type": "object"
+    },
+    "OrgCallsPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/OrgCallUsage"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total_cost_usd": {
+          "title": "Total Cost Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "total_cost_usd"
+      ],
+      "title": "OrgCallsPage",
+      "type": "object"
+    },
     "OrgMemberDefaultUpdate": {
       "additionalProperties": false,
       "properties": {
@@ -71013,6 +72147,79 @@
         "policy"
       ],
       "title": "OrgRetentionWrite",
+      "type": "object"
+    },
+    "OrgToolUsage": {
+      "properties": {
+        "calls": {
+          "title": "Calls",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "p50_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P50 Ms"
+        },
+        "refused": {
+          "title": "Refused",
+          "type": "integer"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resource Key"
+        },
+        "success": {
+          "title": "Success",
+          "type": "integer"
+        },
+        "unknown": {
+          "title": "Unknown",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "resource_key",
+        "name",
+        "calls",
+        "success",
+        "refused",
+        "unknown",
+        "p50_ms"
+      ],
+      "title": "OrgToolUsage",
+      "type": "object"
+    },
+    "OrgToolsPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/OrgToolUsage"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "OrgToolsPage",
       "type": "object"
     },
     "OrgUsageSummary": {
@@ -88121,6 +89328,18 @@
           "title": "Definition Key",
           "type": "string"
         },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
+        },
         "name": {
           "maxLength": 200,
           "minLength": 1,
@@ -88168,6 +89387,18 @@
             }
           ],
           "title": "Data"
+        },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
         },
         "name": {
           "anyOf": [
@@ -88220,6 +89451,18 @@
         "definition_key": {
           "title": "Definition Key",
           "type": "string"
+        },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
         },
         "field_keys": {
           "items": {

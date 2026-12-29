@@ -21,6 +21,7 @@ from app.authz.credential_binding_scope import (
 )
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.credentials.boundary import has_expired
 from app.models.connection_profile import ConnectionProfile
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
@@ -225,7 +226,7 @@ async def _connection(
             )
     if credential_id is None:
         return None, None, None
-    stmt = select(Credential.name, Credential.updated_at).where(
+    stmt = select(Credential).where(
         Credential.id == credential_id,
         or_(
             Credential.tenant_id == scope.tenant_id,
@@ -236,8 +237,8 @@ async def _connection(
         stmt = stmt.where(
             private_scope_predicate(Credential, replace(actor, user_id=scope.account_id))
         )
-    row = (await db.execute(stmt)).one_or_none()
-    if row is None:
+    row = await db.scalar(stmt.execution_options(populate_existing=True))
+    if row is None or has_expired(row):
         return str(credential_id), None, None
     revision = _fingerprint(f"{credential_id}:{row.updated_at.isoformat()}")
     return str(account or credential_id), revision, (label or row.name)[:80]

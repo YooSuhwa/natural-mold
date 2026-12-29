@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -19,6 +21,7 @@ from app.authz.company_catalog import CREDENTIAL_ORGS_KEY, with_designation
 from app.authz.org_context import OrgContext
 from app.llm_gateway.registry import apply_bindings, resolve_chat_key
 from app.models.agent import Agent
+from app.models.credential import Credential
 from app.models.llm_route import LlmRoute
 from app.models.model import Model
 from app.models.organization import Tenant
@@ -202,6 +205,47 @@ async def test_prepared_route_rechecks_version_before_sending(
         assert not wire.sent
 
 
+@pytest.mark.parametrize("owner", ["registered route", "person", "company"])
+async def test_a_key_that_expires_during_a_run_is_not_sent(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, owner: str
+) -> None:
+    from app.agent_runtime.runtime.models import _build_model_candidates
+    from app.credentials import boundary
+    from app.exceptions import AppError
+    from app.llm_gateway.lifetime import model_lifetime
+    from tests.agent_runtime.test_company_llm_credential import _company_key, _personal_key
+    from tests.llm_gateway.fakes import ANSWERS, Notes, Provider
+
+    notes = Notes()
+    monkeypatch.setattr("app.llm_gateway.credentials.PostgresLedger", lambda **_: notes)
+    monkeypatch.setitem(ANSWERS, "api", ANSWERS["openai"])
+    agent, access, model = await actors(db)
+    if owner == "registered route":
+        route = await add_route(db, model, "last-day", 1)
+        key = await db.get_one(Credential, route.credential_id)
+    elif owner == "person":
+        key = await _personal_key(db, "sk-last-day")
+        agent.llm_credential_id, agent.llm_credential = key.id, key
+    else:
+        key = await _company_key(db, "sk-last-day", orgs=(TEST_ORG_ID,))
+        model.default_credential_id = key.id
+    key.expires_on = datetime.now(UTC).date() + timedelta(days=1)
+    await db.commit()
+    cfg = await configured(db, agent, access, model)
+    cfg.resolved_model_credential_id = str(key.id)
+    wire = Provider("ok").install(monkeypatch)
+    later = SimpleNamespace(now=lambda zone: datetime.now(zone) + timedelta(days=2))
+    async with model_lifetime():
+        main = _build_model_candidates(cfg)[0]
+        await main.ainvoke("hi")
+        assert len(wire.sent) == 1
+        monkeypatch.setattr(boundary, "datetime", later)
+        with pytest.raises(AppError) as refused:
+            await main.ainvoke("hi")
+    assert (refused.value.code, refused.value.status) == ("credential_expired", 403)
+    assert len(wire.sent) == 1
+
+
 async def test_room_rechecks_every_registered_key_and_route(db: AsyncSession) -> None:
     from app.agent_runtime.room_model_connections import (
         recheck_model_connections,
@@ -249,7 +293,7 @@ async def test_single_service_call_picks_first_healthy_authorized_route(
     for _ in range(5):
         await RouteHealth().record(route, Failure(LLMErrorKind.AUTH, status=401))
     wire = Provider(401).install(monkeypatch)
-    async with auxiliary_chat(spec, route, enabled=True, ledger=NullLedger()) as chat:
+    async with auxiliary_chat(spec, route, ledger=NullLedger()) as chat:
         with pytest.raises(openai.AuthenticationError):
             await chat.ainvoke("hi")
     assert [headers["authorization"] for _, _, headers in wire.sent] == ["Bearer second"]

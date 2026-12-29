@@ -73,6 +73,7 @@ class TenantCredentialCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     data: dict[str, JsonValue]
     allowed_org_ids: OrgIds = Field(default_factory=list, max_length=500)
+    expires_on: date | None = None
 
 
 class TenantCredentialUpdate(BaseModel):
@@ -81,6 +82,7 @@ class TenantCredentialUpdate(BaseModel):
     data: dict[str, JsonValue] | None = None
     status: Literal["active", "disabled"] | None = None
     allowed_org_ids: OrgIds | None = Field(default=None, max_length=500)
+    expires_on: date | None = None
 
 
 class TenantCredentialView(BaseModel):
@@ -95,6 +97,7 @@ class TenantCredentialView(BaseModel):
     allowed_org_ids: OrgIds
     created_at: datetime
     updated_at: datetime
+    expires_on: date | None = None
 
 
 class TenantCatalogItemView(BaseModel):

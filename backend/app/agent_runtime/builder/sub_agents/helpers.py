@@ -8,7 +8,6 @@ prompt_generator)가 공유하는 패턴을 추출한다.
 
 from __future__ import annotations
 
-import asyncio
 import functools
 import json
 import logging
@@ -24,12 +23,11 @@ from langgraph.config import get_config
 from langgraph.constants import TAG_NOSTREAM
 
 from app.agent_runtime.message_utils import content_to_text
-from app.agent_runtime.model_factory import create_chat_model
 from app.agent_runtime.run_secrets import add_run_secrets, collect_url_userinfo
 from app.agent_runtime.runtime.model_response_content import hit_output_limit
 from app.database import async_session, platform_session
 from app.llm_gateway.contracts import CallSpec
-from app.llm_gateway.credentials import gateway_enabled
+from app.llm_gateway.credentials import scripted_chat
 from app.llm_gateway.guard import GatewayGuard
 from app.llm_gateway.lifetime import model_lifetime
 from app.llm_gateway.middleware import invoke_with_fallback
@@ -60,11 +58,6 @@ def load_prompt(filename: str) -> str | None:
     except FileNotFoundError:
         logger.warning("Prompt file not found: %s, using fallback", path)
         return None
-
-
-_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 529}
-_API_MAX_RETRIES = 2
-_API_RETRY_DELAY = 2.0
 
 
 def strip_code_fences(text: str) -> str:
@@ -98,12 +91,7 @@ async def _system_model(role: str) -> BaseChatModel:
             run_id=UUID(config["moldy_run_id"]) if config.get("moldy_run_id") else None,
         )
         return role_model(spec, route)
-    return create_chat_model(
-        resolved.provider,
-        resolved.model_name,
-        api_key=resolved.api_key,
-        base_url=resolved.base_url,
-    )
+    return scripted_chat(resolved.provider, resolved.model_name)
 
 
 async def _get_builder_model() -> BaseChatModel:
@@ -119,15 +107,6 @@ async def _get_fallback_model() -> BaseChatModel | None:
         return None
 
 
-def _is_retryable(exc: Exception) -> bool:
-    """재시도 가능한 API 에러인지 판별한다."""
-    status = getattr(exc, "status_code", None)
-    if status and status in _RETRYABLE_STATUS_CODES:
-        return True
-    exc_name = type(exc).__name__.lower()
-    return any(k in exc_name for k in ("overloaded", "ratelimit", "timeout"))
-
-
 async def _invoke_with_api_retry(
     model: BaseChatModel,
     messages: list,
@@ -140,10 +119,8 @@ async def _invoke_with_api_retry(
     async def send(candidate: BaseChatModel) -> Any:
         return await candidate.ainvoke(messages, config=invoke_config, stream=False)
 
-    if gateway_enabled("builder"):
-        choices = [fallback] if fallback is not None and _different(model, fallback) else []
-        return await invoke_with_fallback(model, choices, send)
-    return await _legacy_invoke(model, messages, invoke_config, fallback)
+    choices = [fallback] if fallback is not None and _different(model, fallback) else []
+    return await invoke_with_fallback(model, choices, send)
 
 
 def _different(primary: BaseChatModel, fallback: BaseChatModel) -> bool:
@@ -152,40 +129,6 @@ def _different(primary: BaseChatModel, fallback: BaseChatModel) -> bool:
     if isinstance(first, GatewayGuard) and isinstance(next_route, GatewayGuard):
         return first.route.key != next_route.route.key
     return primary is not fallback
-
-
-async def _legacy_invoke(
-    model: BaseChatModel,
-    messages: list,
-    invoke_config: RunnableConfig,
-    fallback: BaseChatModel | None,
-) -> Any:
-    last_exc: Exception | None = None
-    for attempt in range(_API_MAX_RETRIES):
-        try:
-            return await model.ainvoke(messages, config=invoke_config, stream=False)
-        except Exception as exc:
-            if not _is_retryable(exc):
-                raise
-            last_exc = exc
-            logger.warning(
-                "API call failed (attempt %d/%d): %s",
-                attempt + 1,
-                _API_MAX_RETRIES,
-                type(exc).__name__,
-            )
-            if attempt < _API_MAX_RETRIES - 1:
-                await asyncio.sleep(_API_RETRY_DELAY * (attempt + 1))
-
-    if fallback:
-        logger.info("Falling back to system text_fallback model")
-        try:
-            return await fallback.ainvoke(messages, config=invoke_config, stream=False)
-        except Exception as fallback_exc:
-            logger.error("Fallback model also failed: %s", type(fallback_exc).__name__)
-            raise fallback_exc from last_exc
-
-    raise last_exc  # type: ignore[misc]
 
 
 def written_in_korean(user_request: str) -> bool:
@@ -255,58 +198,22 @@ async def invoke_for_text(
     task_description: str,
     *,
     min_length: int = 500,
-    retry_suffix_template: str = (
-        "\n\n[시스템] 이전 응답이 너무 짧았습니다 ({char_count}자). "
-        "2000~5000자 범위로 작성해주세요."
-    ),
-    max_retries: int = 2,
 ) -> str | None:
-    """텍스트로 만든 프롬프트를 받는다. 게이트웨이 경로에서 잘린 답은 사용하지 않는다.
-
-    Args:
-        system_prompt: 시스템 프롬프트
-        task_description: 사용자 메시지
-        min_length: 최소 응답 길이 (이하이면 재시도)
-        retry_suffix_template: 재시도 시 추가할 문자열 ({char_count} 치환)
-        max_retries: 최대 시도 횟수
-
-    Returns:
-        텍스트 응답. 마지막 시도까지 출력 한도에서 잘리면 None.
-    """
+    """A short answer is usable, a truncated one is discarded."""
     model = await _get_builder_model()
     fallback = await _get_fallback_model()
-    description = task_description
-
-    if gateway_enabled("builder"):
-        max_retries = min(max_retries, 1)
-    for attempt in range(max_retries):
-        response = await _invoke_with_api_retry(
-            model,
-            [
-                {"role": "system", "content": system_prompt},
-                HumanMessage(content=description),
-            ],
-            fallback=fallback,
-        )
-        prompt_text = content_to_text(response.content).strip()
-
-        if hit_output_limit(response):
-            logger.warning("Generated text was cut at the output limit (attempt %d)", attempt + 1)
-            description += (
-                "\n\n[시스템] 이전 응답이 출력 한도에서 잘렸습니다. 더 짧게 작성해주세요."
-            )
-            continue
-
-        char_count = len(prompt_text)
-        if char_count < min_length:
-            logger.warning(
-                "Generated text too short (%d chars, attempt %d)",
-                char_count,
-                attempt + 1,
-            )
-            if attempt < max_retries - 1:
-                description += retry_suffix_template.format(char_count=char_count)
-                continue
-        return prompt_text
-
-    return None
+    response = await _invoke_with_api_retry(
+        model,
+        [
+            {"role": "system", "content": system_prompt},
+            HumanMessage(content=task_description),
+        ],
+        fallback=fallback,
+    )
+    if hit_output_limit(response):
+        logger.warning("Generated text was cut at the output limit")
+        return None
+    prompt_text = content_to_text(response.content).strip()
+    if len(prompt_text) < min_length:
+        logger.warning("Generated text too short (%d chars)", len(prompt_text))
+    return prompt_text

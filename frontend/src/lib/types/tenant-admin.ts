@@ -188,6 +188,7 @@ export interface TenantModelUpdate extends TenantModelLifecycle {
 }
 
 export interface TenantCredential {
+  expires_on?: string | null
   id: string
   definition_key: string
   name: string
@@ -199,6 +200,7 @@ export interface TenantCredential {
 }
 
 export interface TenantCredentialCreate {
+  expires_on?: string | null
   definition_key: string
   name: string
   data: Record<string, unknown>
@@ -206,6 +208,7 @@ export interface TenantCredentialCreate {
 }
 
 export interface TenantCredentialUpdate {
+  expires_on?: string | null
   name?: string
   data?: Record<string, unknown>
   status?: 'active' | 'disabled'

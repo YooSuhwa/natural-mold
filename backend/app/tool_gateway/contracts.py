@@ -26,6 +26,7 @@ class ToolDescriptor:
     destination_fingerprint: str
     risk: ToolRiskMetadata
     account_kind: Literal["none", "shared", "per_user", "provider"]
+    connection_requirement: Mapping[str, Any] | None = field(default=None, repr=False, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

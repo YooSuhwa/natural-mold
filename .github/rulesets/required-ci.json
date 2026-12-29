@@ -33,6 +33,14 @@
             "integration_id": 15368
           },
           {
+            "context": "codeql",
+            "integration_id": 15368
+          },
+          {
+            "context": "dependency-review",
+            "integration_id": 15368
+          },
+          {
             "context": "external-services",
             "integration_id": 15368
           },
@@ -42,6 +50,10 @@
           },
           {
             "context": "pr-scripted-smoke",
+            "integration_id": 15368
+          },
+          {
+            "context": "secret-hygiene",
             "integration_id": 15368
           }
         ]

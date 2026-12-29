@@ -19,7 +19,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,10 +65,15 @@ from app.workflows.definition import (
     TransformNode,
     WorkflowDefinition,
     WorkflowInput,
+    agent_uses,
 )
 from app.workflows.pins import agent_fingerprints
 from app.workflows.service import agent_issues, agent_node_issues, get_workflow, parse_definition
 from app.workflows.values import agent_prompt, evaluate, field_value, render, resolve, switch_case
+
+if TYPE_CHECKING:
+    from app.conversation_gate.ingress import Admitted
+    from app.conversation_gate.policy import Sender
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +126,34 @@ def input_problems(inputs: list[WorkflowInput], raw: dict[str, Any]) -> list[dic
     return problems
 
 
+async def _checked_inputs(
+    db: AsyncSession,
+    context: OrgContext,
+    workflow_id: uuid.UUID,
+    inputs: dict[str, Any],
+    sender: Sender,
+) -> tuple[dict[str, Any], Admitted]:
+    from app.conversation_gate.ingress import admit_input
+    from app.conversation_gate.policy import GateScope, current_web_ingress_policy
+
+    source = "webhook" if sender == "webhook" else "workflow"
+    return await admit_input(
+        await current_web_ingress_policy(db, context.tenant_id),
+        GateScope.from_context(context, workflow_id, "input", source, sender=sender),
+        inputs,
+    )
+
+
+async def started_with(
+    db: AsyncSession, context: OrgContext, run: WorkflowRun, inputs: dict[str, Any]
+) -> bool:
+    """Whether a chat's tool call started ``run``, which keeps private inputs masked."""
+    if run.input == inputs:
+        return True
+    checked, _ = await _checked_inputs(db, context, run.workflow_id, inputs, "agent")
+    return run.input == checked
+
+
 async def start_run(
     db: AsyncSession,
     context: OrgContext,
@@ -160,6 +193,26 @@ async def start_run(
         )
     await _check_agents(db, context, definition, version)
     files = await _input_files(db, context, definition.inputs, inputs)
+    sender: Sender = "user"
+    if parent:
+        sender = (
+            "webhook"
+            if parent.get("webhook_id")
+            else "system"
+            if parent.get("schedule_id")
+            else "agent"
+        )
+    named = {**inputs, **{name: item["filename"] for name, item in files.items()}}
+    accepted, proof = await _checked_inputs(db, context, workflow_id, named, sender)
+    if sender == "webhook":
+        from app.guardrails.checkpoint_input import require_unattended_input
+
+        recipients: set[uuid.UUID | None] = {
+            uuid.UUID(use.agent_id) for use in agent_uses(definition.nodes)
+        }
+        if any(isinstance(node, LlmNode) for node in definition.nodes):
+            recipients.add(None)
+        await require_unattended_input(db, context.tenant_id, recipients, accepted)
     run = WorkflowRun(
         workflow_id=workflow.id,
         version_id=version.id,
@@ -167,9 +220,9 @@ async def start_run(
         org_id=workflow.org_id,
         tenant_id=workflow.tenant_id,
         status="queued",
-        input={**inputs, **{name: item["filename"] for name, item in files.items()}},
+        input=accepted,
         files={
-            name: {"id": str(item["row"].id), "filename": item["filename"]}
+            name: {"id": str(item["row"].id), "filename": accepted[name]}
             for name, item in files.items()
         }
         or None,
@@ -177,6 +230,9 @@ async def start_run(
     )
     db.add(run)
     await db.flush()
+    from app.conversation_gate.observations import record_input
+
+    await record_input(db, proof, target_type="workflow")
     for item in files.values():
         item["row"].message_id = f"workflow-run:{run.id}"
     job = await enqueue(

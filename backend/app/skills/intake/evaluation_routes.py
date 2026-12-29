@@ -267,7 +267,8 @@ class _Connection:
             "output_limit": outgoing,
         }
 
-    async def key(self, db: AsyncSession, tenant: Tenant) -> str:
+    async def key(self, db: AsyncSession, tenant: Tenant) -> evaluation_send.SavedKey:
+        """A platform model is named only where the authorization server would allow it."""
         try:
             key, url = await system_credential_resolver.open_model_key(
                 db,
@@ -279,9 +280,10 @@ class _Connection:
             raise
         except Exception:
             raise _unavailable() from None
-        if not key or not key.strip() or _endpoint(self.model.provider, url) != self.url:
+        if key is None or key.isspace() or _endpoint(self.model.provider, url) != self.url:
             raise _unavailable()
-        return key
+        named = self.model.tenant_id is not None or allows_system_models(tenant)
+        return evaluation_send.SavedKey(self.credential.id, self.model.id if named else None, key)
 
 
 async def _connection(
@@ -312,6 +314,18 @@ async def resolve_answer_role(
     return connection.setting, connection.credential
 
 
+async def resolve_answer_key(
+    db: AsyncSession, ctx: OrgContext, plan: dict, slot: str
+) -> evaluation_send.SavedKey:
+    tenant, org = await _scope(db, ctx)
+    role = plan["options"]["grader_model_id"]
+    source = await _connection(db, tenant, org, role, availability=False)
+    found = source.model.provider, source.model.model_name, source.url
+    if found != evaluation_send.quoted_route(plan, slot):
+        raise _changed()
+    return await source.key(db, tenant)
+
+
 async def resolve_slot_routes(
     db: AsyncSession,
     ctx: OrgContext,
@@ -336,13 +350,13 @@ async def resolve_slot_routes(
         routes[purpose] = sources[role].plan(purpose)
     if not availability:
         for source in sources.values():
-            add_run_secrets([await source.key(db, tenant)])
+            add_run_secrets([(await source.key(db, tenant)).api_key])
     return routes
 
 
 async def resolve_slot_provider(
     db: AsyncSession, ctx: OrgContext, plan: dict, slot: str
-) -> tuple[dict, str]:
+) -> tuple[dict, evaluation_send.SavedKey]:
     purpose = slot.partition("/")[0]
     options, slots, routes = plan.get("options"), plan.get("slots"), plan.get("slot_routes")
     if (
@@ -354,7 +368,6 @@ async def resolve_slot_provider(
         or not isinstance(options, dict)
         or not isinstance(routes, dict)
         or purpose not in routes
-        or plan.get("send_path") not in evaluation_send.PATHS
     ):
         raise _changed()
     role = options.get("runner_model_id") if purpose == "agent" else None

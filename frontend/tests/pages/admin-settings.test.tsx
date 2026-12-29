@@ -1,3 +1,6 @@
+import { fireEvent, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { server } from '../setup'
 import { render, screen } from '../test-utils'
 import MarketplaceAdminPage from '@/app/settings/marketplace-admin/page'
 import SystemCredentialsPage from '@/app/settings/system-credentials/page'
@@ -55,9 +58,12 @@ const systemLlmSettings: SystemLlmSettingOut[] = [
   },
 ]
 
+const updateCredential = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+
 vi.mock('@/lib/hooks/use-credentials', () => ({
   useSystemCredentials: () => ({ data: [credential], isLoading: false }),
   useCredentialTypes: () => ({ data: definitions }),
+  useUpdateSystemCredential: () => ({ mutateAsync: updateCredential, isPending: false }),
   useDeleteSystemCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
@@ -84,6 +90,35 @@ vi.mock('@/lib/hooks/use-models', () => ({
 }))
 
 describe('admin settings pages', () => {
+  beforeEach(() => {
+    server.use(
+      http.get('*/api/system/account-mail', () =>
+        HttpResponse.json({
+          status: 'unset',
+          active_from: null,
+          candidate_from: null,
+          test_recipient: null,
+          tested_at: null,
+        }),
+      ),
+    )
+  })
+
+  it('lets operators set an end date without sending the secret again', async () => {
+    render(<SystemCredentialsPage />)
+    const field = screen.getByLabelText('키 만료일(선택)')
+    expect(field).toHaveValue('')
+    fireEvent.change(field, { target: { value: '2035-04-13' } })
+    fireEvent.click(screen.getByRole('button', { name: '만료일 저장' }))
+    await waitFor(() =>
+      expect(updateCredential).toHaveBeenCalledWith({
+        id: credential.id,
+        version: credential.updated_at,
+        data: { expires_on: '2035-04-13' },
+      }),
+    )
+  })
+
   it('renders system credentials with Korean operator copy', () => {
     render(<SystemCredentialsPage />)
 

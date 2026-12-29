@@ -138,6 +138,13 @@ async def test_unfinished_json_container_cannot_stream_before_protocol_projectio
     assert "weather" not in final and REDACTED_SENSITIVE_FIELD in final
 
 
+async def test_secret_and_contact_fields_survive_both_checks_only_in_redacted_form() -> None:
+    raw = '[ { "password": "demo-1234", "address": "observer@example.invalid" } ]'
+    checked = await checked_prefix(POLICY, raw, "", final=True)
+    assert "demo-1234" not in checked and "observer@" not in checked
+    assert "password" in checked and "address" in checked and REDACTED_SENSITIVE_FIELD in checked
+
+
 async def test_observation_of_default_block_action_can_stream_safe_prose() -> None:
     policy = replace(POLICY, mode="observe", action="block", prohibit_original=False)
     assert await checked_prefix(policy, PROSE, "", final=False)

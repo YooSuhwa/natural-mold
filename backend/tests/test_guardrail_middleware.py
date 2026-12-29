@@ -255,9 +255,11 @@ async def test_the_summary_call_is_guarded() -> None:
         assert RRN not in _text(request)
 
 
-def test_guardrails_are_off_by_default_and_only_for_standard_agents(
+def test_minimum_default_and_explicit_off_for_standard_agents(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    assert run.rules_for("standard") is BUILTIN_TEMPLATES["kr-minimum"]
+    monkeypatch.setattr(settings, "guardrail_default_template", "")
     assert run.rules_for("standard") is None
     monkeypatch.setattr(settings, "guardrail_default_template", "kr-default")
     assert run.rules_for("standard") is KR_DEFAULT

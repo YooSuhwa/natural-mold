@@ -1,7 +1,7 @@
 """The runs that wait on approval requests: a schedule run or an Agent API run (17.3).
 
 ``settle_best_effort`` ends them when their resumed run ends; ``abandon_best_effort`` ends
-them when their requests are retired without a decision. Both never fail the caller.
+them when their requests end and resume nothing. Both never fail the caller.
 """
 
 from __future__ import annotations

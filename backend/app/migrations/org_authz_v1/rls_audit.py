@@ -11,7 +11,7 @@ from app.migrations.org_authz_v1.rls_manifest import (
     SEPARATE_READ_TABLES,
     classified_tables,
 )
-from app.security.rls_role_check import ROOM_TABLES_WITHOUT_UPDATE
+from app.security.rls_role_check import TABLES_WITHOUT_UPDATE
 
 _POLICIES = sa.text("""
     SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
@@ -19,7 +19,14 @@ _POLICIES = sa.text("""
            pg_get_expr(p.polqual,c.oid), pg_get_expr(p.polwithcheck,c.oid),
            has_table_privilege(:role,c.oid,'SELECT') AND
            has_table_privilege(:role,c.oid,'INSERT') AND
-           has_table_privilege(:role,c.oid,'DELETE') AS writable,
+           CASE WHEN c.relname = 'audit_events' THEN
+              NOT has_table_privilege(:role,c.oid,'DELETE,TRUNCATE') AND
+              NOT has_any_column_privilege(:role,c.oid,'UPDATE') AND
+              has_function_privilege(:role,
+                  to_regprocedure('public.purge_deleted_tenant_audit(uuid)'), 'EXECUTE') AND
+              has_function_privilege(:role,
+                  to_regprocedure('public.purge_audit_events(uuid,timestamp,integer)'), 'EXECUTE')
+           ELSE has_table_privilege(:role,c.oid,'DELETE') END AS writable,
            has_table_privilege(:role,c.oid,'UPDATE') AS updatable
     FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     LEFT JOIN pg_policy p ON p.polrelid=c.oid
@@ -67,7 +74,7 @@ def audit(connection: Connection, role: str) -> dict[str, str]:
         ):
             problems.append(f"{name} policy")
         if name != "alembic_version" and (
-            not row.writable or (row.updatable != (name not in ROOM_TABLES_WITHOUT_UPDATE))
+            not row.writable or (row.updatable != (name not in TABLES_WITHOUT_UPDATE))
         ):
             problems.append(f"{name} DML")
         previous = signatures.get(name, "")

@@ -19,10 +19,19 @@ CALLERS = {
         "services/independent_jobs:_accept_authorized_job",
         "services/moldy_tasks:start_task",
     },
-    "admit_unenforced": {
+    "admit_unenforced": set(),
+    "admit_input": {
+        "agent_api/run_acceptance:create_run_row",
+        "agent_runtime/trigger_execution_claim:claim_trigger_run",
         "conversation_runs/inbox:admit_inbox_post",
         "security/ag_ui_delivery_envelope:admit_private_delivery",
+        "security/ag_ui_delivery_envelope:open_delivery",
+        "services/conversation_run_steer_rollover:queue_at_end",
         "services/agent_execution_acceptance:admit_chat_execution",
+        "services/independent_jobs:persist_authorized_job",
+        "team/access:screen_message",
+        "workflows/agent_step:prepare",
+        "workflows/runner:_checked_inputs",
     },
     "post_to_inbox": {
         "services/conversation_run_steers:accept_checked_steer",

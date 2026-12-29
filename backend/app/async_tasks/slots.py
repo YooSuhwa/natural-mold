@@ -42,7 +42,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
 from app.authz.organization_execution_locks import lock_run_capacity_last
 from app.authz.scoping import private_scope_predicate
-from app.conversation_runs.site import RUN_JOB, TEAM_RUN_JOB
+from app.conversation_runs.site import PROTECTED_RUN_JOBS, RUN_JOB
 from app.database import async_session, is_postgres, platform_session, tenant_session
 from app.feature_settings import ASYNC_MAX_CONCURRENT, effective_limit
 from app.jobs import service, wake
@@ -55,6 +55,7 @@ from app.services.independent_job_runs import TaskRun, agent_task_runs, split_co
 logger = logging.getLogger(__name__)
 PARKED_UNTIL: Final = datetime(9999, 1, 1, tzinfo=UTC)
 _SCAN: Final = 256
+_TASK_JOBS: Final = (RUN_JOB, *PROTECTED_RUN_JOBS)
 
 
 def start_time(db: AsyncSession, run_id: uuid.UUID) -> ColumnElement[datetime]:
@@ -92,7 +93,7 @@ async def turn_taken_at(
         await db.execute(
             select(Job.state, Job.run_after).where(
                 Job.tenant_id == context.tenant_id,
-                Job.type.in_((RUN_JOB, TEAM_RUN_JOB)),
+                Job.type.in_(_TASK_JOBS),
                 Job.idempotency_key == str(run_id),
             )
         )
@@ -108,7 +109,7 @@ async def turn_taken_at(
 def _waiting(context: OrgContext, run_ids: list[uuid.UUID]):
     return (
         Job.tenant_id == context.tenant_id,
-        Job.type.in_((RUN_JOB, TEAM_RUN_JOB)),
+        Job.type.in_(_TASK_JOBS),
         Job.idempotency_key.in_([str(run_id) for run_id in run_ids]),
         Job.state == "queued",
         Job.run_after >= PARKED_UNTIL,
@@ -160,7 +161,7 @@ def waits_for_turn(db: AsyncSession) -> ColumnElement[bool]:
         select(Job.id)
         .where(
             Job.tenant_id == run.tenant_id,
-            Job.type.in_((RUN_JOB, TEAM_RUN_JOB)),
+            Job.type.in_(_TASK_JOBS),
             same_run,
             Job.state == "queued",
             Job.run_after >= PARKED_UNTIL,
@@ -210,8 +211,8 @@ async def release(db: AsyncSession, context: OrgContext, parent_id: uuid.UUID) -
         .values(run_after=service.queue_clock(db))
         .execution_options(synchronize_session=False)
     )
-    await wake.announce(db, wake.queue_key(RUN_JOB))
-    await wake.announce(db, wake.queue_key(TEAM_RUN_JOB))
+    for job_type in _TASK_JOBS:
+        await wake.announce(db, wake.queue_key(job_type))
     return [run.run_id for run in started]
 
 
@@ -244,7 +245,7 @@ async def recover_waiting() -> None:
     query = (
         select(Job.id, Job.tenant_id, Job.org_id, Job.actor_id, Job.idempotency_key)
         .where(
-            Job.type.in_((RUN_JOB, TEAM_RUN_JOB)),
+            Job.type.in_(_TASK_JOBS),
             Job.state == "queued",
             Job.run_after >= PARKED_UNTIL,
         )
@@ -318,8 +319,8 @@ async def _recover_owner(context: OrgContext, jobs: dict[uuid.UUID, uuid.UUID]) 
                 .values(run_after=service.queue_clock(db))
                 .execution_options(synchronize_session=False)
             )
-            await wake.announce(db, wake.queue_key(RUN_JOB))
-            await wake.announce(db, wake.queue_key(TEAM_RUN_JOB))
+            for job_type in _TASK_JOBS:
+                await wake.announce(db, wake.queue_key(job_type))
         for run_id in left:
             run = await lock_query(
                 db,

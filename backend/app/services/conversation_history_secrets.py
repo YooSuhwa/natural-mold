@@ -7,10 +7,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_secrets import collect_secret_values, collect_url_userinfo
-from app.credentials.boundary import open_values
+from app.credentials.boundary import current_first, open_values
 from app.credentials.company_use import company_credentials_for
 from app.credentials.external_secrets import EXTERNAL_MARKER
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
+from app.llm_gateway.key_reference import key_stays_with_authz
 from app.mcp.client import build_env_vars, build_headers
 from app.models.agent import Agent
 from app.models.credential import Credential
@@ -72,18 +73,19 @@ async def _collect_agent_secrets(
         raise HistorySecretSourceError("participant model source is incomplete")
     collect_url_userinfo(model.base_url, secrets)
     credential_ids: set[UUID] = set()
+    model_keys: list[tuple[UUID, Model]] = []
     if agent.llm_credential_id is not None:
-        credential_ids.add(agent.llm_credential_id)
+        model_keys.append((agent.llm_credential_id, model))
     if model.default_credential_id is not None:
-        credential_ids.add(model.default_credential_id)
+        model_keys.append((model.default_credential_id, model))
     if agent.llm_credential_id is None and model.default_credential_id is None:
         matched = await _provider_credential_id(db, agent)
         if matched is not None:
-            credential_ids.add(matched)
+            model_keys.append((matched, model))
     definition_key = PROVIDER_TO_DEFINITION_KEY.get(model.provider)
     if definition_key is not None and agent.tenant_id is not None:
         for company in await company_credentials_for(db, agent.tenant_id, definition_key):
-            credential_ids.add(company.id)
+            model_keys.append((company.id, model))
 
     for link in agent.tool_links:
         tool = link.tool
@@ -109,10 +111,10 @@ async def _collect_agent_secrets(
             raise HistorySecretSourceError("fallback model source is incomplete")
         for fallback in fallback_models:
             if fallback.default_credential_id is not None:
-                credential_ids.add(fallback.default_credential_id)
+                model_keys.append((fallback.default_credential_id, fallback))
             collect_url_userinfo(fallback.base_url, secrets)
 
-    payloads = await _credential_payloads(db, credential_ids)
+    payloads = await _credential_payloads(db, credential_ids, model_keys)
     for payload in payloads.values():
         secrets.update(collect_secret_values(payload))
     for link in agent.mcp_tool_links:
@@ -139,7 +141,7 @@ async def _provider_credential_id(db: AsyncSession, agent: Agent) -> UUID | None
             Credential.definition_key == definition_key,
             Credential.status == "active",
         )
-        .order_by(Credential.created_at.desc())
+        .order_by(*current_first())
         .limit(1)
     )
 
@@ -147,21 +149,30 @@ async def _provider_credential_id(db: AsyncSession, agent: Agent) -> UUID | None
 async def _credential_payloads(
     db: AsyncSession,
     credential_ids: set[UUID],
+    model_keys: list[tuple[UUID, Model]],
 ) -> dict[UUID, dict[str, JsonValue]]:
-    if not credential_ids:
+    """What the credentials hold, except model keys only the authorization server opens."""
+    wanted = credential_ids | {key for key, _ in model_keys}
+    if not wanted:
         return {}
     credentials = list(
         await db.scalars(
             select(Credential).where(
-                Credential.id.in_(credential_ids),
+                Credential.id.in_(wanted),
                 Credential.status == "active",
             )
         )
     )
-    if {credential.id for credential in credentials} != credential_ids:
+    if {credential.id for credential in credentials} != wanted:
         raise HistorySecretSourceError("credential source is incomplete")
     payloads: dict[UUID, dict[str, JsonValue]] = {}
     for credential in credentials:
+        if credential.id not in credential_ids and all(
+            key_stays_with_authz(credential, model.provider, model.base_url, redaction=True)
+            for key, model in model_keys
+            if key == credential.id
+        ):
+            continue
         try:
             payload = await open_values(credential, "redaction")
         except (CipherError, OSError, ValueError, RuntimeError, KeyError) as error:

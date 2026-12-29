@@ -45,6 +45,7 @@ tests/rooms/test_source_inventory_frontend.py
 tests/rooms/test_system_inventory.py
 tests/rooms/test_system_proof_handoffs.py
 tests/test_branding.py
+tests/test_codeql_results.py::test_every_reviewed_line_is_still_in_its_file
 tests/test_contracts.py
 tests/test_conversation_gate_boundary.py
 tests/test_db_session_scope_ratchet.py
@@ -52,6 +53,7 @@ tests/test_deepagents_private_boundary.py
 tests/test_default_document_skill_seed.py::test_system_skills_have_no_line_that_is_slow_to_inspect
 tests/test_docs_consistency.py::test_actual_repository_is_consistent
 tests/test_flaky_patterns.py
+tests/test_gateway_retirement.py
 tests/test_guardrail_model_call_sites.py
 tests/test_live_script_imports.py
 tests/test_marketplace_publication_boundary.py
@@ -62,6 +64,7 @@ tests/test_migration_c01_authz_core.py::test_single_head_chain_follows_b11
 tests/test_migration_c01_authz_core.py::test_upgrade_creates_tables_matching_orm_contract
 tests/test_migration_c04_outbox_sequence.py::test_single_head_is_the_c04_revision
 tests/test_multiuser_isolation.py::test_conversation_routes_declare_an_ownership_gate_or_reviewed_inline_scope
+tests/test_new_dependencies.py::test_every_lock_file_of_the_repository_can_be_read
 tests/test_postgres_shards.py::test_time_sensitive_files_are_in_the_list
 tests/test_protected_response_cache.py::test_protected_routes_exist
 tests/test_quality_ci_governance.py

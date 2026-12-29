@@ -36,7 +36,7 @@ const directoryEntry = entry.extend({
   actions: z.tuple([
     z.object({
       name: z.literal('naver_search_local'),
-      args: z.object({ query: z.string(), api_key: z.literal('<redacted>') }),
+      args: z.object({ query: z.string(), access_token: z.literal('<redacted>') }),
     }),
   ]),
 })

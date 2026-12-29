@@ -216,14 +216,20 @@ it('tells the user to answer in the chat when the conversation waits for several
   )
 })
 
-it('explains when the privacy check of the chat refuses the decision', async () => {
+it.each([
+  ['POLICY_BLOCKED', '개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.'],
+  [
+    'PRIVATE_EDIT',
+    '고친 내용에 개인정보가 있어 승인하지 않았습니다. 개인정보를 빼고 다시 고쳐 주세요.',
+  ],
+])('explains when the privacy check refuses the decision: %s', async (reason, notice) => {
   const error = vi.spyOn(toast, 'error')
   mutate.mockImplementationOnce((_input, options) =>
-    options.onError(new ApiError(422, 'CONVERSATION_GATE_POLICY_BLOCKED', 'blocked')),
+    options.onError(new ApiError(422, `CONVERSATION_GATE_${reason}`, 'blocked')),
   )
   render(<ApprovalRequestCard request={projected} />)
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: '승인' }))
   await user.click(screen.getByRole('button', { name: '결정 보내기' }))
-  expect(error).toHaveBeenCalledWith('개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.')
+  expect(error).toHaveBeenCalledWith(notice)
 })

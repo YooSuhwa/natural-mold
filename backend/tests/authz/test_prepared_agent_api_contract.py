@@ -19,18 +19,14 @@ from tests.authz import prepared_materialization_testkit as kit
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [True, False])
-@pytest.mark.parametrize("gateway", [True, False])
 @pytest.mark.parametrize("shape", ["middleware", "model_params", "provider"])
 async def test_api_uses_a_lease_for_supported_models_and_falls_back_only_when_needed(
     db: AsyncSession,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     enabled: bool,
-    gateway: bool,
     shape: str,
 ) -> None:
-    if not gateway:
-        monkeypatch.setattr(settings, "llm_gateway_callers", "")
     apikit.enable(monkeypatch, enabled)
     api = await apikit.seed_api_run(db, tmp_path, monkeypatch)
     agent = await db.get(Agent, api.seeded.graph.agent_id)
@@ -61,7 +57,7 @@ async def test_api_uses_a_lease_for_supported_models_and_falls_back_only_when_ne
     monkeypatch.setattr(runtime_service, "execute_agent_invoke", legacy)
     monkeypatch.setattr(agent_execution_runtime, "materialize_prepared_execution", materialize_spy)
 
-    leased = enabled and gateway and shape != "provider"
+    leased = enabled and shape != "provider"
     expected = "done" if leased else "legacy"
     assert await runtime_service.execute_owned_wait(api.execution) == expected
 

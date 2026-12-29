@@ -60,7 +60,7 @@ async def _many(db: AsyncSession, parent: Parent, count: int) -> list[Independen
 async def _jobs(db: AsyncSession) -> dict[uuid.UUID, Job]:
     rows = await db.scalars(
         select(Job)
-        .where(Job.type.in_((site.RUN_JOB, site.TEAM_RUN_JOB)))
+        .where(Job.type.in_((site.RUN_JOB, *site.PROTECTED_RUN_JOBS)))
         .execution_options(populate_existing=True)
     )
     return {uuid.UUID(str(job.idempotency_key)): job for job in rows}
@@ -319,6 +319,7 @@ async def test_a_run_left_waiting_by_a_stopped_task_is_cancelled_instead_of_star
     assert (await _jobs(db))[stopped.child_run_id].state == "canceled"
 
 
+@pytest.mark.usefixtures("each_company")
 async def test_a_follow_up_to_a_finished_task_waits_its_turn_too(
     db: AsyncSession, parent: Parent
 ) -> None:

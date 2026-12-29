@@ -32,26 +32,37 @@ def _tool(name: str) -> StructuredTool:
     return StructuredTool.from_function(coroutine=_call, name=name, description=name)
 
 
-pytestmark = pytest.mark.usefixtures("legacy_mcp_discovery")
-
-
 @pytest.fixture
 async def discoveries(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    seen: list[dict[str, Any]] = []
-
-    async def load(config: dict[str, Any], inject: Any, request_timeout: float) -> list[Any]:
-        seen.append({"config": config, "inject": inject})
-        return [_tool("post_message")]
-
-    monkeypatch.setattr("app.agent_runtime.mcp_tool_loader.load_server_tools", load)
     await mcp_cache.clear_mcp_tool_cache()
+    seen: list[dict[str, Any]] = []
+    original = mcp_cache.get_cached_mcp_tools
+
+    async def read(key: str, factory: Any, **kwargs: Any) -> list[BaseTool]:
+        async def record() -> list[BaseTool]:
+            tools = await factory()
+            seen.extend(tool.metadata for tool in tools if tool.metadata)
+            return tools
+
+        return await original(key, record, **kwargs)
+
+    monkeypatch.setattr(mcp_cache, "get_cached_mcp_tools", read)
     return seen
 
 
 async def _build(**overrides: Any) -> None:
-    from app.agent_runtime.mcp_tool_loader import _build_mcp_tools
+    config = mcp_config(**overrides)
+    name = config["mcp_tool_name"]
+    inject = {name: config.get("auth_config") or {}}
+    key, tags = identity_cache_key("srv", [config], inject)
 
-    assert [t.name for t in await _build_mcp_tools([mcp_config(**overrides)])] == ["post_message"]
+    async def load() -> list[BaseTool]:
+        tool = _tool(name)
+        tool.metadata = {"inject": inject}
+        return [tool]
+
+    [result] = await mcp_cache.get_cached_mcp_tools(key, load, tags=tags, ttl_seconds=60)
+    assert result.metadata == {"inject": inject}
 
 
 @pytest.mark.asyncio

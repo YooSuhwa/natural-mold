@@ -95,6 +95,8 @@ async def test_without_a_company_policy_the_installation_default_applies(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent = await _agent(db)
+    assert (await _resolve(agent)).template == "builtin:kr-minimum"
+    monkeypatch.setattr(settings, "guardrail_default_template", "")
     assert await _resolve(agent) is None
     monkeypatch.setattr(settings, "guardrail_default_template", "kr-default")
     assert (await _resolve(agent)).template == "builtin:kr-default"
@@ -191,7 +193,11 @@ async def test_members_read_and_only_admins_change_the_policy(
     read = await client.get(POLICY)
     assert read.status_code == 200, read.text
     body = read.json()
-    assert (body["mode"], body["saved"]) == ("open", False)
+    assert (body["mode"], body["saved"], body["default_template"]) == (
+        "default",
+        False,
+        "builtin:kr-minimum",
+    )
     assert {t["ref"] for t in body["templates"]} >= {"builtin:kr-default", "builtin:kr-observe"}
 
     payload = {"mode": "default", "default_template": "builtin:kr-default"}
@@ -312,8 +318,9 @@ async def test_an_agent_chooses_a_template_and_sees_what_its_next_run_gets(
 
     initial = await client.get(url)
     assert initial.status_code == 200, initial.text
-    assert (initial.json()["mode"], initial.json()["effective"]) == ("inherit", None)
-    assert initial.json()["policy_default_template"] is None
+    assert initial.json()["mode"] == "inherit"
+    assert initial.json()["effective"]["ref"] == "builtin:kr-minimum"
+    assert initial.json()["policy_default_template"] == "builtin:kr-minimum"
 
     saved = await client.put(
         url,
@@ -435,6 +442,7 @@ async def test_a_running_turn_keeps_its_rules_and_the_next_turn_gets_the_new_pol
 
 async def test_off_is_pinned_too(db: AsyncSession) -> None:
     agent = await _agent(db)
+    await _set_policy(mode="off")
     conversation_id, first = await _run(db, agent)
 
     assert await _pin(first, conversation_id, agent, resume=False) is None

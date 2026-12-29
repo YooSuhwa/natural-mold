@@ -393,8 +393,8 @@ ENTRIES = {
     ),
     "conversation_runs.inbox.admit_inbox_post": (
         "personal",
-        "admit_unenforced post_to_inbox",
-        "Compatibility admissions cannot authorize a room write that requires protection.",
+        "current_web_ingress_policy admit_input admit_result_notice post_to_inbox",
+        "Bind the checked input or result notice to its policy before delivery.",
     ),
     "conversation_runs.inbox.post_to_inbox": (
         "assignment",

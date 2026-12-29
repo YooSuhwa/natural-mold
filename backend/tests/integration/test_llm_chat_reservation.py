@@ -365,9 +365,7 @@ async def test_chat_and_system_callers_use_the_default_enforcing_ledger_once(
             owned = await stack.enter_async_context(aclosing(_leased(company)))
             chat = owned.model
         elif purpose == "workflow_edit":
-            chat = await stack.enter_async_context(
-                auxiliary_chat(spec, company.route, enabled=True)
-            )
+            chat = await stack.enter_async_context(auxiliary_chat(spec, company.route))
         else:
             guard = chat_guard(spec, company.route, limits=Limits())
             owned = await stack.enter_async_context(aclosing(chat_model(guard)))

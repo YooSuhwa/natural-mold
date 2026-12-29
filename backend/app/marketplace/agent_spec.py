@@ -108,10 +108,10 @@ def _portable_tool_approval(agent: Agent, tools: dict[str, Any]) -> dict[str, An
     """Per-tool approval settings by tool name: the publisher's row keys mean nothing in
     the installer's workspace (tool-governance-plan 3.2). A key of a tool the agent no
     longer has is dropped; where two entries land on one name the stricter one stays."""
-    from app.agent_runtime.tool_factory import _safe_tool_name
+    from app.tool_gateway.names import legacy_tool_name
 
     names = {f"mcp:{link.mcp_tool.id}": link.mcp_tool.name for link in agent.mcp_tool_links}
-    names |= {f"tool:{link.tool.id}": _safe_tool_name(link.tool.name) for link in agent.tool_links}
+    names |= {f"tool:{link.tool.id}": legacy_tool_name(link.tool.name) for link in agent.tool_links}
     portable: dict[str, Any] = {}
     for key, setting in tools.items():
         if key.startswith(("mcp:", "tool:")):

@@ -64,7 +64,6 @@ from app.agent_runtime.middleware_registry import (
     build_middleware_instances,
     get_provider_middleware,
 )
-from app.agent_runtime.model_factory import create_chat_model
 from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR, ScopedOffloadBackend
 from app.agent_runtime.run_secrets import add_run_secrets, collect_secret_values
 from app.agent_runtime.runtime.interrupts import (
@@ -245,7 +244,7 @@ __all__ += ["build_filesystem_permissions", "build_memory_tools", "build_middlew
 __all__ += ["build_skill_builder_tools", "build_skill_dependency_tool_configs"]
 __all__ += ["build_skill_runtime_context", "build_stored_filesystem_permissions"]
 __all__ += ["canonicalize_stored_parent_permissions", "collect_secret_values"]
-__all__ += ["convert_to_langchain_messages", "create_builtin_tool", "create_chat_model"]
+__all__ += ["convert_to_langchain_messages", "create_builtin_tool"]
 __all__ += ["create_deep_agent", "create_stored_summarization_middleware"]
 __all__ += ["create_summarization_middleware", "create_tool_for_runtime"]
 __all__ += ["get_provider_middleware", "load_skill_builder_prompt", "resolve_runtime_credentials"]

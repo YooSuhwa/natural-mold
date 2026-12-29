@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode } from 'react'
 import dynamic from 'next/dynamic'
 import { useTranslations } from 'next-intl'
+import { AiAnswerNotice } from './ai-answer-notice'
 
 import { AgentAvatar } from '@/components/agent/agent-avatar'
 import { InboxMessageNote } from '@/components/chat/inbox-message-note'
@@ -46,6 +47,7 @@ export function MoldySharedTranscript({
   return (
     <section className="py-10 sm:py-14">
       <DividerLabel>{t('history')}</DividerLabel>
+      <AiAnswerNotice />
       <ol className="mt-10 flex flex-col gap-8" data-slot="moldy-shared-transcript">
         {turnGroups.map((group, i) =>
           group.kind === 'user' ? (

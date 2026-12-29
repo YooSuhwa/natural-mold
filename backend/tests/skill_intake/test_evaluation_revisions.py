@@ -6,10 +6,10 @@ from sqlalchemy import select
 
 from app.models.organization import Tenant
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
-from app.skills.intake import evaluation, paid
+from app.skills.intake import evaluation
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.skill_intake.test_agent_evaluation_api import _path, _run
-from tests.skill_intake.test_answer_compatibility import OLD, prepare, submit
+from tests.skill_intake.test_answer_compatibility import prepare, submit
 from tests.skill_intake.test_case_normalization import (
     CASES,
     assert_case_roundtrip,
@@ -78,21 +78,9 @@ async def test_saved_inputs_survive_api_revision_without_reassigning_feedback(
     )
 
 
-@pytest.mark.parametrize("version", OLD)
-async def test_accepted_legacy_answer_only_replays_identical_consent(
-    client, db, tmp_path, monkeypatch, version
-):
-    with monkeypatch.context() as legacy:
-        legacy.setattr(paid, "PROMPT", version)
-        _, path, consent = await prepare(client, db, tmp_path, monkeypatch)
-    first = await client.post(path, json=consent)
-    assert first.status_code == 409 and first.json()["error"]["code"] == "quote_changed"
-    assert await db.scalar(select(SkillEvaluationRun)) is None
-    with monkeypatch.context() as legacy:
-        legacy.setattr(paid, "PROMPT", version)
-        accepted = await submit(client, db, path, consent)
-    assert accepted.run_config and accepted.run_config["quote"]["prompt"] == version
-    assert paid.PROMPT == "independent-5"
+async def test_an_accepted_answer_only_replays_identical_consent(client, db, tmp_path, monkeypatch):
+    _, path, consent = await prepare(client, db, tmp_path, monkeypatch)
+    accepted = await submit(client, db, path, consent)
     snapshot = deepcopy(accepted.run_config)
     tenant = await db.get_one(Tenant, TEST_TENANT_ID)
     for revision, enabled in enumerate((False, True, False), start=1):

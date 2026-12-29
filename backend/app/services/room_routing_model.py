@@ -158,7 +158,6 @@ class RouterBilling:
     context: OrgContext
     catalog: Model
     call_id: UUID
-    enabled: bool
 
 
 async def ask_router(
@@ -201,7 +200,6 @@ async def ask_router(
             auxiliary_chat(
                 spec,
                 system_route(model, billing.catalog if billing else None),
-                enabled=billing.enabled if billing else True,
                 ledger=None if billing else NullLedger(),
                 logical_id=billing.call_id if billing else None,
                 max_tokens=maximum,

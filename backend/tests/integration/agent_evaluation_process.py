@@ -9,8 +9,8 @@ import httpx
 
 from app.config import settings
 from app.database import engine
+from app.llm_gateway import adapters
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
-from app.skills.intake import agent_transport
 from tests.integration.agent_evaluation_providers import local_dependencies, model_response
 
 
@@ -82,7 +82,7 @@ def pause_worker(stack: ExitStack, phase: str, events: Path) -> None:
     stack.enter_context(patch.object(SkillEvaluationWorker, "run_once", observe_exit))
     stack.enter_context(
         patch.object(
-            agent_transport,
+            adapters,
             "outbound_http_client",
             lambda **kwargs: httpx.AsyncClient(transport=httpx.MockTransport(receive)),
         )

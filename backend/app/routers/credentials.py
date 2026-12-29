@@ -18,10 +18,10 @@ from __future__ import annotations
 import uuid
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.model_factory import sync_env_fallback_from_credentials
+from app.agent_runtime.model_factory import clear_model_cache
 from app.authz.credential_binding_scope import drop_bindings_for
 from app.authz.credential_usage import require_credential_unused
 from app.authz.org_context import OrgContext
@@ -75,6 +75,7 @@ from app.schemas.credential import (
 from app.schemas.model import DiscoveredModelSchema
 from app.services import model_discovery
 from app.services.credential_binding_service import describe_credential_conflict
+from app.services.tenants.versioning import etag
 from app.services.tool_connection_waits import request_checks_after_change
 
 router = APIRouter(tags=["credentials"])
@@ -109,6 +110,7 @@ def _to_response(cred: Credential, viewer_id: uuid.UUID | None = None) -> Creden
         is_shared=cred.is_shared,
         is_system=cred.is_system,
         status=cred.status,
+        expires_on=cred.expires_on,
         key_id=cred.key_id,
         last_used_at=cred.last_used_at,
         last_tested_at=cred.last_tested_at,
@@ -163,17 +165,9 @@ async def _request_checks(db: AsyncSession, context: OrgContext, credential_id: 
     )
 
 
-async def _maybe_sync_env_fallback(db: AsyncSession, definition_key: str) -> None:
-    """ADR-013 invalidate hook — refresh ``_ENV_FALLBACK`` after CRUD.
-
-    Only fires for LLM provider definitions (anthropic/openai/google_genai/
-    openrouter). Other providers don't participate in builder/assistant key
-    resolution, so the dict stays untouched.
-    """
-
-    if not credential_service.is_llm_definition(definition_key):
-        return
-    await sync_env_fallback_from_credentials(db)
+def _invalidate_model_clients(definition_key: str) -> None:
+    if definition_key in credential_service.PROVIDER_TO_DEFINITION_KEY.values():
+        clear_model_cache()
 
 
 @catalog_router.get("", response_model=list[CredentialDefinitionSchema])
@@ -223,7 +217,10 @@ async def list_company_shared_credentials(
     )
     return [
         CompanySharedCredentialResponse(
-            id=row.id, name=row.name, definition_key=row.definition_key, status=row.status
+            id=row.id,
+            name=row.name,
+            definition_key=row.definition_key,
+            status=row.status,
         )
         for row in rows
     ]
@@ -233,6 +230,7 @@ async def list_company_shared_credentials(
 @authz_policy(SELF)
 async def create_credential(
     payload: CredentialCreate,
+    reply: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
@@ -251,6 +249,7 @@ async def create_credential(
             definition_key=payload.definition_key,
             name=name,
             data=payload.data,
+            expires_on=payload.expires_on,
             is_shared=payload.is_shared,
         ),
         context,
@@ -258,8 +257,9 @@ async def create_credential(
     change = await on_resource_created(db, cred, mode=authz.mode)
     await db.commit()
     await db.refresh(cred)
+    reply.headers["ETag"] = etag(cred.updated_at)
     await apply_lifecycle(change, authz)
-    await _maybe_sync_env_fallback(db, payload.definition_key)
+    _invalidate_model_clients(payload.definition_key)
     response = _to_response(cred, context.user_id)
     await _request_checks(db, context, cred.id)
     return response
@@ -269,11 +269,13 @@ async def create_credential(
 @authz_policy(RES("credential", "can_use", param="credential_id", min_visible="can_use"))
 async def get_credential(
     credential_id: uuid.UUID,
+    reply: Response,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> CredentialResponse:
     cred = await _load_owned(db, credential_id, context, authz)
+    reply.headers["ETag"] = etag(cred.updated_at)
     return _to_response(cred, context.user_id)
 
 
@@ -282,10 +284,12 @@ async def get_credential(
 async def update_credential(
     credential_id: uuid.UUID,
     payload: CredentialUpdate,
+    reply: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
+    if_match: str = Header("", alias="If-Match"),
     authz: AuthzService = Depends(get_authz),
 ) -> CredentialResponse:
     cred, scope = await _load_editable(db, credential_id, context, authz)
@@ -303,12 +307,17 @@ async def update_credential(
             merge_data=payload.merge_data,
             is_shared=payload.is_shared,
             status=payload.status,
+            expires_on=payload.expires_on
+            if "expires_on" in payload.model_fields_set
+            else "unchanged",
         ),
         scope,
+        if_match=if_match,
     )
     await db.commit()
     await db.refresh(cred)
-    await _maybe_sync_env_fallback(db, cred.definition_key)
+    reply.headers["ETag"] = etag(cred.updated_at)
+    _invalidate_model_clients(cred.definition_key)
     response = _to_response(cred, context.user_id)
     await _request_checks(db, context, cred.id)
     return response
@@ -339,7 +348,7 @@ async def delete_credential(
     await db.delete(cred)
     await db.commit()
     await apply_lifecycle(change, authz)
-    await _maybe_sync_env_fallback(db, definition_key)
+    _invalidate_model_clients(definition_key)
 
 
 async def _load_system(db: AsyncSession, credential_id: uuid.UUID) -> Credential:
@@ -365,6 +374,7 @@ async def list_system_credentials(
 @authz_policy(SUPER)
 async def create_system_credential(
     payload: CredentialCreate,
+    reply: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(require_platform_operator),
     _csrf: None = Depends(verify_csrf),
@@ -377,13 +387,18 @@ async def create_system_credential(
     cred = await credential_service.create(
         db,
         CredentialCreation(
-            definition_key=payload.definition_key, name=payload.normalized_name(), data=payload.data
+            definition_key=payload.definition_key,
+            name=payload.normalized_name(),
+            data=payload.data,
+            expires_on=payload.expires_on,
         ),
         PlatformScope(),
+        operator_id=user.id,
     )
     await db.commit()
     await db.refresh(cred)
-    await _maybe_sync_env_fallback(db, payload.definition_key)
+    reply.headers["ETag"] = etag(cred.updated_at)
+    _invalidate_model_clients(payload.definition_key)
     return _to_response(cred)
 
 
@@ -391,10 +406,13 @@ async def create_system_credential(
 @authz_policy(SUPER)
 async def get_system_credential(
     credential_id: uuid.UUID,
+    reply: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(require_platform_operator),
 ) -> CredentialResponse:
-    return _to_response(await _load_system(db, credential_id))
+    cred = await _load_system(db, credential_id)
+    reply.headers["ETag"] = etag(cred.updated_at)
+    return _to_response(cred)
 
 
 @system_router.patch("/{credential_id}", response_model=CredentialResponse)
@@ -402,9 +420,11 @@ async def get_system_credential(
 async def update_system_credential(
     credential_id: uuid.UUID,
     payload: CredentialUpdate,
+    reply: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(require_platform_operator),
     _csrf: None = Depends(verify_csrf),
+    if_match: str = Header("", alias="If-Match"),
 ) -> CredentialResponse:
     cred = await _load_system(db, credential_id)
     if payload.name is not None:
@@ -420,12 +440,17 @@ async def update_system_credential(
             data=payload.data,
             merge_data=payload.merge_data,
             status=payload.status,
+            expires_on=payload.expires_on
+            if "expires_on" in payload.model_fields_set
+            else "unchanged",
         ),
         PlatformScope(),
+        if_match=if_match,
     )
     await db.commit()
     await db.refresh(cred)
-    await _maybe_sync_env_fallback(db, cred.definition_key)
+    reply.headers["ETag"] = etag(cred.updated_at)
+    _invalidate_model_clients(cred.definition_key)
     return _to_response(cred)
 
 
@@ -451,7 +476,7 @@ async def delete_system_credential(
     )
     await db.delete(cred)
     await db.commit()
-    await _maybe_sync_env_fallback(db, definition_key)
+    _invalidate_model_clients(definition_key)
 
 
 @crud_router.post("/{credential_id}/test", response_model=CredentialTestResponse)

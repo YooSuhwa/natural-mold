@@ -395,6 +395,8 @@ To fetch the public PyPI and npm archives directly, run `uv run --no-sync python
 
 Private chat imports and the evaluation worker default to enabled. Use `SKILL_INTAKE_CHAT_ENABLED=false` or `SKILL_EVALUATION_ENABLED=false` to disable them. Paid evaluations require a priced model, cost approval and separate consent for external transfer. Installation grants no command execution privileges.
 
+To upgrade an existing installation, stop accepting new paid evaluations, let the running ones finish, and then upgrade. If a paid evaluation is still unfinished, the migration stops without changing any data. The [upgrade guide](docs/operator-setup.md#91-기존-설치-업그레이드) lists the commands.
+
 For paid evaluations through LiteLLM, set `SKILL_EVALUATION_LITELLM_ORIGIN` to a trusted HTTPS origin and use its `/v1` endpoint for the OpenAI-compatible system model. Set `SKILL_EVALUATION_LITELLM_CALL_MAX_USD` to the gateway’s guaranteed per-call ceiling including fees. For agent execution, you can set a separate `SKILL_AGENT_EVALUATION_LITELLM_CALL_MAX_USD`. If omitted, execution uses the same ceiling as grading. Each ceiling must cover the maximum token cost for that role. The gateway must return a unique `x-litellm-call-id` per request, `x-litellm-response-cost` in USD and input/output token counts. Missing evidence leaves the charge pending without automatic retry. A reported overage is recorded and stops subsequent calls.
 
 Use the actual limits guaranteed by your gateway. The following values are examples.
@@ -611,6 +613,8 @@ See the [environment file](backend/.env.example) for the full configuration.
 
 Personal workspaces and new companies start with project rooms, 3D Office, mid-run instructions, goals with completion criteria, work notifications and background subagents enabled. Existing companies keep their previous settings.
 
+When you upgrade an installation that copied an older `.env.example`, check `backend/.env` for an empty `GUARDRAIL_DEFAULT_TEMPLATE=`. It turns off the default secret blocking and card number redaction until a company saves its own policy. Delete the line or set it to `kr-minimum`, then restart.
+
 <details>
 <summary>Show key environment variables and defaults</summary>
 
@@ -628,6 +632,7 @@ Personal workspaces and new companies start with project rooms, 3D Office, mid-r
 | `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | Set to `false` on all instances during mixed-version upgrades. Existing weekly limits remain enforced and administrators can clear them. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `true` | Install text processing for web chat and Rooms, respectively. Unconfigured companies redact Room text by default. Disabling Rooms text also pauses posts and edits. |
 | `CONVERSATION_GATE_WEB_DEFAULT_ENABLED` | `false` | Automatically apply installed web protection to companies without saved settings or a publication record. |
+| `CONVERSATION_GATE_NEW_COMPANY_MODE` | `observe` | Initial input inspection mode for new companies and personal workspaces. Also accepts `off` and `enforce`. Saved settings stay in effect. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | JSON list of MCP origins trusted to provide read-only annotations or hints. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant` (`multi_tenant` only), `invite_only` or `closed`. |
 | `DEPLOYMENT_MODE` | `single_tenant` | `multi_tenant` enables platform company management. |
@@ -664,7 +669,7 @@ Personal workspaces and new companies start with project rooms, 3D Office, mid-r
 | `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY` | `1`, `512Mi` | Limits per sandbox. |
 | `GUARDRAIL_PII_MODEL_URL` | empty (`http://pii-detector:8095` in the Docker stack) | Guardrail Korean model service and default for Settings → Guardrail model. Rules-only policies can use ko-pii. Text protection that requires the model holds affected requests if it is unavailable. |
 | `GUARDRAIL_PII_MODEL_API_KEY`, `GUARDRAIL_PII_MODEL_TIMEOUT_SECONDS` | empty, `15` | Bearer key, only if the service sets `PII_DETECTOR_API_KEY`; request timeout. |
-| `GUARDRAIL_DEFAULT_TEMPLATE` | empty | Built-in guardrail template applied to every standard agent run until company policies exist: `kr-default` (block secrets, replace Korean identifiers, mask contacts, send names and addresses to the model as pseudonyms and restore them in answers), `kr-natural` (the same with made-up Korean names instead of tags), `kr-strict` (identifiers and secrets stop the call, contacts are replaced), `common-basic` (secrets, cards, email and IP only; no Korean packs or model service) or `kr-observe` (record only). It applies to companies that have not saved a guardrail policy (`/api/tenants/{id}/guardrails`); agents can choose another template or switch off. Empty: such companies run guardrails only for agents that chose a template. An unknown name fails the run. |
+| `GUARDRAIL_DEFAULT_TEMPLATE` | `kr-minimum` | Default until a company saves its own guardrail policy. `kr-minimum` blocks secrets on input, redacts them on output and redacts card numbers. Other templates include `kr-default` (Korean identifiers and contacts), `kr-natural` (pseudonyms for names), `kr-strict` (block identifiers), `common-basic` (common rules only) and `kr-observe` (record only). Agents can select a different template or opt out. Set an empty value to apply rules only for agents with an explicit selection. An unknown name stops the run. |
 | `MOLDY_BUILD_EXTRA_CA` | empty | Root `.env`, Docker only: a CA bundle the `pii-detector` image build trusts, for networks that inspect TLS. Not kept in the image. |
 
 </details>

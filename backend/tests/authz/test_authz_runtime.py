@@ -256,9 +256,6 @@ async def test_application_lifespan_publishes_authz_before_recovery_and_workers(
     monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr(main, "seed_default_marketplace_skills", AsyncMock())
     monkeypatch.setattr(main, "bootstrap_system_credentials", AsyncMock())
-    monkeypatch.setattr(
-        "app.agent_runtime.model_factory.sync_env_fallback_from_credentials", AsyncMock()
-    )
     monkeypatch.setattr("app.agent_runtime.checkpointer.init_checkpointer", AsyncMock())
     monkeypatch.setattr(main, "register_default_hooks", lambda: None)
 

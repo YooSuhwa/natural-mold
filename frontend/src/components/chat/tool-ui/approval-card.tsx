@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { toApprove, toEdit, toReject } from '@/lib/chat/decision-mappers'
 import { useHiTL } from '@/lib/chat/hitl-context'
 import { canRespondToAction, useApprovalGeneration } from '@/lib/chat/hitl-readiness'
+import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
 import { useMultiApproval } from './multi-approval-context'
 import { redactSensitiveRecord } from '@/lib/chat/sensitive-display'
 import { ApprovalSummary } from '@/components/shared/approval-summary'
@@ -230,6 +231,7 @@ function ApprovalFields({
 }: ApprovalFormProps & { canRespond: boolean; recipient?: { id: string; title: string } | null }) {
   const inbox = useTranslations('chat.inboxMessage')
   const t = useTranslations('chat.approval')
+  const recovery = useTranslations('chat.page.recovery')
   const styles = useDecisionStyles()
   const navigation = useApprovalNavigation()
   const hitl = useHiTL()
@@ -407,10 +409,11 @@ function ApprovalFields({
       })
       try {
         await resumeDecision(standardDecision, styles[d].label)
-      } catch {
+      } catch (error) {
+        const gate = conversationGateFailureFromError(error)
         locked.current = false
         hitl?.refreshPending?.()
-        setResumeError(t('resumeFailed'))
+        setResumeError(gate ? recovery(gate.notice) : t('resumeFailed'))
         setSubmitting(false)
         setDecision(d === 'rejected' ? d : null)
         return false
@@ -439,6 +442,7 @@ function ApprovalFields({
       rejectReason,
       draft,
       t,
+      recovery,
       styles,
       args,
       resumeDecision,

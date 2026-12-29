@@ -64,6 +64,7 @@ PLATFORM_REASONS: dict[str, str] = {
     "rooms.progress_projection": "Rooms 3-3: discover committed positions of active Room owners",
     "rooms.assignment_lifecycle": "Rooms 3-2: list work routing ids, settle within original tenant",
     "scheduler.run_sweep": "8.9 scheduler: stale-run sweep is platform",
+    "scheduler.credential_expiry": "32: notify current key managers across companies",
     "scheduler.credential_rotation": "8.9 encryption keys: instance key rotation",
     "scheduler.model_catalog": "Catalog refresh: fill unset prices of models of every company",
     "scheduler.health_check": "8.9 health checks: health_check_history is platform-write (I-06)",

@@ -89,7 +89,11 @@ async def apply_start_effects(
     await chat_service.touch_conversation(db, conversation.id, context)
     if admitted is not None:
         await record_admitted_action(
-            db, admitted, "conversation.message_send", extra=audit_metadata
+            db,
+            admitted,
+            "conversation.message_send",
+            extra=audit_metadata,
+            input_id=queued_input.id if queued_input else None,
         )
     else:
         await record_conversation_audit(

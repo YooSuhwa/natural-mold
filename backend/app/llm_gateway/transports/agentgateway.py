@@ -10,7 +10,14 @@ from app.agent_runtime.lease_model_factory import (
     LeaseOwnedModel,
     create_lease_chat_model,
 )
-from app.llm_authz.contract import TOKEN_HEADERS, UPSTREAM, VERDICT, official
+from app.llm_authz.contract import (
+    REASON,
+    TOKEN_HEADERS,
+    UNAVAILABLE,
+    UPSTREAM,
+    VERDICT,
+    official,
+)
 
 from ..errors import BodyTooLarge
 from ..guard import SEND_PASS, GatewayGuard
@@ -23,6 +30,19 @@ MAX_BODY_BYTES = 64 * 1024 * 1024
 def check_body_size(body: bytes) -> None:
     if len(body) > MAX_BODY_BYTES:
         raise BodyTooLarge()
+
+
+async def mark_gateway_failure(response: Any) -> None:
+    """Mark what agentgateway answered before it asked a provider: ``x-moldy-upstream`` is missing.
+
+    These are its words when the authorization server is down, late or broken.
+    """
+    headers = response.headers
+    if response.status_code < 400 or UPSTREAM in headers or VERDICT in headers:
+        return
+    headers[VERDICT] = "unavailable"
+    if await response.aread() == b"authorization failed":
+        headers[REASON] = UNAVAILABLE
 
 
 class MissingAttemptToken(RuntimeError):
@@ -38,7 +58,7 @@ def chat_model(guard: GatewayGuard, gateway_url: str, **params: Any) -> LeaseOwn
         raise MissingAttemptToken(MissingAttemptToken.code)
     if not official(guard.route.provider, guard.route.base_url):
         raise UnsupportedAddress(UnsupportedAddress.code)
-    route = replace(guard.route, transport="agentgateway")
+    route = replace(guard.route, api_key="", transport="agentgateway")
     spec = LeaseModelSpec(
         route.provider,
         route.model_name,
@@ -57,11 +77,6 @@ def chat_model(guard: GatewayGuard, gateway_url: str, **params: Any) -> LeaseOwn
         request.headers[name] = prefix + carried.token
         if carried.traceparent is not None:
             request.headers["traceparent"] = carried.traceparent
-
-    async def mark_gateway_failure(response: Any) -> None:
-        headers = response.headers
-        if response.status_code >= 400 and UPSTREAM not in headers:
-            headers.setdefault(VERDICT, "unavailable")
 
     cleanup = owned._cleanup  # noqa: SLF001 - the factory's own HTTP client
     client = getattr(cleanup, "async_client", None) or cleanup.async_http

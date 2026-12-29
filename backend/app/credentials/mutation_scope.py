@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal, assert_never
 from uuid import UUID
 
@@ -17,6 +18,7 @@ from app.authz.scoping import org_scoped, private_scoped
 from app.credentials.personal import is_personal_definition
 from app.error_codes import credential_not_found
 from app.models.credential import Credential
+from app.services.tenants.versioning import bump_timestamp, require_current_version
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +42,7 @@ class CredentialPatch:
     is_shared: bool | None = None
     status: Literal["active", "disabled", "expired"] | None = None
     source: str = "api"
+    expires_on: date | None | Literal["unchanged"] = "unchanged"
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +57,12 @@ class CredentialTestRecord:
 class CredentialAuditQuery:
     credential_id: UUID
     limit: int = 50
+
+
+def accept_credential_version(credential: Credential, if_match: str | None) -> None:
+    """Compare the locked row, including when the only change is an org assignment."""
+    require_current_version(credential.updated_at, if_match)
+    credential.updated_at = bump_timestamp(credential.updated_at).replace(tzinfo=None)
 
 
 def require_actor(context: CredentialScope, actor_user_id: UUID) -> None:

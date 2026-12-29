@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 from app.guardrails.actions import block_notice
-from app.guardrails.detectors import mask_secret_spans
+from app.guardrails.detectors import mask_secret_spans, secret_argument
 from app.guardrails.history import (
     BLOCKED_ARGS,
     Slot,
@@ -23,6 +23,12 @@ if TYPE_CHECKING:
     from app.guardrails.middleware import Guard
 
 
+def _masked(path: tuple[object, ...], text: str) -> str:
+    if secret_argument(path, text):
+        return "[비밀값]"
+    return mask_secret_spans(text)
+
+
 async def protect_tool_calls(guard: Guard, message: AIMessage) -> AIMessage:
     rule = guard.rules.rule_for("SECRET", "common", "tool_args")
     if not message.tool_calls or rule is None or rule.action != "block":
@@ -32,10 +38,15 @@ async def protect_tool_calls(guard: Guard, message: AIMessage) -> AIMessage:
     for index, call in enumerate(message.tool_calls):
         call_id = call.get("id")
         entries = leaves(call.get("args"))
-        if not call_id or not any(mask_secret_spans(text) != text for _, text in entries):
+        if not call_id or not any(_masked(path, text) != text for path, text in entries):
             continue
         texts = [await guard.restore(text, for_tools=True) for _, text in entries]
-        checked = await guard.check(texts, "tool_args", message_ids=[call_id] * len(texts))
+        checked = await guard.check(
+            texts,
+            "tool_args",
+            message_ids=[call_id] * len(texts),
+            tool_paths=[path for path, _ in entries],
+        )
         denied = tuple(d for result in checked for d in result.decisions if d.action == "block")
         if not any(d.entity == "SECRET" for d in denied):
             continue
@@ -48,7 +59,7 @@ async def protect_tool_calls(guard: Guard, message: AIMessage) -> AIMessage:
             ],
         }
         for path, text in entries:
-            masked = mask_secret_spans(text)
+            masked = _masked(path, text)
             if masked != text:
                 changes[Slot(0, "arg", (index, *path))] = masked
 
@@ -58,7 +69,7 @@ async def protect_tool_calls(guard: Guard, message: AIMessage) -> AIMessage:
         if slot.kind == "block" and isinstance(message.content, list):
             block = message.content[slot.key[0]]
             if isinstance(block, dict) and block.get("id") in records:
-                changes[slot] = mask_secret_spans(text)
+                changes[slot] = _masked(slot.key, text)
     masked_message = rebuild(message, changes)
     masked_message = without_streamed_arguments(masked_message, set(records))
     if isinstance(masked_message, AIMessageChunk):

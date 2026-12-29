@@ -13,7 +13,8 @@ A deployment with ``approval_policy="inbox"`` runs the native wait endpoints
    that stops for another approval keeps it waiting. The caller reads it from
    ``GET /v1/runs/{id}``.
 4. ``abandon``: a request retired without a decision ends the API run ``failed``
-   (``APPROVAL_CANCELED``) once none of its requests is pending.
+   (``APPROVAL_CANCELED``) once none of its requests is pending, and so does a request that
+   expired when the run could not go on (``APPROVAL_EXPIRED``).
 
 The caller never decides: an API key is the system asking, not the person who approves.
 Streams and the OpenAI/Dify compatible endpoints keep answering BLOCKED.
@@ -36,6 +37,7 @@ from app.models.agent_api import AgentApiRun, utc_now_naive
 from app.models.approval_request import ApprovalRequest
 
 EXPIRED_CODE = "APPROVAL_EXPIRED"
+EXPIRED_MESSAGE = "the approval request expired"
 CANCELED_CODE = "APPROVAL_CANCELED"
 FAILED_CODE = "AGENT_API_RUN_FAILED"
 
@@ -143,7 +145,7 @@ async def settle_in_transaction(
     if api_run is None or api_run.status != WAITING or row.conversation_id is None:
         return
     if row.status == "expired":
-        _fail(api_run, EXPIRED_CODE, "the approval request expired")
+        _fail(api_run, EXPIRED_CODE, EXPIRED_MESSAGE)
     elif status == "completed":
         api_run.status = "succeeded"
         answer = await final_answer(db, context, row.conversation_id, secret_values)
@@ -154,14 +156,14 @@ async def settle_in_transaction(
 
 
 async def abandon(tenant: TenantScoped, request_ids: Iterable[uuid.UUID]) -> None:
-    """End the waiting API runs whose requests were all retired without a decision."""
+    """End the waiting API runs whose requests all ended and resumed nothing."""
     async with tenant_session(tenant, maker=async_session) as db:
         rows = (
             await db.execute(
                 select(ApprovalRequest).where(
                     ApprovalRequest.id.in_(list(request_ids)),
                     ApprovalRequest.api_run_id.is_not(None),
-                    ApprovalRequest.status == "canceled",
+                    ApprovalRequest.status.in_(("canceled", "expired")),
                 )
             )
         ).scalars()
@@ -171,7 +173,11 @@ async def abandon(tenant: TenantScoped, request_ids: Iterable[uuid.UUID]) -> Non
             api_run = await db.get(AgentApiRun, row.api_run_id, with_for_update=True)
             if api_run is None or api_run.status != WAITING:
                 continue
-            _fail(api_run, CANCELED_CODE, f"the approval request was {row.reason or 'canceled'}")
+            if row.status == "expired":
+                _fail(api_run, EXPIRED_CODE, EXPIRED_MESSAGE)
+            else:
+                reason = row.reason or "canceled"
+                _fail(api_run, CANCELED_CODE, f"the approval request was {reason}")
         await db.commit()
 
 

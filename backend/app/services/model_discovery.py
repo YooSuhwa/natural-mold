@@ -18,18 +18,16 @@ import logging
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal
+from uuid import UUID
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.credentials.authenticate import header_value
 from app.credentials.boundary import open_values
-from app.llm_gateway.adapters import probe
-from app.llm_gateway.credentials import gateway_enabled
+from app.llm_gateway.adapters import list_provider_models
 from app.models.credential import Credential
 from app.models.model import Model
-from app.outbound.client import outbound_http_client
 from app.services.model_filtering import (
     is_custom_openai_endpoint,
     should_include_model,
@@ -37,8 +35,6 @@ from app.services.model_filtering import (
 from app.services.model_metadata import enrich_model, get_anthropic_models
 
 logger = logging.getLogger(__name__)
-
-_TIMEOUT = 15.0
 
 PricingSource = Literal["openrouter", "litellm", "manual"]
 
@@ -168,21 +164,14 @@ async def discover_from_credential(
     if kind == "embedding" and provider not in _EMBEDDING_PROVIDERS:
         return []
 
-    async def discover() -> list[DiscoveredModel]:
-        if handler is _discover_openai:
-            return await _discover_openai(data, include_embeddings=kind == "embedding")
-        return await handler(data)
-
-    if handler is _discover_anthropic:
-        discovered = await discover()
-    else:
-        discovered = await probe(
-            "list_models",
-            provider,
-            discover,
-            tenant_id=credential.tenant_id,
-            base_url=data.get("base_url"),
+    if handler is _discover_openai:
+        discovered = await _discover_openai(
+            data, tenant_id=credential.tenant_id, include_embeddings=kind == "embedding"
         )
+    elif handler is _discover_anthropic:
+        discovered = await _discover_anthropic(data)
+    else:
+        discovered = await handler(data, tenant_id=credential.tenant_id)
     discovered = [
         model
         for model in discovered
@@ -193,7 +182,7 @@ async def discover_from_credential(
 
 
 async def _discover_openai(
-    data: dict[str, Any], *, include_embeddings: bool = False
+    data: dict[str, Any], *, tenant_id: UUID | None = None, include_embeddings: bool = False
 ) -> list[DiscoveredModel]:
     api_key = data.get("api_key")
     base_url = data.get("base_url") or "https://api.openai.com/v1"
@@ -201,9 +190,7 @@ async def _discover_openai(
     url = f"{base_url.rstrip('/')}/models"
     headers = {"Authorization": header_value(f"Bearer {api_key}")} if api_key else {}
 
-    async with outbound_http_client(timeout=_TIMEOUT, https_only=bool(headers)) as client:
-        response = await client.get(url, headers=headers)
-        response.raise_for_status()
+    response = await list_provider_models("openai", tenant_id, url, headers)
     items = response.json().get("data", []) or []
 
     out: list[DiscoveredModel] = []
@@ -250,15 +237,15 @@ async def _discover_anthropic(data: dict[str, Any]) -> list[DiscoveredModel]:
     return out
 
 
-async def _discover_google(data: dict[str, Any]) -> list[DiscoveredModel]:
+async def _discover_google(
+    data: dict[str, Any], *, tenant_id: UUID | None = None
+) -> list[DiscoveredModel]:
     api_key = data.get("api_key")
     base_url = data.get("base_url") or "https://generativelanguage.googleapis.com/v1beta"
     url = f"{base_url.rstrip('/')}/models"
     headers = {"x-goog-api-key": header_value(api_key)} if api_key else {}
 
-    async with outbound_http_client(timeout=_TIMEOUT, https_only=bool(headers)) as client:
-        response = await client.get(url, headers=headers)
-        response.raise_for_status()
+    response = await list_provider_models("google_genai", tenant_id, url, headers)
     items = response.json().get("models", []) or []
 
     out: list[DiscoveredModel] = []
@@ -301,7 +288,9 @@ async def _discover_google(data: dict[str, Any]) -> list[DiscoveredModel]:
     return out
 
 
-async def _discover_openrouter(data: dict[str, Any]) -> list[DiscoveredModel]:
+async def _discover_openrouter(
+    data: dict[str, Any], *, tenant_id: UUID | None = None
+) -> list[DiscoveredModel]:
     """OpenRouter ships pricing inline; trust it but fall back to the catalog."""
 
     api_key = data.get("api_key")
@@ -309,9 +298,7 @@ async def _discover_openrouter(data: dict[str, Any]) -> list[DiscoveredModel]:
     url = f"{base_url.rstrip('/')}/models"
     headers = {"Authorization": header_value(f"Bearer {api_key}")} if api_key else {}
 
-    async with outbound_http_client(timeout=_TIMEOUT, https_only=bool(headers)) as client:
-        response = await client.get(url, headers=headers)
-        response.raise_for_status()
+    response = await list_provider_models("openrouter", tenant_id, url, headers)
     items = response.json().get("data", []) or []
 
     out: list[DiscoveredModel] = []
@@ -367,7 +354,9 @@ async def _discover_openrouter(data: dict[str, Any]) -> list[DiscoveredModel]:
     return out
 
 
-async def _discover_openai_compatible(data: dict[str, Any]) -> list[DiscoveredModel]:
+async def _discover_openai_compatible(
+    data: dict[str, Any], *, tenant_id: UUID | None = None
+) -> list[DiscoveredModel]:
     """Catch-all for self-hosted / OpenAI-compatible deployments.
 
     No filtering is applied (``is_custom_api=True``) and the catalog is only
@@ -383,19 +372,8 @@ async def _discover_openai_compatible(data: dict[str, Any]) -> list[DiscoveredMo
     headers = {"Authorization": header_value(f"Bearer {api_key}")} if api_key else {}
     primary_url = f"{base_url.rstrip('/')}/models"
 
-    async with outbound_http_client(timeout=_TIMEOUT, https_only=bool(headers)) as client:
-        try:
-            response = await client.get(primary_url, headers=headers)
-            response.raise_for_status()
-            items = response.json().get("data", []) or []
-        except httpx.HTTPStatusError:
-            if gateway_enabled("list_models"):
-                raise
-            stripped = base_url.rstrip("/").removesuffix("/v1")
-            fallback_url = f"{stripped}/api/tags"
-            response = await client.get(fallback_url, headers=headers)
-            response.raise_for_status()
-            items = [{"id": m.get("name") or ""} for m in (response.json().get("models", []) or [])]
+    response = await list_provider_models("openai_compatible", tenant_id, primary_url, headers)
+    items = response.json().get("data", []) or []
 
     out: list[DiscoveredModel] = []
     for item in items:

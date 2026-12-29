@@ -27,6 +27,7 @@ from tests.skill_builder_test_helpers import configure_system_llm
 from tests.test_ag_ui_start import _submit
 
 
+@pytest.mark.usefixtures("each_company")
 @pytest.mark.parametrize(
     "outcome", ["rollback", "restart", "detached", "wrong-workspace", "revoked-target"]
 )

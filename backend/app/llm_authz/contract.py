@@ -16,6 +16,7 @@ GATEWAY: Final = "x-moldy-gateway"
 UPSTREAM: Final = "x-moldy-upstream"
 PATH: Final = "x-moldy-path"
 MODEL: Final = "x-moldy-model"
+UNAVAILABLE: Final = "authorization_unavailable"
 
 HOSTS: Final = {
     "openai": "api.openai.com",

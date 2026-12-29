@@ -9,14 +9,12 @@ from typing import Any
 from langgraph.errors import GraphInterrupt
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.tool_gateway.argument_check import arguments_fit
 from app.tool_gateway.availability import call_context, execution_refusal
 from app.tool_gateway.contracts import (
     Allow,
     Deny,
     Executor,
-    ExecutorKind,
     Invalid,
     NeedsApproval,
     NeedsConnection,
@@ -29,10 +27,6 @@ from app.tool_gateway.contracts import (
 from app.tool_gateway.limits import dispatch_limit, reserve_alone
 from app.tool_gateway.registry import ToolNameAmbiguous, resolve_name
 from app.tool_gateway.results import refused
-
-
-def enabled(kind: ExecutorKind) -> bool:
-    return any(name.strip() == kind for name in settings.tool_gateway_executors.split(","))
 
 
 async def _valid_arguments(
@@ -82,6 +76,8 @@ class Gateway:
         if not call_id or not await _valid_arguments(ctx, tool, arguments):
             return Invalid("invalid_arguments")
         call = PreparedCall(tool, call_id, dict(arguments))
+        if tool.connection_requirement is not None:
+            return NeedsConnection(call)
         if reason := await execution_refusal(ctx, call, self.session):
             return Deny(reason)
         if tool.account_kind == "provider" and not ctx.profile_id:
@@ -111,13 +107,20 @@ class Gateway:
             current = resolve_name(await self.list_for_agent(ctx), call.descriptor.call_name)
         except ToolNameAmbiguous:
             return refused("tool_name_ambiguous")
-        if current != call.descriptor:
+        if current is None or current != call.descriptor:
             return refused("definition_changed")
         ctx = call_context(ctx)
         if not call.call_id or not await _valid_arguments(ctx, call.descriptor, call.arguments):
             return refused("invalid_arguments")
         if call.descriptor.account_kind == "provider" and not ctx.profile_id:
             return refused("connection_required")
+        if current.connection_requirement is not None:
+            from app.agent_runtime.mcp_auth_context import substitute_result
+
+            content, artifact = substitute_result(
+                dict(current.connection_requirement), current.call_name
+            )
+            return ToolResult("refused", content, artifact, reason="connection_required")
         if reason := await execution_refusal(ctx, call, self.session):
             return refused(reason)
         limit = await dispatch_limit(ctx, call, self.session)

@@ -12,6 +12,11 @@ def _call(name: str, **args: str) -> ToolCall:
     return ToolCall(name=name, args=args, id=f"approval-{uuid4().hex}")
 
 
+def _lookup(label: str, area: str) -> ToolCall:
+    hidden = {"access_token": f"fixture-only-{area}"}
+    return _call("naver_search_local", query=f"{label} 지점", **hidden)
+
+
 def gateway_approval_message(
     messages: Sequence[BaseMessage], prompt: str, tools: Sequence[str]
 ) -> AIMessage | None:
@@ -46,9 +51,7 @@ def gateway_approval_message(
             return AIMessage("북쪽 조사 완료")
         return AIMessage(
             "북쪽 자료를 정리하고 있습니다.",
-            tool_calls=[
-                _call("naver_search_local", query="북쪽 지점", api_key="fixture-only-north")
-            ],
+            tool_calls=[_lookup("북쪽", "north")],
         )
 
     pair = re.search(r"E2E_GATEWAY_PAIR (agent_[0-9a-f]{8}) (agent_[0-9a-f]{8})", prompt)
@@ -78,9 +81,7 @@ def gateway_approval_message(
             return AIMessage("조회하지 않았습니다.")
         return AIMessage(
             "",
-            tool_calls=[
-                _call("naver_search_local", query=f"{label} 지점", api_key=f"fixture-only-{area}")
-            ],
+            tool_calls=[_lookup(label, area)],
         )
 
     daily = re.search(r"E2E_GATEWAY_DAILY (http_[0-9a-f]{8}) (http_[0-9a-f]{8})", prompt)

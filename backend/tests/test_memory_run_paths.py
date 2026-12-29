@@ -194,6 +194,20 @@ async def test_a_resume_chain_keeps_its_origin_path(db: AsyncSession, origin: st
     assert await origin_run_path(db, second) == origin.lower()
 
 
+async def test_a_run_that_waited_for_a_hundred_approvals_keeps_its_origin_path(
+    db: AsyncSession,
+) -> None:
+    agent_id, conversation_id = await _seed_agent(db)
+    run = _run(conversation_id, agent_id, "TRIGGER")
+    db.add(run)
+    for _ in range(100):
+        await db.flush()
+        run = _run(conversation_id, agent_id, "CHAT", run)
+        db.add(run)
+    await db.commit()
+    assert await origin_run_path(db, run) == "trigger"
+
+
 @pytest.mark.asyncio
 async def test_a_broken_chain_reads_as_no_personal_memory(db: AsyncSession) -> None:
     agent_id, conversation_id = await _seed_agent(db)

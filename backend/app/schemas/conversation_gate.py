@@ -1,8 +1,9 @@
 """Company preferences and server-reported coverage of conversation PII protection."""
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import date, datetime
 from typing import Final, Literal, Self
+from uuid import UUID
 
 from ko_pii.labels import ALL_LABELS
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -91,3 +92,44 @@ class ConversationGateSettingsOut(BaseModel):
     required_detector_ready: bool | None
     policy_version: str
     updated_at: datetime
+
+
+class GateFeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    audit_event_id: UUID
+    entity: str = Field(min_length=1, max_length=40, strict=True)
+    correct: bool = Field(strict=True)
+
+
+class GateReviewItem(BaseModel):
+    updated_at: datetime
+    audit_event_id: UUID
+    message_id: UUID
+    entity: str
+    count: int
+    correct: bool | None
+
+
+class GateReviewItems(BaseModel):
+    items: list[GateReviewItem]
+
+
+class GateObservationDay(BaseModel):
+    date: date
+    entity: str
+    inputs: int = 0
+    outputs: int = 0
+    confirmed_count: int = 0
+    incorrect_count: int = 0
+    false_positive_rate: float | None = None
+
+
+class GateObservationSummary(BaseModel):
+    days: int
+    items: list[GateObservationDay]
+    confirmed_count: int
+    incorrect_count: int
+    false_positive_rate: float | None
+    can_enforce: bool
+    review_required: bool

@@ -761,7 +761,7 @@ def test_build_agent_compiles_with_deepagents_07_compatibility_stack():
 @patch("app.agent_runtime.checkpointer.get_checkpointer")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_prepare_agent_logs_timing_spans(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -794,7 +794,7 @@ async def test_prepare_agent_logs_timing_spans(
 @patch("app.agent_runtime.checkpointer.get_checkpointer")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_prepare_agent_skips_memory_tools_when_trigger_writes_are_off(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -873,7 +873,7 @@ def test_resolve_middleware_model_requires_user_key():
     assert exc.value.status == 422
 
 
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 def test_resolve_middleware_model_uses_user_key_without_env_fallback(
     mock_model_factory: MagicMock,
 ):
@@ -888,13 +888,16 @@ def test_resolve_middleware_model_uses_user_key_without_env_fallback(
         }
     ]
 
-    result = _resolve_middleware_model_params(configs, {"openai": "sk-user"})
+    cfg = _cfg(api_key="sk-user")
+    result = _resolve_middleware_model_params(configs, {"openai": "sk-user"}, cfg=cfg)
 
     mock_model_factory.assert_called_once_with(
-        "openai",
-        "gpt-4o-mini",
-        api_key="sk-user",
-        allow_env_fallback=False,
+        cfg,
+        {"provider": "openai", "model_name": "gpt-4o-mini"},
+        "sk-user",
+        primary=False,
+        purpose="middleware",
+        room_models=None,
     )
     assert result[0]["params"]["model"] is sentinel
 

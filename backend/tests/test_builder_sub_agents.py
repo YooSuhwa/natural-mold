@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from langchain_core.messages import AIMessage
 
-from app.config import settings
 from app.schemas.builder import (
     AgentCreationIntent,
     MiddlewareRecommendation,
@@ -432,8 +431,7 @@ async def test_generate_system_prompt_no_tools_fallback(
 
 
 @pytest.mark.asyncio
-async def test_legacy_builder_reasks_when_text_is_too_short(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(settings, "llm_gateway_callers", "")
+async def test_builder_keeps_a_short_answer_without_repeating_the_request():
     short_response = MagicMock()
     short_response.content = "short"
 
@@ -456,8 +454,8 @@ async def test_legacy_builder_reasks_when_text_is_too_short(monkeypatch: pytest.
         from app.agent_runtime.builder.sub_agents.helpers import invoke_for_text
 
         result = await invoke_for_text("system", "task", min_length=500)
-        assert result == "A" * 600
-        assert mock_model.ainvoke.call_count == 2
+        assert result == "short"
+        mock_model.ainvoke.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -481,7 +479,7 @@ async def test_invoke_for_text_all_short():
     ):
         from app.agent_runtime.builder.sub_agents.helpers import invoke_for_text
 
-        result = await invoke_for_text("system", "task", min_length=500, max_retries=2)
+        result = await invoke_for_text("system", "task", min_length=500)
         assert result == "short"
 
 
@@ -490,11 +488,8 @@ CUT_PROMPT = "## Role\n## Tool Guidelines\n## Workflow\n## Constraints\n" + "- �
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cuts", [1, 2])
-async def test_legacy_builder_reasks_after_a_truncated_prompt(
-    cuts: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_builder_discards_a_truncated_prompt_without_repeating_it(cuts: int) -> None:
     """Every required heading is there, but the rules under the last one stop halfway."""
-    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     cut = AIMessage(CUT_PROMPT + "- 개인정보는", response_metadata={"finish_reason": "length"})
     whole = AIMessage(CUT_PROMPT + "- 끝", response_metadata={"finish_reason": "stop"})
     model = AsyncMock()
@@ -508,9 +503,8 @@ async def test_legacy_builder_reasks_after_a_truncated_prompt(
 
         result = await invoke_for_text("system", "task", min_length=500)
 
-    assert result == (None if cuts == 2 else whole.content)
-    again = model.ainvoke.call_args_list[1].args[0][-1].content
-    assert "출력 한도" in again
+    assert result is None
+    model.ainvoke.assert_awaited_once()
 
 
 @pytest.mark.asyncio

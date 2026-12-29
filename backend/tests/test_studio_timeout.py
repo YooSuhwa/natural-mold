@@ -1,4 +1,7 @@
+import json
+from contextlib import aclosing, asynccontextmanager
 from unittest.mock import Mock
+from uuid import uuid4
 
 import httpx
 import openai
@@ -7,7 +10,6 @@ from langchain.agents.middleware import ModelRequest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
-from pydantic import SecretStr
 
 from app.agent_runtime.runtime.reliability import _build_default_reliability_middleware
 
@@ -39,79 +41,65 @@ def make_request(model, *, current=True):
     )
 
 
+@asynccontextmanager
+async def studio_model(monkeypatch, answer):
+    from app.llm_gateway.attempts import Limits
+    from app.llm_gateway.contracts import CallSpec, NullLedger, Route
+    from app.llm_gateway.guard import GatewayGuard
+    from app.llm_gateway.transports import direct
+    from tests.authz.lease_provider_wire import install_wire
+    from tests.llm_gateway.fakes import no_wait
+
+    wire = install_wire(monkeypatch)
+    wire.handler = lambda request, _lib: answer(request)
+    route = Route("openai_compatible", "test", "synthetic", base_url="https://gateway.invalid/v1")
+    guard = GatewayGuard.of(
+        CallSpec("chat", uuid4()), route, NullLedger(), limits=Limits(), sleep=no_wait
+    )
+    async with aclosing(direct.chat_model(guard)) as owned:
+        assert isinstance(owned.model, ChatOpenAI)
+        yield owned.model
+
+
+async def invoke(request):
+    policy = _build_default_reliability_middleware([request.model], configured_types=set())[1]
+
+    async def send(attempt):
+        return await attempt.model.ainvoke([attempt.system_message, *attempt.messages])
+
+    return await policy.awrap_model_call(request, send)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("current", [True, False])
-async def test_only_the_active_authoring_turn_uses_one_send_per_application_attempt(current):
-    import asyncio
+async def test_a_retry_retains_the_authored_scope_and_reference_results(monkeypatch, current):
+    from tests.llm_gateway.fakes import ANSWERS
 
     calls = []
 
-    async def answer(req):
+    def answer(req):
         calls.append(req)
-        if len(calls) <= 2:
+        if len(calls) == 1:
             return httpx.Response(504, json={"error": {"message": "temporary"}})
-        return httpx.Response(
-            200,
-            json={
-                "id": "completion",
-                "object": "chat.completion",
-                "model": "test",
-                "created": 1,
-                "choices": [
-                    {
-                        "index": 0,
-                        "finish_reason": "stop",
-                        "message": {"role": "assistant", "content": "done"},
-                    }
-                ],
-            },
-        )
+        return httpx.Response(200, json=ANSWERS["openai"]("done"))
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
-        model = ChatOpenAI(
-            model="test",
-            base_url="https://gateway.invalid/v1",
-            api_key=SecretStr("synthetic"),
-            metadata={"moldy_model_provider": "openai_compatible"},
-            http_async_client=http,
-            max_retries=2,
-            extra_body={"thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}},
-        )
+    async with studio_model(monkeypatch, answer) as model:
         request = make_request(model, current=current)
-        retry = _build_default_reliability_middleware([model], configured_types=set())[1]
-        retry.initial_delay = 0
-        attempts = []
-
-        async def handler(attempt):
-            attempts.append(attempt)
-            assert attempt.model.root_async_client.base_url == model.root_async_client.base_url
-            assert attempt.model.extra_body == model.extra_body
-            return await attempt.model.ainvoke([attempt.system_message, *attempt.messages])
-
-        with pytest.MonkeyPatch.context() as patch:
-
-            async def no_wait(_):
-                return None
-
-            patch.setattr(asyncio, "sleep", no_wait)
-            result = await retry.awrap_model_call(request, handler)
+        model.extra_body = {"thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}}
+        result = await invoke(request)
         assert result.content == "done"
-        assert len(calls) == 3
-        assert model.root_async_client.max_retries == 2
-        assert len(attempts) == (3 if current else 1)
-        if current:
-            assert "직전 요청" in str(attempts[1].system_message.content)
-            assert "요청한 분량" in str(attempts[1].system_message.content)
-            assert request.system_message
-            assert "직전 요청" not in str(request.system_message.content)
-            assert "지연이 반복" in str(attempts[-1].system_message.content)
-            assert attempts[-1].messages == request.messages
-            assert requests_match(calls)
+        assert model.root_async_client.max_retries == 0
+        first, second = calls
+        assert first.content == second.content
+        assert requests_match(calls)
+        sent = json.loads(second.content)["messages"]
+        assert sent[0]["content"] == "Use the configured skills"
+        assert [item["content"] for item in sent if item["role"] == "tool"] == ["public guide"]
+        if not current:
+            assert sent[-1]["content"] == "다른 질문"
 
 
 def requests_match(requests):
-    import json
-
     return all(
         json.loads(r.content).get("output_config", {}).get("effort") == "high" for r in requests
     )
@@ -119,43 +107,46 @@ def requests_match(requests):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport", [True, False])
-async def test_no_additional_retry_after_a_partial_stream(transport):
+async def test_no_additional_retry_after_a_partial_stream(monkeypatch, transport):
     from app.agent_runtime.stream_retry_policy import PartialModelStreamError
+    from tests.llm_gateway.fakes import frame
 
-    model = ChatOpenAI(
-        model="test",
-        api_key=SecretStr("synthetic"),
-        base_url="https://gateway.invalid/v1",
-        metadata={"moldy_model_provider": "openai_compatible"},
-    )
-    request = make_request(model)
-    retry = _build_default_reliability_middleware([model], configured_types=set())[1]
-    retry.initial_delay = 0
     calls = []
 
-    async def partial(attempt):
-        calls.append(attempt)
-        for callback in attempt.model.callbacks or []:
-            callback.on_llm_new_token("partial")
-        if transport:
-            raise httpx.ReadError("transport")
-        raise openai.InternalServerError(
-            "gateway",
-            response=httpx.Response(
-                504, request=httpx.Request("POST", "https://gateway.invalid/v1/chat/completions")
-            ),
-            body=None,
-        )
+    class Partial(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield f"data: {json.dumps(frame('partial'))}\n\n".encode()
+            if transport:
+                raise httpx.ReadError("transport")
+            body = {"type": "openai_error", "message": "bad response status code 504"}
+            yield f"data: {json.dumps({'error': body})}\n\n".encode()
 
-    with pytest.raises(PartialModelStreamError):
-        await retry.awrap_model_call(request, partial)
-    assert len(calls) == 1
+    def answer(request):
+        calls.append(request)
+        return httpx.Response(200, stream=Partial(), headers={"content-type": "text/event-stream"})
+
+    async with studio_model(monkeypatch, answer) as model:
+        request = make_request(model)
+        seen = []
+
+        async def consume():
+            assert request.system_message is not None
+            async for chunk in model.astream([request.system_message, *request.messages]):
+                if chunk.content:
+                    seen.append(chunk.content)
+
+        with pytest.raises(PartialModelStreamError):
+            await consume()
+        assert seen == ["partial"]
+        assert len(calls) == 1
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("failure", "expected"), [(504, 3), (401, 1), (403, 1), ("cancelled", 1)])
+@pytest.mark.parametrize(
+    ("failure", "expected"), [(504, 2), (503, 3), (401, 1), (403, 1), ("cancelled", 1)]
+)
 async def test_authoring_does_not_repeat_authentication_denials_or_exceed_the_send_budget(
-    failure, expected
+    monkeypatch, failure, expected
 ):
     import asyncio
 
@@ -170,91 +161,70 @@ async def test_authoring_does_not_repeat_authentication_denials_or_exceed_the_se
         assert isinstance(failure, int)
         return httpx.Response(failure, json={"error": {"message": "test"}})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
-        model = ChatOpenAI(
-            model="test",
-            api_key=SecretStr("synthetic"),
-            base_url="https://gateway.invalid/v1",
-            metadata={"moldy_model_provider": "openai_compatible"},
-            max_retries=2,
-            http_async_client=http,
-        )
+    async with studio_model(monkeypatch, answer) as model:
         request = make_request(model)
-        retry = _build_default_reliability_middleware([model], configured_types=set())[1]
-        retry.initial_delay = 0
-
-        async def send(attempt):
-            return await attempt.model.ainvoke([attempt.system_message, *attempt.messages])
-
         error = asyncio.CancelledError if failure == "cancelled" else openai.APIStatusError
-        task = asyncio.create_task(retry.awrap_model_call(request, send))
+        task = asyncio.create_task(invoke(request))
         if failure == "cancelled":
-            await asyncio.wait_for(started.wait(), 3)
+            await asyncio.wait_for(started.wait(), 30)
             task.cancel()
         with pytest.raises(error):
             await task
         assert len(calls) == expected
+        assert model.root_async_client.max_retries == 0
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("refused", [True, False])
-async def test_transport_does_not_repeat_a_request_marked_as_refused(refused):
+async def test_transport_does_not_repeat_a_request_marked_as_refused(monkeypatch, refused):
     from app.agent_runtime.runtime.model_refusal import resending_refused_request
 
-    model = ChatOpenAI(
-        model="test",
-        api_key=SecretStr("synthetic"),
-        base_url="https://gateway.invalid/v1",
-        metadata={"moldy_model_provider": "openai_compatible"},
-    )
-    retry = _build_default_reliability_middleware([model], configured_types=set())[1]
-    retry.initial_delay = 0
     calls = []
 
-    async def unavailable(request):
+    def unavailable(request):
         calls.append(request)
-        raise openai.APIConnectionError(
-            request=httpx.Request("POST", "https://gateway.invalid/v1/chat/completions")
-        )
+        raise httpx.ConnectError("offline", request=request)
 
-    token = resending_refused_request.set(refused)
-    try:
-        with pytest.raises(openai.APIConnectionError):
-            await retry.awrap_model_call(make_request(model), unavailable)
-    finally:
-        resending_refused_request.reset(token)
+    async with studio_model(monkeypatch, unavailable) as model:
+        token = resending_refused_request.set(refused)
+        try:
+            with pytest.raises(openai.APIConnectionError):
+                await invoke(make_request(model))
+        finally:
+            resending_refused_request.reset(token)
     assert len(calls) == (1 if refused else 3)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("repeated", [1, 2, 0])
-async def test_retrying_the_same_question_after_reference_calls_retains_the_budget(repeated):
-    model = ChatOpenAI(
-        model="test",
-        api_key=SecretStr("synthetic"),
-        base_url="https://gateway.invalid/v1",
-        metadata={"moldy_model_provider": "openai_compatible"},
-    )
-    start = make_request(model)
-    question = HumanMessage(content=start.messages[0].content if repeated else "요약만 해 줘")
-    request = start.override(messages=[*start.messages, *([question] * max(1, repeated))])
+async def test_retrying_the_same_question_after_reference_calls_retains_the_budget(
+    monkeypatch, repeated
+):
     seen = []
 
-    async def first(req):
-        seen.append(req.model.root_async_client.max_retries)
-        return AIMessage(content="done")
+    def busy(req):
+        seen.append(req)
+        return httpx.Response(503, json={"error": {"message": "temporary"}})
 
-    policy = _build_default_reliability_middleware([model], configured_types=set())[1]
-    await policy.awrap_model_call(request, first)
-    assert seen == [0 if repeated else model.root_async_client.max_retries]
+    async with studio_model(monkeypatch, busy) as model:
+        start = make_request(model)
+        question = HumanMessage(content=start.messages[0].content if repeated else "요약만 해 줘")
+        request = start.override(messages=[*start.messages, *([question] * max(1, repeated))])
+        with pytest.raises(openai.InternalServerError):
+            await invoke(request)
+        assert model.root_async_client.max_retries == 0
+        assert len(seen) == 3
+        assert all(item.content == seen[0].content for item in seen)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("status", "expected"), [(500, 1), (504, 3)])
-async def test_research_checks_the_first_gateway_response_before_resending(status, expected):
+@pytest.mark.parametrize(("status", "expected"), [(500, 1), (504, 2)])
+async def test_research_checks_the_first_gateway_response_before_resending(
+    monkeypatch, status, expected
+):
     sends = []
 
-    async def gateway(req):
+    def gateway(req):
         sends.append(req)
         detail = (
             "Custom code guardrail execution failed: 보안 정책 위반: 인증 정보"
@@ -263,29 +233,14 @@ async def test_research_checks_the_first_gateway_response_before_resending(statu
         )
         return httpx.Response(status, json={"error": {"code": str(status), "message": detail}})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(gateway)) as http:
-        model = ChatOpenAI(
-            model="test",
-            api_key=SecretStr("synthetic"),
-            base_url="https://gateway.invalid/v1",
-            metadata={"moldy_model_provider": "openai_compatible"},
-            max_retries=2,
-            http_async_client=http,
-        )
+    async with studio_model(monkeypatch, gateway) as model:
         messages = [
             HumanMessage("원문을 찾아 줘"),
             AIMessage("", tool_calls=[{"name": "research_search", "args": {}, "id": "web"}]),
             ToolMessage("원문", name="research_search", tool_call_id="web"),
         ]
         request = make_request(model).override(messages=messages, tools=[])
-        retry = _build_default_reliability_middleware([model], configured_types=set())[1]
-        retry.initial_delay = 0
-
-        async def send(attempt):
-            assert attempt.system_message == request.system_message
-            return await attempt.model.ainvoke([attempt.system_message, *attempt.messages])
-
         with pytest.raises(openai.APIStatusError):
-            await retry.awrap_model_call(request, send)
+            await invoke(request)
         assert len(sends) == expected
-        assert model.root_async_client.max_retries == 2
+        assert model.root_async_client.max_retries == 0

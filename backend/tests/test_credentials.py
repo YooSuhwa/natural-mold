@@ -147,6 +147,7 @@ async def test_patch_credential_updates_data_and_key_id(
 
     patch = await client.patch(
         f"/api/credentials/{cred_id}",
+        headers={"If-Match": create.headers["etag"]},
         json={
             "name": "New",
             "data": {"api_key": "rotated", "organization": "org-1"},
@@ -181,6 +182,7 @@ async def test_patch_merge_data_changes_only_the_sent_fields(
 
     patch = await client.patch(
         f"/api/credentials/{cred_id}",
+        headers={"If-Match": create.headers["etag"]},
         json={"data": {"api_key": "new"}, "merge_data": True, "status": "active"},
     )
     assert patch.status_code == 200, patch.text
@@ -208,7 +210,9 @@ async def test_patch_data_without_merge_still_replaces_the_payload(
     cred_id = create.json()["id"]
 
     patch = await client.patch(
-        f"/api/credentials/{cred_id}", json={"data": {"client_secret": "new"}}
+        f"/api/credentials/{cred_id}",
+        headers={"If-Match": create.headers["etag"]},
+        json={"data": {"client_secret": "new"}},
     )
     assert patch.status_code == 200, patch.text
 
@@ -235,7 +239,11 @@ async def test_patch_name_only_preserves_data(client: AsyncClient, db: AsyncSess
     ).scalar_one()
     initial_blob = initial.data_encrypted
 
-    patch = await client.patch(f"/api/credentials/{cred_id}", json={"name": "After"})
+    patch = await client.patch(
+        f"/api/credentials/{cred_id}",
+        headers={"If-Match": create.headers["etag"]},
+        json={"name": "After"},
+    )
     assert patch.status_code == 200
     assert patch.json()["name"] == "After"
 
@@ -281,6 +289,7 @@ async def test_audit_log_records_create_and_update(
     cred_id = create.json()["id"]
     await client.patch(
         f"/api/credentials/{cred_id}",
+        headers={"If-Match": create.headers["etag"]},
         json={"data": {"api_key": "y"}},
     )
 

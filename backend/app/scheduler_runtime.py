@@ -47,6 +47,7 @@ from app.scheduler import (
     register_catalog_update_job,
     register_conversation_queue_recovery_job,
     register_conversation_run_stale_sweep_job,
+    register_credential_expiry_job,
     register_credential_rotation_job,
     register_draft_conversation_gc_job,
     register_goal_sandbox_maintenance_job,
@@ -66,6 +67,7 @@ from app.scheduler import (
     register_workflow_chat_resume_job,
     register_workflow_schedules_job,
     release_scheduler_leader,
+    remind_credential_expiry,
     resume_workflow_chats,
     retention_sweep_run,
     rotate_credentials_to_active_key,
@@ -106,6 +108,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
         logger.warning("Scheduler maintenance job skipped after leadership loss: %s", job_id)
         return
     match job_id:
+        case LeaderSchedulerJobId.CREDENTIAL_EXPIRY:
+            await remind_credential_expiry()
         case LeaderSchedulerJobId.CREDENTIAL_ROTATION:
             await rotate_credentials_to_active_key()
         case LeaderSchedulerJobId.CATALOG_UPDATE | LeaderSchedulerJobId.CATALOG_BOOTSTRAP:
@@ -178,6 +182,10 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await expire_private_text()
         case LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY:
             await expire_chat_archives()
+        case LeaderSchedulerJobId.AUDIT_ARCHIVE:
+            from app.services.retention.job import run_audit_archive
+
+            await run_audit_archive(still_leader=scheduler_leader_is_healthy)
         case LeaderSchedulerJobId.RETENTION_SWEEP:
             await retention_sweep_run()
         case LeaderSchedulerJobId.TENANT_PURGE:
@@ -266,6 +274,7 @@ async def reconcile_trigger_jobs() -> int:
 
 
 def _register_leader_jobs() -> None:
+    register_credential_expiry_job()
     register_credential_rotation_job()
     register_health_check_job()
     register_catalog_update_job()

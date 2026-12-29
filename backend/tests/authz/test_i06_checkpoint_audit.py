@@ -49,7 +49,7 @@ def test_langgraph_copies_the_run_company_into_checkpoint_metadata() -> None:
 @patch("app.agent_runtime.checkpointer.get_checkpointer")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_legacy_run_config_carries_the_run_company(
     model: MagicMock, convert: MagicMock, build: MagicMock, saver: MagicMock
 ) -> None:

@@ -128,7 +128,7 @@ async def test_private_model_has_no_chat_store_or_diagnostics(
             )
 
     monkeypatch.setattr(
-        "app.agent_runtime.model_factory.create_chat_model", lambda *args, **kwargs: PrivateReply()
+        "app.llm_gateway.credentials.scripted_chat", lambda *args, **kwargs: PrivateReply()
     )
 
     async def inspect(policy, text, *, direction="ingress"):
@@ -343,7 +343,7 @@ async def test_private_gateway_only_retains_usage_and_charges_once(
     assert await db.scalar(select(PrivateTextSlot.id)) is None
 
 
-async def test_private_caller_switch_preserves_a_turn_and_restores_only_for_new_input(
+async def test_private_turn_metering_survives_an_old_caller_setting_and_replayed_input(
     db, configured, login, monkeypatch
 ):
     from decimal import Decimal
@@ -383,17 +383,22 @@ async def test_private_caller_switch_preserves_a_turn_and_restores_only_for_new_
 
     with one_wire_for_both_paths(monkeypatch, reply):
         with monkeypatch.context() as disabled:
-            disabled.setattr(settings, "llm_gateway_callers", "followup")
+            disabled.setenv("LLM_GATEWAY_CALLERS", "followup")
+            assert not hasattr(settings, "llm_gateway_callers")
             original = await runner.send(*args, first)
             assert original.messages[-1].text == "기존 응답"
-            assert await db.scalar(select(Attempt)) is None
+            [initial] = (await db.scalars(select(Attempt))).all()
+            assert initial.purpose == "private_chat"
         assert await runner.send(*args, first) == original
+        assert (await db.scalars(select(Attempt))).one().attempt_id == initial.attempt_id
         restored = await runner.send(*args, second)
         assert restored.messages[-1].text == "새 응답"
-    [attempt] = (await db.scalars(select(Attempt))).all()
-    [hold] = (await db.scalars(select(Reservation))).all()
+    attempts = (await db.scalars(select(Attempt))).all()
+    holds = (await db.scalars(select(Reservation))).all()
     [daily] = (await db.scalars(select(DailySpendUser))).all()
-    assert (attempt.purpose, hold.state) == ("private_chat", "settled")
+    assert [a.purpose for a in attempts] == ["private_chat"] * 2
+    assert {r.effect_id for r in holds} == {a.effect_id for a in attempts}
+    assert [r.state for r in holds] == ["settled"] * 2
     assert (daily.request_count, daily.total_cost_usd) == (2, Decimal("0.14"))
     assert await db.scalar(select(Conversation.id)) is None
     assert await db.scalar(select(PrivateTextSlot.id)) is None

@@ -1,6 +1,5 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from uuid import UUID, uuid4
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -13,7 +12,6 @@ from app.agent_runtime.credential_resolution import (
     resolve_llm_api_key_for_agent,
     resolved_llm_credential_id,
 )
-from app.agent_runtime.gateway_cost import capture_gateway_cost
 from app.agent_runtime.identity import (
     AgentRunSource,
     make_agent_runtime_name,
@@ -35,17 +33,14 @@ from app.conversation_gate.ingress import inspect_text
 from app.error_codes import conversation_not_found
 from app.exceptions import ConflictError
 from app.llm_gateway.contracts import CallSpec, Route
-from app.llm_gateway.credentials import auxiliary_chat, gateway_enabled, model_route
+from app.llm_gateway.credentials import auxiliary_chat, model_route
 from app.models.moldy import PrivateTextSlot
 from app.observability.conversation_privacy import private_text_diagnostics
 from app.schemas.moldy_private import PrivateMessage, PrivateTurn, Snapshot
 from app.services.ag_ui_request_digest import ag_ui_request_digest as digest
 from app.services.chat.run_agents import get_run_agent_with_tools
-from app.services.followup_usage import system_model_usage
 from app.services.moldy_private import inactive, policy_for, seal, snapshot, tab, text_for
 from app.services.moldy_sessions import _agent_model, _models, allocate_profile, profile_for
-from app.services.spend_flush import write_daily_spend
-from app.services.spend_writer import SpendEntry
 from app.tenancy.attribution import attribute_run
 from app.tenancy.limits import admit_run
 
@@ -90,9 +85,9 @@ async def authorize(
     return agent
 
 
-async def invoke(spec: CallSpec, route: Route, messages: list[BaseMessage], *, enabled: bool):
+async def invoke(spec: CallSpec, route: Route, messages: list[BaseMessage]):
     with private_text_diagnostics():
-        async with auxiliary_chat(spec, route, enabled=enabled, max_tokens=2048) as client:
+        async with auxiliary_chat(spec, route, max_tokens=2048) as client:
             private_client = client.model_copy(
                 update={"cache": False, "callbacks": None, "verbose": False}
             )
@@ -152,14 +147,13 @@ async def send(
     )
     key = await resolve_llm_api_key_for_agent(db, agent, AgentCredentialAccess(ctx, identity))
     model = agent.model
-    if not model or (not key and model.provider != "e2e_scripted"):
+    if not model or (key is None and model.provider != "e2e_scripted"):
         raise inactive()
     selected = resolved_llm_credential_id()
     route = model_route(model, key or "", credential_id=UUID(selected) if selected else None)
     spec = CallSpec(
         "private_chat", ctx.tenant_id, ctx.org_id, ctx.user_id, aid, max_output_tokens=2048
     )
-    gateway = gateway_enabled(spec.purpose, model.provider)
     await admit_run(db, attribute_run("chat", ctx, agent), enforce=True)
     if (await policy_for(db, ctx)).version != policy.version:
         raise inactive()
@@ -179,31 +173,10 @@ async def send(
             HumanMessage(content=msg.text) if msg.role == "user" else AIMessage(content=msg.text)
         )
     messages.append(HumanMessage(content=safe))
-    result = None
-    with capture_gateway_cost() as cost:
-        try:
-            result = await invoke(spec, route, messages, enabled=gateway)
-        except Exception:
-            result = None
-    if not gateway:
-        usage = system_model_usage(result, model)
-        entry = SpendEntry(
-            event_id=ticket,
-            tenant_id=ctx.tenant_id,
-            user_id=ctx.user_id,
-            org_id=ctx.org_id,
-            agent_id=aid,
-            model_id=model_id,
-            date=datetime.now(UTC).date(),
-            tokens_in=usage["prompt_tokens"] if usage else 0,
-            tokens_out=usage["completion_tokens"] if usage else 0,
-            cost_usd=Decimal(
-                str(
-                    usage["estimated_cost"] if usage and usage["estimated_cost"] else cost.cost or 0
-                )
-            ),
-        )
-        await write_daily_spend(db, [entry])
+    try:
+        result = await invoke(spec, route, messages)
+    except Exception:
+        result = None
     await db.execute(
         delete(PrivateTextSlot).where(
             PrivateTextSlot.id == ticket, PrivateTextSlot.tenant_id == ctx.tenant_id

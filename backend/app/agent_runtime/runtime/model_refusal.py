@@ -9,7 +9,7 @@ Three pieces, outermost first:
 
 * ``RefusalNoticeMiddleware`` answers a final refusal with a notice instead of failing the
   run, and marks the refused inputs so later requests leave them out (``guardrails.history``).
-* ``RefusalAwareFallbackMiddleware`` is the fallback chain that stops at a refusal.
+* ``RouteFallbackMiddleware`` enforces the policy before a refusal resend.
 * ``ProviderRefusalMiddleware`` turns a provider's "successful" filtered response into the
   same ``ModelRefusalError`` an explicit refusal block raises.
 """
@@ -21,13 +21,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware
+from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.exceptions import ModelRefusalError
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage
 
-from app.agent_runtime.stream_retry_policy import PartialModelStreamError, room_dispatch_denied
 from app.conversation_gate.runtime_ids import new_model_call_id
 from app.guardrails.history import (
     BLOCKED_SLOTS,
@@ -205,88 +203,6 @@ def raise_if_filtered[T](response: T) -> T:
 
 resending_refused_request: ContextVar[bool] = ContextVar("resending_refused_request", default=False)
 type ResendObserver = Callable[[str | None, str], Awaitable[None]]
-
-
-class RefusalAwareFallbackMiddleware(ModelFallbackMiddleware):
-    """The fallback chain, except that a refused request is not sent on to other models.
-
-    ``providers`` names the provider of each fallback model in order. With the default policy
-    no model is called after a refusal; with a company policy that allows it, the first
-    permitted fallback is tried once.
-    """
-
-    def __init__(
-        self,
-        first_model: BaseChatModel,
-        *additional_models: BaseChatModel,
-        retry: RefusalRetry | None = None,
-    ) -> None:
-        super().__init__(first_model, *additional_models)
-        self.retry = retry or RefusalRetry()
-        self.on_resend: ResendObserver | None = None
-        self.single_send_model: Callable[[BaseChatModel], BaseChatModel] | None = None
-
-    def wrap_model_call(self, request: Any, handler: Any) -> Any:
-        refused: Exception | None = None
-
-        def once(attempt: ModelRequest) -> Any:
-            nonlocal refused
-            if refused is not None:
-                raise refused
-            try:
-                return handler(attempt)
-            except Exception as exc:
-                if classify_refusal(exc) is not None:
-                    refused = exc
-                raise
-
-        return super().wrap_model_call(request, once)
-
-    async def awrap_model_call(
-        self,
-        request: ModelRequest,
-        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
-    ) -> ModelResponse | AIMessage:
-        refused: list[tuple[Exception, BaseChatModel]] = []
-        resent = False
-        denial: Exception | None = None
-
-        async def once(attempt: ModelRequest) -> ModelResponse:
-            nonlocal resent, denial
-            if denial is not None:
-                raise denial
-            if refused:
-                error, refused_by = refused[0]
-                candidate = provider_of(attempt.model)
-                if (
-                    resent
-                    or candidate is None
-                    or not self.retry.allows(
-                        provider_of(refused_by),
-                        candidate,
-                        source_url=getattr(refused_by, "_moldy_refusal_endpoint", None),
-                        destination_url=getattr(attempt.model, "_moldy_refusal_endpoint", None),
-                    )
-                ):
-                    raise error
-                resent = True
-                if self.single_send_model is not None:
-                    attempt = attempt.override(model=self.single_send_model(attempt.model))
-                if self.on_resend is not None:
-                    await self.on_resend(provider_of(refused_by), candidate)
-            token = resending_refused_request.set(resent)
-            try:
-                return await handler(attempt)
-            except Exception as exc:
-                if room_dispatch_denied(exc) or isinstance(exc, PartialModelStreamError):
-                    denial = exc
-                elif classify_refusal(exc) is not None:
-                    refused.insert(0, (exc, attempt.model))
-                raise
-            finally:
-                resending_refused_request.reset(token)
-
-        return await super().awrap_model_call(request, once)
 
 
 class RefusalNoticeMiddleware(AgentMiddleware):

@@ -30,6 +30,7 @@ from app.agent_runtime.runtime_effective_capabilities import (
     CapabilityCensusError,
     build_effective_census,
 )
+from app.conversation_gate.observations import OutputObservation
 from tests.authz import prepared_run_testkit as kit
 
 
@@ -64,6 +65,14 @@ def test_allowlist_names_resolve_to_installed_classes() -> None:
         module, _, name = qualname.rpartition(".")
         assert isinstance(getattr(importlib.import_module(module), name), type), qualname
     assert INNER_TOOL_WRAPPERS <= LEASE_MIDDLEWARE_ALLOWLIST
+
+
+def test_answer_observation_is_permitted_without_wrapping_any_tool() -> None:
+    from app.agent_runtime.lease_middleware_policy import wraps_tool_calls
+
+    observer = OutputObservation(None, None)
+    assert not wraps_tool_calls(observer)
+    _census([observer, _guard()])
 
 
 def test_default_deep_agent_and_app_guard_middleware_are_accepted() -> None:

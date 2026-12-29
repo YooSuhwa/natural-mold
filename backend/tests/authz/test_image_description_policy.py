@@ -459,7 +459,7 @@ async def test_official_image_uses_its_authorized_attempt_and_no_direct_fallback
     assert await db.scalar(select(Reservation).where(Reservation.state == "dispatching")) is None
 
 
-async def test_image_description_switch_restores_the_authorized_route_for_the_same_request(
+async def test_both_image_transports_book_the_same_request_under_the_retired_caller_setting(
     case: Case, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import json
@@ -471,7 +471,6 @@ async def test_image_description_switch_restores_the_authorized_route_for_the_sa
     from app.config import settings
     from app.llm_authz.tokens import verify
     from app.llm_gateway import adapters
-    from app.llm_gateway.credentials import gateway_enabled
     from app.models.execution_contract import Attempt, Reservation
     from app.models.spend_event import SpendEvent
     from tests.conftest import TestSession
@@ -504,24 +503,34 @@ async def test_image_description_switch_restores_the_authorized_route_for_the_sa
         )
 
     with monkeypatch.context() as disabled:
-        disabled.setattr(settings, "llm_gateway_callers", "moderation")
-        assert gateway_enabled("moderation")
+        disabled.setenv("LLM_GATEWAY_CALLERS", "moderation")
+        disabled.setattr(settings, "llm_gateway_transport", "direct")
         original = await describe()
-        assert original.description == "파란 막대" and not original.gateway_booked
-        assert await db.scalar(select(Attempt)) is None
-        assert await db.scalar(select(SpendEvent)) is None
+        assert original.description == "파란 막대"
+        assert (original.input_tokens, original.output_tokens) == (20, 3)
+        assert await db.scalar(select(Attempt.transport)) == "direct"
+        assert await db.scalar(select(SpendEvent.cost_usd)) == Decimal("0.00026")
     restored = await describe()
     direct, gateway = sent
     assert str(direct.url) == "https://api.openai.com/v1/chat/completions"
     assert direct.headers["authorization"] == "Bearer synthetic-image-key"
     assert str(gateway.url) == "http://gateway.test/openai/v1/chat/completions"
     assert json.loads(direct.content) == json.loads(gateway.content)
-    assert restored.description == original.description and restored.gateway_booked
+    assert restored.description == original.description
+    assert (restored.input_tokens, restored.output_tokens) == (20, 3)
+    assert restored.credential_scope == original.credential_scope
     assert original.estimated_cost_usd == restored.estimated_cost_usd == Decimal("0.00026")
     grant = verify(gateway.headers["authorization"].removeprefix("Bearer "))
-    [attempt] = (await db.scalars(select(Attempt))).all()
-    [entry] = (await db.scalars(select(SpendEvent))).all()
-    [hold] = (await db.scalars(select(Reservation))).all()
-    assert (attempt.attempt_id, grant.credential_id) == (grant.attempt_id, case.credential.id)
-    assert (entry.purpose, entry.cost_usd) == ("image_description", Decimal("0.00026"))
-    assert hold.state == "settled" and hold.actual_amount == entry.cost_usd
+    attempts = {a.transport: a for a in await db.scalars(select(Attempt))}
+    assert attempts["direct"].attempt_id != grant.attempt_id
+    assert (attempts["agentgateway"].attempt_id, grant.credential_id) == (
+        grant.attempt_id,
+        case.credential.id,
+    )
+    entries = (await db.scalars(select(SpendEvent))).all()
+    holds = (await db.scalars(select(Reservation))).all()
+    assert [(entry.purpose, entry.cost_usd) for entry in entries] == [
+        ("image_description", Decimal("0.00026"))
+    ] * 2
+    assert {r.effect_id for r in holds} == {a.effect_id for a in attempts.values()}
+    assert [(r.state, r.actual_amount) for r in holds] == [("settled", Decimal("0.00026"))] * 2

@@ -75,7 +75,12 @@ async def test_uninvited_signup_creates_and_administers_its_own_company(
     assert company_id != default.tenant_id
     company = await db.get(Tenant, company_id)
     assert company is not None
-    assert company.settings == {"kind": "personal"}
+    assert company.settings["kind"] == "personal"
+    gate = company.settings["conversation_gate"]
+    assert isinstance(gate, dict)
+    assert gate["web_mode"] == "observe"
+    assert gate["display_restriction"] == "none"
+    assert company.settings["conversation_gate_web_published"] is True
     assert company.slug.startswith("personal-")
     assert company.name == "Solo의 워크스페이스"
     organization = await db.scalar(select(Organization).where(Organization.tenant_id == company_id))

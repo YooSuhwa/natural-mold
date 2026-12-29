@@ -1,5 +1,6 @@
-"""Prepared model usage is charged once, including after explicit gateway rollback."""
+"""Prepared model usage is charged once, including recovered, unbooked measurements."""
 
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -11,11 +12,12 @@ from langchain_core.outputs import ChatResult
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.lease_bound_model import LeaseSendGuard
+from app.agent_runtime.lease_model_factory import LeaseModelSpec
 from app.agent_runtime.runtime_hydration_guard import active_lease_run
-from app.config import settings
 from app.hooks.builtin import spend_hook
 from app.llm_gateway.adapters import send_once
-from app.llm_gateway.contracts import CallSpec, Route, Usage
+from app.llm_gateway.contracts import CallSpec, NullLedger, Route, Usage
 from app.llm_gateway.guard import GatewayGuard
 from app.llm_gateway.ledger import PostgresLedger
 from app.llm_gateway.receipts import current_event
@@ -47,25 +49,33 @@ async def price(db: AsyncSession, name: str, value: str) -> Model:
 
 
 @pytest.mark.parametrize(
-    ("mode", "gateway"),
+    ("mode", "booked"),
     [
         pytest.param("wait", True, id="wait"),
         pytest.param("stream", True, id="stream"),
         pytest.param("trigger", True, id="trigger"),
-        pytest.param("wait", False, id="legacy_wait"),
-        pytest.param("stream", False, id="legacy_stream"),
-        pytest.param("trigger", False, id="legacy_trigger"),
+        pytest.param("wait", False, id="unbooked_wait"),
+        pytest.param("stream", False, id="unbooked_stream"),
+        pytest.param("trigger", False, id="unbooked_trigger"),
         pytest.param("trigger_disconnect", False, id="trigger_disconnect"),
         pytest.param("trigger_lost_ack", False, id="trigger_lost_ack"),
     ],
 )
 async def test_prepared_priced_dispatch(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, gateway: bool
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, booked: bool
 ) -> None:
-    if not gateway:
-        enabled = settings.llm_gateway_callers.split(",")
-        enabled.remove("chat_lease")
-        monkeypatch.setattr(settings, "llm_gateway_callers", ",".join(enabled))
+    if not booked:
+        create = kit.ScriptedFactory.__call__
+
+        def unbooked_model(
+            factory: kit.ScriptedFactory, spec: LeaseModelSpec, guard: LeaseSendGuard
+        ) -> kit.FakeOwned:
+            """Keep the lease and send path, but simulate a measurement with no ledger receipt."""
+            assert isinstance(guard, GatewayGuard)
+            assert isinstance(guard.ledger, PostgresLedger)
+            return create(factory, spec, replace(guard, ledger=NullLedger()))
+
+        monkeypatch.setattr(kit.ScriptedFactory, "__call__", unbooked_model)
     writer = DailySpendUpdateQueue()
     writer._session_factory = TestSession
     writer.journal_dir = tmp_path / "journal"
@@ -126,7 +136,7 @@ async def test_prepared_priced_dispatch(
         user = call.key.user_id
         expected = {root.id: (2, Decimal("0.50")), child.id: (1, Decimal("0.50"))}
     await writer.stop()
-    if gateway:
+    if booked:
         assert not inside
     else:
         assert len(inside) == len(kit.SENDS)
@@ -136,7 +146,7 @@ async def test_prepared_priced_dispatch(
         events = list(await check.scalars(select(SpendEvent).where(SpendEvent.user_id == user)))
         assert len(events) == sum(count for count, _amount in expected.values())
         assert all(row.settled_at is not None for row in events)
-        if gateway:
+        if booked:
             assert all(row.purpose and row.cost_source == "catalog" for row in events)
         else:
             assert {row.event_id for row in events} == {entry.event_id for entry in inside}

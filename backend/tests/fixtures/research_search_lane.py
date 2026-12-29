@@ -22,9 +22,8 @@ from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from app.agent_runtime import tool_factory
+from app.agent_runtime import e2e_scripted_model, tool_factory
 from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
-from app.agent_runtime.model_provider_registry import PROVIDER_MAP
 from app.config import settings
 from app.outbound.client import outbound_http_client
 
@@ -323,7 +322,7 @@ def create_app() -> FastAPI:
                 with (
                     patch("app.credentials.tester.outbound_http_client", probe_client),
                     patch.object(tool_factory, "_TOOL_HTTP_CLIENT", client),
-                    patch.dict(PROVIDER_MAP, {"e2e_scripted": ResearchScriptedModel}),
+                    patch.object(e2e_scripted_model, "E2EScriptedChatModel", ResearchScriptedModel),
                 ):
                     async with original_lifespan(application):
                         yield

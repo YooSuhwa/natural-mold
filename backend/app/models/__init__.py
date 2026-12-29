@@ -59,6 +59,7 @@ from app.models.document_editing import (
 from app.models.document_generation_output import DocumentGenerationOutput
 from app.models.emergency_stop import EmergencyStop
 from app.models.execution_contract import ExecutionRequest
+from app.models.gate_feedback import GateFeedback
 from app.models.goal_sandbox import GoalSandbox, GoalSandboxRead
 from app.models.guardrail_event import GuardrailEvent
 from app.models.guardrail_model_setting import GuardrailModelSetting
@@ -283,6 +284,7 @@ __all__ = [
     "SpendEvent",
     "GoalAttempt",
     "GoalTransitionIntent",
+    "GateFeedback",
     "GuardrailEvent",
     "GuardrailModelSetting",
     "GuardrailPseudonym",

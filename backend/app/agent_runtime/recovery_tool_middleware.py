@@ -336,13 +336,12 @@ class RecoveryToolMiddleware(AgentMiddleware):
             )
         from app.team.tools import TeamTool, team_call
         from app.workflows.chat_tool import (
-            LegacyWorkflowChatTool,
             WorkflowChatTool,
             finished_chat_result,
         )
 
         if (
-            (type(request.tool) is WorkflowChatTool or type(request.tool) is LegacyWorkflowChatTool)
+            type(request.tool) is WorkflowChatTool
             and fence.chat_resume
             and fence.resume_parent
             and fence.contract_version == 1

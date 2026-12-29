@@ -56,6 +56,7 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         "app.agent_runtime.runtime.root_context.RoomInstructionMiddleware",
         RUN_STEER,
         "app.agent_runtime.omitted_media.OmittedMediaMiddleware",
+        "app.conversation_gate.observations.OutputObservation",
         "app.agent_runtime.runtime.goal_run.GoalRunMiddleware",
         "app.agent_runtime.runtime.model_refusal.RefusalNoticeMiddleware",
         "app.agent_runtime.runtime.model_refusal.ProviderRefusalMiddleware",

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.credentials import boundary
 from app.credentials.company_use import company_credential_usable, is_company_credential
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.database import tenant_session
@@ -207,8 +208,13 @@ async def registered_bindings(
     model: Model,
     agent: Agent,
     access: AgentCredentialAccess,
+    *,
+    backup: bool = False,
+    redaction: bool = False,
 ) -> list[Binding] | None:
-    """Only a model with no registered rows may fall back to the existing key policy."""
+    """Only a model with no registered rows may fall back to the existing key policy.
+
+    A run leaves out a ``backup`` model whose keys have all expired and refuses its own model."""
     from app.agent_runtime.credential_resolution import _company_usable
 
     return await _bindings(
@@ -217,6 +223,8 @@ async def registered_bindings(
         access.context.tenant_id,
         lambda credential: _company_usable(db, credential, agent, access),
         permits=access.permits_connection,
+        backup=backup,
+        redaction=redaction,
     )
 
 
@@ -227,6 +235,8 @@ async def _bindings(
     can_use: Callable[[Credential], Awaitable[bool]],
     *,
     permits: Callable[[UUID], bool] | None = None,
+    backup: bool = False,
+    redaction: bool = False,
 ) -> list[Binding] | None:
     from app.agent_runtime.credential_resolution import usable_chat_key
 
@@ -253,16 +263,22 @@ async def _bindings(
             )
         )
     }
-    bound = []
+    bound: list[Binding] = []
+    expired: Credential | None = None
     for row in eligible:
         cred = credentials.get(row.credential_id)
         if not cred or not target_usable(row, cred, model):
             continue
         if not await can_use(cred):
             continue
-        key = await usable_chat_key(cred, row)
+        if boundary.has_expired(cred) and not redaction:
+            expired = cred
+            continue
+        key = await usable_chat_key(cred, row, redaction=redaction)
         if key is not None:
             bound.append(Binding(row, cred, key, model))
+    if expired is not None and not bound and not backup:
+        boundary.require_current(expired)
     return bound
 
 
@@ -361,6 +377,14 @@ async def service_route(spec: CallSpec, route: Route) -> tuple[Route, Selection 
     return choices[selected.index], selected
 
 
+async def require_current_key(spec: CallSpec, route: Route) -> None:
+    """A key without a registered route is opened once per run, so ask again before each send."""
+    async with tenant_session(spec) as db:
+        credential = await db.get(Credential, route.credential_id)
+        if credential is not None:
+            boundary.require_current(credential)
+
+
 async def require_current(spec: CallSpec, route: Route) -> None:
     """A prepared client must not outlive its registered destination or credential."""
     from app.credentials.company_use import designated_to
@@ -382,6 +406,7 @@ async def require_current(spec: CallSpec, route: Route) -> None:
                         Credential.scope,
                         Credential.allowed_hosts,
                         Credential.updated_at,
+                        Credential.expires_on,
                         raiseload=True,
                     )
                 )
@@ -408,6 +433,7 @@ async def require_current(spec: CallSpec, route: Route) -> None:
                 and spec.org_id
                 and await designated_to(db, credential, spec.org_id)
             ):
+                boundary.require_current(credential)
                 return
     raise AppError(
         code="llm_route_changed",

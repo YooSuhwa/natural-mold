@@ -169,13 +169,9 @@ async def test_with_the_flag_the_generator_asks_for_the_work_procedure_only(
     assert call["min_length"] == 1100
 
 
-async def test_with_the_flag_a_too_short_answer_is_retried_with_the_procedure_range(
+async def test_short_procedure_with_all_headings_is_used_without_repeating_the_request(
     monkeypatch: pytest.MonkeyPatch, manifest_on: None
 ) -> None:
-    """4-3: the minimum length follows the shorter prompt, so the retry after an answer
-    under it asks for the procedure request's own 1500~4000 characters, never the old
-    2000~5000 of the request with the tool section."""
-    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     short = "# 뉴스 봇\n\n## Role\n요약\n\n## Workflow\n1. 검색\n\n## Constraints\n- 출처"
     long = short + "\n" + "가" * 1200
     answers = iter([short, long])
@@ -197,12 +193,9 @@ async def test_with_the_flag_a_too_short_answer_is_retried_with_the_procedure_ra
 
     result = await prompt_generator.generate_system_prompt(_intent(), _tools(), [])
 
-    assert result == long
-    first, retry = requests
-    assert retry == (
-        f"{first}\n\n[시스템] 이전 응답이 너무 짧았습니다 ({len(short)}자). "
-        "1500~4000자 범위로 작성해주세요."
-    )
+    assert result == short
+    [sent] = requests
+    assert "이전 응답" not in sent
 
 
 async def test_with_the_flag_the_fallback_template_has_no_tool_section(
@@ -1042,20 +1035,20 @@ async def _new_chat_run_block(
 
 
 @pytest.mark.parametrize(
-    ("docs_mode", "crm_mode", "connections", "listed"),
+    ("docs_mode", "crm_mode", "connections"),
     [
-        pytest.param("none", "per_user", {}, 3, id="viewer-without-a-crm-key"),
-        pytest.param("none", "per_user", {"crm": "crm-key"}, 3, id="viewer-with-a-crm-key"),
-        pytest.param("none", "none", {}, 2, id="neither-has-a-credential"),
+        pytest.param("none", "per_user", {}, id="viewer-without-a-crm-key"),
+        pytest.param("none", "per_user", {"crm": "crm-key"}, id="viewer-with-a-crm-key"),
+        pytest.param("none", "none", {}, id="neither-has-a-credential"),
         pytest.param(
-            "per_user", "per_user", {"docs": "key-1", "crm": "key-1"}, 2, id="one-shared-key"
+            "per_user", "per_user", {"docs": "key-1", "crm": "key-1"}, id="one-shared-key"
         ),
-        pytest.param("per_user", "per_user", {"docs": "key-1", "crm": "key-2"}, 3, id="two-keys"),
+        pytest.param("per_user", "per_user", {"docs": "key-1", "crm": "key-2"}, id="two-keys"),
         pytest.param(
-            "shared", "per_user", {"docs": "key-1", "crm": "key-2"}, 3, id="company-and-own-key"
+            "shared", "per_user", {"docs": "key-1", "crm": "key-2"}, id="company-and-own-key"
         ),
         pytest.param(
-            "shared", "per_user", {"docs": "key-1", "crm": "key-1"}, 2, id="company-same-token"
+            "shared", "per_user", {"docs": "key-1", "crm": "key-1"}, id="company-same-token"
         ),
     ],
 )
@@ -1068,15 +1061,8 @@ async def test_servers_at_one_url_give_the_preview_the_tools_a_new_chat_run_has(
     docs_mode: str,
     crm_mode: str,
     connections: dict[str, str],
-    listed: int,
 ) -> None:
-    """4-4: the agent links ``ck3_alpha`` and ``ck3_beta`` of 문서함 and ``ck3_beta`` of
-    고객관리, both at one URL. A run opens one connection per URL and headers, so two
-    servers whose headers differ (no credential and the viewer's key, two keys, a company
-    key and the viewer's) keep both ``ck3_beta`` under qualified names, and two whose
-    headers are the same (no credential, one key, the same token) share a connection that
-    lists ``ck3_beta`` once. The preview lists the tools under the names a new chat run of
-    the viewer has, line for line, without refreshing a connection."""
+    """A shared URL or token never merges two independently authorized server links."""
     await seed(db)
     agent = await shared_agent(db)
     company = await _company_connection(db, connections["docs"]) if docs_mode == "shared" else None
@@ -1110,14 +1096,13 @@ async def test_servers_at_one_url_give_the_preview_the_tools_a_new_chat_run_has(
 
     assert preview == run_block
     lines = [line for line in preview.split("\n") if line.startswith("- ")]
-    assert len(lines) == listed
-    if connections == {"crm": "crm-key"}:
-        assert lines[0] == "- ck3_alpha: 문서함"
-        assert [line.split("_", 1)[0] for line in lines[1:]] == ["- mcp", "- mcp"]
-        assert sorted(line.rsplit("_ck3_beta: ", 1)[1] for line in lines[1:]) == [
-            "고객관리",
-            "문서함",
-        ]
+    assert len(lines) == 3
+    assert lines[0] == "- ck3_alpha: 문서함"
+    assert len({line.partition(":")[0] for line in lines}) == 3
+    assert sorted(line.rsplit("_ck3_beta: ", 1)[-1].split(" (")[0] for line in lines[1:]) == [
+        "고객관리",
+        "문서함",
+    ]
 
 
 async def test_draft_preview_does_not_mutate_saved_tools(

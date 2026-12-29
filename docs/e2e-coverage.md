@@ -290,6 +290,36 @@ bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
   e2e/tool-search.spec.ts
 ```
 
+### Input protection, credentials, reports and sharing
+
+The regular shards cover the public API, workflow and scheduled inputs, the change from
+observation to enforcement, and
+expired credentials that must be renewed before use. They check the personal and company
+audit views, usage reports, search recovery, the AI notice in chat and shared links, and
+the agent registry. Check persisted state and what each role can see after returning.
+
+```sh
+bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
+  --manifest .omo/evidence/project-restart-consolidated-roadmap/gateway-reports.json -- \
+  e2e/gateway-controls-credentials.spec.ts \
+  e2e/gateway-controls-reviews.spec.ts \
+  e2e/gateway-controls-schedules.spec.ts \
+  e2e/gateway-input-delivery.spec.ts \
+  e2e/gateway-reports-audit.spec.ts \
+  e2e/gateway-reports-notice.spec.ts \
+  e2e/gateway-reports-routing.spec.ts \
+  e2e/gateway-reports-usage.spec.ts
+```
+
+The new-company test uses the daily `protected-chromium` job. Run it with the protected
+browser and local certificates described in this guide. Keep it out of the regular shards.
+
+```sh
+E2E_PROTECTED_HTTPS=1 bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
+  --manifest .omo/evidence/project-restart-consolidated-roadmap/gateway-onboarding.json -- \
+  e2e/gateway-controls-new-company.spec.ts
+```
+
 ## Team messaging live selection, 2026-12-17
 
 Run the live lane from the repository root with

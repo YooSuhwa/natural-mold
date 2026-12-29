@@ -17,6 +17,7 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from app.agent_runtime.skill_evaluation_agent import run_trial
 from app.config import settings
 from app.execution_digest import digest
+from app.llm_gateway import adapters
 from app.outbound.client import outbound_http_client
 from app.skills.intake import agent_transport, evaluation_gateway
 from app.skills.intake.agent_grade import grade_goal
@@ -28,6 +29,7 @@ from tests.llm_contract.recordings import RECORDED, SKILL_RECORDED
 from tests.llm_contract.skill_cases import jobs
 from tests.llm_contract.skill_replay import expected_output, open_workspace
 from tests.llm_contract.test_replay import ask, called, said
+from tests.skill_intake.send_paths import unrecorded_guard
 
 ORIGIN = "https://gateway.invalid"
 BASE_URL = {
@@ -87,8 +89,8 @@ async def _send(call, response, headers=None):
         return httpx.Response(200, json=response, headers=headers)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(agent_transport, "outbound_http_client", _mock_client(handle))
-        reply = await call.send(api_key="synthetic", timeout_seconds=30)
+        patch.setattr(adapters, "outbound_http_client", _mock_client(handle))
+        reply = await call.send(unrecorded_guard(call.route))
     usage = response["usage"]
     assert reply.reason_code is None
     assert reply.usage_metadata == {
@@ -310,14 +312,19 @@ async def test_two_message_gateway_with_recorded_answer_and_synthetic_headers(mo
             headers={"x-litellm-call-id": "synthetic_answer", "x-litellm-response-cost": "0.00007"},
         )
 
-    monkeypatch.setattr(evaluation_gateway, "outbound_http_client", _mock_client(handle))
-    gateway = evaluation_gateway.Gateway(f"{ORIGIN}/v1", "synthetic", model, 1024)
-    receipt = await gateway.ainvoke([("system", system), ("user", question)])
+    monkeypatch.setattr(adapters, "outbound_http_client", _mock_client(handle))
+    route = {
+        "provider": "openai_compatible",
+        "model_name": model,
+        "base_url": BASE_URL["openai_compatible"],
+    }
+    receipt = await evaluation_gateway.ask(unrecorded_guard(route), system, question, 1024)
     assert receipt.content == example["response"]["choices"][0]["message"]["content"]
     usage = example["response"]["usage"]
     assert receipt.usage_metadata == {
         "input_tokens": usage["prompt_tokens"],
         "output_tokens": usage["completion_tokens"],
     }
-    assert receipt.reference(gateway.url) == digest([gateway.url, "synthetic_answer"])
+    url = route["base_url"]
+    assert receipt.reference(url) == digest([url, "synthetic_answer"])
     assert receipt.charged == Decimal("0.00007")

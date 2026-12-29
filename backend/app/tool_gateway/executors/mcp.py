@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -11,14 +11,6 @@ from langchain_core.tools import BaseTool, StructuredTool
 from app.agent_runtime.mcp_app_runtime import mcp_app_context, record_mcp_app_binding
 from app.agent_runtime.mcp_auth_context import McpAuthContext
 from app.agent_runtime.mcp_destination import mcp_destination_error
-from app.agent_runtime.mcp_strict_loader import StrictMcpTool
-from app.agent_runtime.mcp_tool_loader import (
-    SUBSTITUTE_CONFIG,
-    ConnectionSubstituteTool,
-    _origin,
-    _qualified_name,
-    _server_key,
-)
 from app.config import settings
 from app.mcp import decisions, review, sdk
 from app.mcp import gateway as relay
@@ -30,13 +22,19 @@ from app.tool_gateway.contracts import (
     ToolDescriptor,
     ToolResult,
 )
-from app.tool_gateway.executors.mcp_connection import connection_for, server_scope, server_transport
+from app.tool_gateway.executors.mcp_connection import (
+    SUBSTITUTE_CONFIG,
+    checkpoint_server_key,
+    connection_for,
+    server_scope,
+    server_transport,
+)
 from app.tool_gateway.executors.mcp_target import McpTarget, destination_fingerprint
 from app.tool_gateway.executors.mcp_transport import MCPToolWithRetry
 from app.tool_gateway.gateway import Gateway
 from app.tool_gateway.langchain import GatewayTool
-from app.tool_gateway.names import opaque_server_id
-from app.tool_gateway.registry import model_description, stored_aliases, stored_name
+from app.tool_gateway.names import historical_mcp_names, mcp_server_identity
+from app.tool_gateway.registry import model_description, runtime_name, stored_aliases, stored_name
 from app.tool_gateway.results import refused
 from app.tools.keys import attach_tool_ref, ref_from_config
 from app.tools.risk import ToolRiskLevel, mcp_tool_risk
@@ -45,11 +43,21 @@ AppWire = Callable[..., Awaitable[dict[str, Any]]]
 
 
 @dataclass(frozen=True, slots=True)
+class BoundMcpTool:
+    tool: BaseTool
+    server_id: str
+    mcp_tool_name: str
+    config: dict[str, Any] = field(repr=False)
+    headers: dict[str, Any] = field(repr=False)
+    auth: dict[str, Any] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class McpExecutor:
     kind: ExecutorKind = field(default="mcp", init=False)
     descriptor: ToolDescriptor
     target: McpTarget | None
-    transport: MCPToolWithRetry = field(repr=False)
+    transport: MCPToolWithRetry | None = field(repr=False)
     connection: dict[str, Any] = field(repr=False)
     decision: decisions.DecisionContext | None
     blocked: str | None = None
@@ -84,6 +92,8 @@ class McpExecutor:
     ) -> ToolResult:
         if refusal := await self.preflight_refusal(ctx, call):
             return refusal
+        if self.transport is None:
+            return refused("connection_required")
         result = await self.transport.dispatch(ctx, call, deadline=deadline)
         if result.reason == "mcp_tool_missing" and self.target is not None:
             await self.target.refresh(self.descriptor, self.connection)
@@ -207,36 +217,92 @@ def _bound_gateway(
     return Gateway(executor, timeout_seconds=timeout), descriptor, metadata
 
 
+def _connection_prompt(config: dict[str, Any], name: str) -> GatewayTool:
+    """An unconnected account can only return a card. Bind no credentials or transport."""
+    from copy import deepcopy
+
+    source = str(config["mcp_tool_name"])
+    definition = review.Definition.from_descriptor(config["mcp_approved_definition"])
+    descriptor = ToolDescriptor(
+        resource_key=f"mcp:{config['mcp_tool_id']}",
+        executor="mcp",
+        call_name=name,
+        aliases=stored_aliases(config),
+        source_name=source,
+        description=model_description(config, definition.description),
+        input_schema=sdk.model_schema(definition.input_schema),
+        definition_fingerprint=review.fingerprint(source, definition, None),
+        destination_fingerprint="",
+        risk=mcp_tool_risk(source, metadata=definition.annotations, config=config),
+        account_kind="per_user",
+        connection_requirement=deepcopy(config[SUBSTITUTE_CONFIG]),
+    )
+    executor = McpExecutor(descriptor, None, None, {}, None)
+    return GatewayTool(
+        descriptor,
+        Gateway(executor, timeout_seconds=settings.mcp_call_timeout),
+        ToolCallContext.from_config(config),
+    )
+
+
 def _accepted(config: dict[str, Any]) -> bool:
     return bool(
         config.get("mcp_tool_id")
         and config.get("mcp_tool_name")
         and config.get("mcp_server_url")
         and config.get("mcp_server_transport", "streamable_http") in {"sse", "streamable_http"}
-        and config.get("mcp_approved_definition") is not None
+        and isinstance(config.get("mcp_approved_definition"), dict)
     )
 
 
-def selected_tools(configs: Sequence[dict[str, Any]], *, leased: bool) -> list[StrictMcpTool]:
+def _legacy_lease_servers(configs: Sequence[dict[str, Any]]) -> dict[int, str]:
+    """Restore pre-migration lease IDs when a server and a connection were not 1:1."""
+    keys: dict[int, tuple[str, str]] = {}
+    by_key: dict[str, set[str]] = defaultdict(set)
+    by_server: dict[str, set[str]] = defaultdict(set)
+    duplicates: Counter[tuple[str, str]] = Counter()
+    for index, config in enumerate(configs):
+        if stored_name(config) or config.get(SUBSTITUTE_CONFIG):
+            continue
+        server = str(config.get("mcp_server_id") or "")
+        key = checkpoint_server_key(config)
+        keys[index] = (server, key)
+        duplicates[key, config["mcp_tool_name"]] += 1
+        by_key[key].add(server)
+        by_server[server].add(key)
+    return {
+        index: key
+        for index, (server, key) in keys.items()
+        if len(by_server[server]) > 1
+        or (len(by_key[key]) > 1 and duplicates[key, configs[index]["mcp_tool_name"]] == 1)
+    }
+
+
+def selected_tools(configs: Sequence[dict[str, Any]], *, leased: bool) -> list[BoundMcpTool]:
     selected = [config for config in configs if _accepted(config) or config.get(SUBSTITUTE_CONFIG)]
-    names = [stored_name(config) or str(config["mcp_tool_name"]) for config in selected]
+    names = [runtime_name(config) for config in selected]
     counts = Counter(names)
-    loaded: list[StrictMcpTool] = []
-    for config, name in zip(selected, names, strict=True):
+    legacy = _legacy_lease_servers(selected) if leased else {}
+    loaded: list[BoundMcpTool] = []
+    for index, (config, name) in enumerate(zip(selected, names, strict=True)):
         source = str(config["mcp_tool_name"])
         substitute = bool(config.get(SUBSTITUTE_CONFIG))
         server = str(config.get("mcp_server_id") or "")
-        key = _server_key(config) if not server and not substitute else ""
-        server_id = opaque_server_id(f"server_id\0{server}" if server else f"plan_key\0{key}")
+        key = legacy.get(index, "")
+        if key:
+            server = ""
+        elif not server and not substitute:
+            key = checkpoint_server_key(config)
+        server_id = mcp_server_identity(server, key)
         if counts[name] > 1 and not stored_name(config):
-            name = (
-                f"{server_id}_{source}" if leased else _qualified_name(_origin(config, key), source)
+            previous = historical_mcp_names(
+                str(config.get("mcp_server_name") or ""), server, source, plan_key=key
             )
+            name = previous[1] if leased else previous[0]
         tool: BaseTool
         headers: dict[str, Any] = {}
         if substitute:
-            tool = ConnectionSubstituteTool.from_config(config)
-            tool.name = name
+            tool = _connection_prompt(config, name)
         else:
             definition = _definition(config)
             if definition is None:
@@ -248,10 +314,10 @@ def selected_tools(configs: Sequence[dict[str, Any]], *, leased: bool) -> list[S
             tool = GatewayTool(
                 descriptor, gateway, ToolCallContext.from_config(config), metadata=metadata
             )
-            attach_tool_ref(tool, ref_from_config({**config, "definition_key": "mcp"}, name=name))
+            attach_tool_ref(tool, ref_from_config({**config, "definition_key": "mcp"}, name=source))
             headers = dict(config.get("mcp_transport_headers") or {})
         loaded.append(
-            StrictMcpTool(
+            BoundMcpTool(
                 tool=tool,
                 server_id=server_id,
                 mcp_tool_name=source,

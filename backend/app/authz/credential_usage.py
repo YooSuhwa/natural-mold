@@ -13,7 +13,6 @@ from app.authz.client import AuthzUnavailable
 from app.authz.org_administrators import active_org_user_ids
 from app.authz.principal import Principal
 from app.authz.service_core import AuthzDecisions
-from app.config import settings
 from app.credentials.company_use import designated_to, is_company_credential
 from app.exceptions import AppError
 from app.models.credential import Credential
@@ -67,8 +66,6 @@ async def _uses(db: AsyncSession, credential_id: UUID) -> list[CredentialUse]:
         .where(SkillCredentialBinding.credential_id == credential_id)
     )
     found = [CredentialUse(user, org, "skill", key) for user, org, key in skills]
-    if not settings.connection_profiles_enabled:
-        return found
     bindings = await db.scalars(select(Binding).where(Binding.credential_id == credential_id))
     found += [
         CredentialUse(row.user_id, row.org_id, row.resource_type, row.resource_id, row.is_default)

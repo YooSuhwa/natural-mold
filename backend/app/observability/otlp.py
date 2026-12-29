@@ -31,7 +31,7 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 TRACES_PATH: Final = "/api/public/otel/v1/traces"
 OBSERVATION: Final = "langfuse.observation."
-UNTRACED: Final = frozenset({"private_chat", "room_router"})
+UNTRACED: Final = frozenset({"private_chat", "room_router", "skill_eval_paid"})
 
 _provider: TracerProvider | None = None
 _provider_key: tuple[Any, ...] | None = None

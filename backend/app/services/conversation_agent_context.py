@@ -120,15 +120,36 @@ async def _routed_model(
         "model_id": str(model.id),
     }
     bound = await bind_fallback_credentials(
-        db, [entry], agent, AgentCredentialAccess(context, identity), record_credential_ids=True
+        db,
+        [entry],
+        agent,
+        AgentCredentialAccess(context, identity),
+        record_credential_ids=True,
+        selected_as_primary=True,
     )
     route, *alternatives = bound or [{"api_key": None}]
     if alternatives:
         route["alternatives"] = alternatives
-    if route.get("api_key"):
+    if route.get("api_key") is not None:
         key = await db.get_one(Credential, uuid.UUID(route["resolved_credential_id"]))
         route["credential_scope"] = "tenant" if key.scope == "tenant" else "personal"
-    return None if "api_key" in route and not route["api_key"] else (model, route)
+    return None if "api_key" in route and route["api_key"] is None else (model, route)
+
+
+def _started_by(
+    context: OrgContext, run_path: RunPath, user: CurrentUser
+) -> tuple[AgentRunSource, uuid.UUID | None]:
+    """Where the run started and who called it. The owner's approval resumes a schedule or an
+    Agent API run without becoming its caller. A start that cannot be found has no caller."""
+    if isinstance(context, RoomExecutionContext):
+        return context.root_source, context.human_caller
+    if run_path == "trigger":
+        return AgentRunSource.TRIGGER, None
+    if run_path == "workflow":
+        return AgentRunSource.WORKFLOW, user.id
+    if run_path == "chat":
+        return AgentRunSource.CHAT, user.id
+    return AgentRunSource.CHANNEL, None
 
 
 async def resolve_agent_context(
@@ -147,8 +168,8 @@ async def resolve_agent_context(
 ) -> AgentConfig:
     """conversation + agent -> AgentConfig; ``include_subagents=False`` skips legacy children.
 
-    ``run_path`` is where a resumed run first started: its children are built as they were
-    then. A room run stays ``chat``.
+    ``run_path`` is where a resumed run first started: its identity and its children are
+    built as they were then. A room run stays ``chat``.
 
     ``connection_mode="collect"`` (2-2): a required tool whose connection the start can
     wait for is left out of the configuration and its requirement kept in
@@ -243,17 +264,14 @@ async def resolve_agent_context(
             ),
         )
 
+    source, caller = _started_by(context, run_path, user)
     identity = resolve_agent_run_identity(
         agent_id=agent.id,
         agent_owner_user_id=agent.user_id,
         runtime_name=agent.runtime_name or make_agent_runtime_name(agent.id),
         identity_mode=agent.identity_mode,
-        source=context.root_source
-        if isinstance(context, RoomExecutionContext)
-        else AgentRunSource.CHAT,
-        caller_user_id=context.human_caller
-        if isinstance(context, RoomExecutionContext)
-        else user.id,
+        source=source,
+        caller_user_id=caller,
     )
 
     from app.llm_gateway.registry import apply_bindings, resolve_chat_key
@@ -285,7 +303,7 @@ async def resolve_agent_context(
             model, route = routed
             selected_route = route
             registered = []
-            if route.get("api_key"):
+            if route.get("api_key") is not None:
                 api_key = route["api_key"]
                 used_credential_id = route["resolved_credential_id"]
                 llm_credential_scope = route["credential_scope"]
@@ -314,11 +332,13 @@ async def resolve_agent_context(
         AgentCredentialAccess(context, identity),
         record_credential_ids=True,
     )
-    provider_api_keys: dict[str, str | None] | None = {model.provider: api_key} if api_key else None
+    provider_api_keys: dict[str, str | None] | None = (
+        {model.provider: api_key} if api_key is not None else None
+    )
 
     effective_prompt = chat_service.build_effective_prompt(agent)
     profile = ""
-    if not room:
+    if not room and source is AgentRunSource.CHAT:
         profile = stream_attr("with_user_display_name_context")("", user)
 
     steerable = not room and (

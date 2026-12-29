@@ -40,7 +40,7 @@ def registered_tool(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPa
         if request.param == "chat":
             [tool] = await mcp_tool_loader._build_mcp_tools([config])
         else:
-            lease = await prepare_mcp_tools([config], per_server_timeout=30, total_timeout=60)
+            lease = await prepare_mcp_tools([config])
             [selected] = lease.tools
             tool = selected.tool
         assert isinstance(tool, GatewayTool)
@@ -64,7 +64,7 @@ async def test_an_outage_distinguishes_unsent_and_unanswered_calls_until_recover
     monkeypatch.setattr(settings, "mcp_connection_timeout", 30)
     monkeypatch.setattr(settings, "mcp_call_timeout", 75)
     linked = await _linked_config(client, db, call_timeout_seconds=300)
-    connected = False
+    connection_error: Exception | None = None
     answering = False
 
     async def report(name: str, arguments: dict[str, Any]) -> sdk.CallResult:
@@ -75,8 +75,8 @@ async def test_an_outage_distinguishes_unsent_and_unanswered_calls_until_recover
 
     @asynccontextmanager
     async def session(_transport: Any) -> AsyncIterator[SimpleNamespace]:
-        if not connected:
-            raise httpx2.ConnectError("offline")
+        if connection_error is not None:
+            raise connection_error
         yield SimpleNamespace(call_tool_mcp=report)
 
     monkeypatch.setattr(sdk, "session", session)
@@ -84,13 +84,19 @@ async def test_an_outage_distinguishes_unsent_and_unanswered_calls_until_recover
     monkeypatch.setattr(sdk, "call_tool", send)
     tool = await registered_tool(await _run_config(db, linked["agent_id"]))
     send.assert_not_awaited()
-    offline = await _invoke(tool, "offline")
-    assert offline.status == "error"
-    assert "the connection to the server failed" in offline.content
-    assert "temporarily unavailable and the call was not sent" in offline.content
-    assert MAY_HAVE_RUN not in offline.content
+    for outage, cause in (
+        (httpx2.ConnectError("offline"), "the connection to the server failed"),
+        (TimeoutError(), "no answer within 300 seconds"),
+    ):
+        connection_error = outage
+        offline = await _invoke(tool, type(outage).__name__)
+        assert offline.status == "error"
+        assert cause in offline.content
+        assert "temporarily unavailable and the call was not sent" in offline.content
+        assert MAY_HAVE_RUN not in offline.content
+        assert send.await_args and send.await_args.kwargs["request_timeout"] == 300
 
-    connected = True
+    connection_error = None
     for limit, expected in ((300, 300), (90, 90), (None, 75)):
         if limit != 300:
             await _patch(client, linked["server_id"], limit)

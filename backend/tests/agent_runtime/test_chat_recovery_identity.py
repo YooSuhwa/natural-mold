@@ -327,3 +327,36 @@ def test_profiles_preserve_existing_connection_digest(version: int) -> None:
         original,
         None,
     )
+
+
+@pytest.mark.parametrize("managed_child", [False, True])
+def test_authorized_gateway_recovery_requires_the_same_credential_revision(
+    managed_child: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    cfg = replace(
+        _config(),
+        api_key="",
+        resolved_model_credential_version="2026-10-10T00:00:00+00:00",
+    )
+
+    def pin(config: AgentConfig) -> str | None:
+        if managed_child:
+            return identity.child_runtime_pin(
+                replace(config, run_path="subagent"), {"tools": [], "system_prompt": "요약"}
+            )
+        return recovery_runtime_digest(config, version=2)
+
+    original = pin(cfg)
+    assert original and pin(replace(cfg)) == original
+    rotated = replace(cfg, resolved_model_credential_version="2026-10-11T00:00:00+00:00")
+    assert pin(rotated) not in (None, original)
+    rebound = replace(cfg, resolved_model_credential_id=str(uuid.uuid4()))
+    assert pin(rebound) not in (None, original)
+    assert pin(replace(cfg, api_key=None)) is None
+    assert pin(replace(cfg, base_url="https://registered.example.test/v1")) is None
+    assert pin(replace(cfg, resolved_model_credential_version=None)) is None
+    assert pin(replace(cfg, resolved_model_credential_id=None)) is None
+    assert pin(replace(cfg, resolved_model_credential_id="incomplete")) is None
+    monkeypatch.setattr(settings, "llm_gateway_transport", "direct")
+    assert pin(cfg) is None

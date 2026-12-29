@@ -37,8 +37,8 @@ from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import Admitted, admit_unenforced, require_admitted
-from app.conversation_gate.policy import GateScope
+from app.conversation_gate.ingress import Admitted, admit_input, require_admitted
+from app.conversation_gate.policy import GateScope, current_web_ingress_policy
 from app.conversation_gate.runtime_ids import new_inbox_id
 from app.conversation_runs.labels import render
 from app.conversation_runs.sources import (
@@ -50,7 +50,11 @@ from app.conversation_runs.sources import (
     WebInputPath,
 )
 from app.exceptions import AppError
-from app.guardrails.pinning import pin_admission_guardrails
+from app.guardrails.pinning import (
+    ADMISSION_METADATA_KEY,
+    mark_unpinned_input,
+    pin_admission_guardrails,
+)
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -229,7 +233,14 @@ def inbox_gate_value(post: InboxPost) -> tuple[GateScope, dict[str, JsonValue]]:
     if isinstance(post, UserSteer) and post.change_binding is not None:
         path = "web_ingress"
         body["change_binding"] = post.change_binding
-    return GateScope.from_context(post.context, target, "inbox", source, path=path), body
+    agent_sent = isinstance(post, AgentInput) or (
+        isinstance(post, StartedInput)
+        and (post.sender is not None or post.source == "team_message")
+    )
+    scope = GateScope.from_context(
+        post.context, target, "inbox", source, path=path, sender="agent" if agent_sent else "user"
+    )
+    return scope, body
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,14 +272,29 @@ def delivery_id(source: str, delivery_key: str) -> uuid.UUID:
 
 async def admit_inbox_post(db: AsyncSession, post: InboxPost) -> InboxReceipt:
     scope, body = inbox_gate_value(post)
+    policy = await current_web_ingress_policy(db, scope.tenant_id)
     if isinstance(post, AgentInput) and post.separate_turn:
         from app.conversation_gate.ingress import admit_result_notice
-        from app.conversation_gate.policy import current_web_ingress_policy
 
-        policy = await current_web_ingress_policy(db, scope.tenant_id)
         proof = await admit_result_notice(policy, scope, body)
-        return await post_to_inbox(db, post, admitted=proof, policy_version=policy.version)
-    return await post_to_inbox(db, post, admitted=admit_unenforced(scope, body))
+    else:
+        checked, proof = await admit_input(policy, scope, body)
+        if isinstance(post, AgentInput):
+            post = replace(post, text=checked["text"], details=checked["details"])
+        elif isinstance(post, UserSteer):
+            post = replace(
+                post,
+                text=checked["text"],
+                resources=ChatResourceContextRequest.model_validate(checked["resources"])
+                if post.resources
+                else None,
+                queued_extras=replace(post.queued_extras, **checked["queued_extras"])
+                if post.queued_extras
+                else None,
+            )
+        else:
+            post = replace(post, input_payload=checked["input_payload"])
+    return await post_to_inbox(db, post, admitted=proof, policy_version=proof.policy_version)
 
 
 async def post_to_inbox(
@@ -319,8 +345,21 @@ async def post_to_inbox(
         raise GateRejected(GateReason.INVALID_ADMISSION)
     receipt = await _record_post(db, post, verified, checked_change)
     if receipt.created and receipt.input is not None:
-        pin_admission_guardrails(receipt.input, verified)
+        if _run_is_held_to_the_input_policy(post, scope):
+            pin_admission_guardrails(receipt.input, verified)
+        else:
+            mark_unpinned_input(receipt.input, scope.tenant_id)
+    if receipt.created and isinstance(post, AgentInput):
+        from app.conversation_gate.observations import record_input
+
+        await record_input(db, verified)
     return receipt
+
+
+def _run_is_held_to_the_input_policy(post: InboxPost, scope: GateScope) -> bool:
+    if isinstance(post, StartedInput):
+        return ADMISSION_METADATA_KEY in (post.run.metadata_json or {})
+    return isinstance(post, AgentInput) or scope.path == "web_ingress"
 
 
 async def _record_post(
@@ -382,7 +421,7 @@ async def _record_post(
             checked_change=checked_change,
         )
         return InboxReceipt(_steer_placement(row), True, steer=row)
-    return await _post_agent_input(db, post)
+    return await _post_agent_input(db, post, admitted)
 
 
 def _steer_placement(row: ConversationRunSteer) -> Placement:
@@ -401,10 +440,16 @@ async def _require_sender(db: AsyncSession, post: AgentInput, target: Conversati
     sender = post.sender
     if target.source == ROOM_SOURCE:
         raise _not_found()
-    origin = select(Conversation.id).where(
-        Conversation.id == sender.conversation_id,
-        Conversation.source != ROOM_SOURCE,
-        private_scope_predicate(Conversation, post.context),
+    origin = (
+        select(Conversation.id)
+        .join(ConversationRun, ConversationRun.conversation_id == Conversation.id)
+        .where(
+            Conversation.id == sender.conversation_id,
+            ConversationRun.id == sender.run_id,
+            Conversation.source != ROOM_SOURCE,
+            private_scope_predicate(Conversation, post.context),
+            private_scope_predicate(ConversationRun, post.context),
+        )
     )
     if post.source in (PARENT_INSTRUCTION, SUBAGENT_RESULT):
         parent, child = (
@@ -485,7 +530,7 @@ async def _delivered(db: AsyncSession, post: AgentInput) -> InboxReceipt | None:
     return InboxReceipt("next_run", False, input=queued) if queued is not None else None
 
 
-async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
+async def _post_agent_input(db: AsyncSession, post: AgentInput, admitted: Admitted) -> InboxReceipt:
     from app.services.conversation_run_steers import admit_agent_steer, lock_steer_conversation
 
     if not settings.inbox_agent_sources_enabled:
@@ -501,6 +546,13 @@ async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
         db, conversation_id=post.conversation_id, context=post.context
     )
     await _require_sender(db, post, target)
+    from app.conversation_gate.admission_versions import (
+        locked_web_publication,
+        recheck_web_versions,
+    )
+
+    published, version = locked_web_publication(db, post.context.tenant_id)
+    await recheck_web_versions(db, admitted, tenant_version=version, published=published)
     delivered = await _delivered(db, post)
     if delivered is not None:
         return delivered
@@ -513,6 +565,7 @@ async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
             db,
             conversation=target,
             context=post.context,
+            admitted=admitted,
             source=post.source,
             text=text,
             client_request_id=delivery_id(post.source, post.delivery_key),

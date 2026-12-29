@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,11 +45,15 @@ async def running(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> CallSpec
     return CallSpec("chat", TEST_TENANT_ID, TEST_ORG_ID, TEST_USER_ID, chat.agent_id, run.id)
 
 
-async def _attempt(spec: CallSpec) -> Grant:
-    route = Route("openai", "gpt-4o-mini", "", transport="agentgateway")
+async def _attempt(spec: CallSpec, credential_id: UUID | None = None) -> Grant:
+    route = Route(
+        "openai", "gpt-4o-mini", "", transport="agentgateway", credential_id=credential_id
+    )
     call = RouteCall(LogicalCall(), spec, route, 5, 5, sends=1)
     ticket = await PostgresLedger(TestSession, limits="off").open(call)
-    return Grant(ticket.attempt_id, spec.tenant_id, spec.org_id, "openai", "gpt-4o-mini", None)
+    return Grant(
+        ticket.attempt_id, spec.tenant_id, spec.org_id, "openai", "gpt-4o-mini", credential_id
+    )
 
 
 async def _refused(grant: Grant) -> None:
@@ -209,7 +214,7 @@ async def test_auxiliary_send_keeps_the_origin_without_requiring_an_active_run(
     monkeypatch.setattr(settings, "llm_agentgateway_url", "http://gateway.test")
     monkeypatch.setattr(settings, "llm_authz_token_secret", "fixture" * 8)
     monkeypatch.setattr(lease_owned_model_client, "_new_async_transport", transport)
-    async with auxiliary_chat(spec, selected, enabled=True) as chat:
+    async with auxiliary_chat(spec, selected) as chat:
         assert (await chat.ainvoke("분류해 주세요.")).text == "완료"
 
     [attempt] = (await db.scalars(select(Attempt))).all()
@@ -225,3 +230,31 @@ async def test_auxiliary_send_keeps_the_origin_without_requiring_an_active_run(
     [cost] = (await db.scalars(select(SpendEvent))).all()
     assert hold.state == "settled" and hold.actual_amount == cost.cost_usd == Decimal("0.07")
     assert (cost.user_id, cost.purpose) == (spec.user_id, purpose)
+
+
+async def test_authorizer_rechecks_the_saved_key_and_accepts_a_renewed_key(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.credentials.tenant_encryption import seal
+    from tests.authz.d04_support import seed_scope
+    from tests.authz.e07_support import credential, set_limit
+
+    await seed_scope(db)
+    await set_limit(db, allow_system_models=True)
+    saved = await credential(db, tenant_id=None, key="initial-fixture")
+    monkeypatch.setitem(decision.PROVIDER_API_KEY_MAP, "openai", "environment-fixture")
+    spec = CallSpec("memory_index", TEST_TENANT_ID)
+    planned = await _attempt(spec, saved.id)
+    saved.expires_on = datetime.now(UTC).date() - timedelta(days=1)
+    await db.commit()
+
+    with pytest.raises(Refused) as denied:
+        await decision.open_key(planned, maker=TestSession)
+    assert denied.value.reason == Refusal.CREDENTIAL
+
+    await seal(saved, {"api_key": "renewed-fixture"}, db=db)
+    saved.expires_on = None
+    await db.commit()
+    renewed = await _attempt(spec, saved.id)
+    assert await decision.open_key(renewed, maker=TestSession) == "renewed-fixture"
+    assert decision.PROVIDER_API_KEY_MAP["openai"] == "environment-fixture"

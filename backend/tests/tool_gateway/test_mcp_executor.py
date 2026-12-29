@@ -43,15 +43,15 @@ async def test_run_lists_approved_tools_without_discovery(
         pytest.fail("starting an agent must not contact the MCP server")
 
     async def call(
-        transport: object, name: str, arguments: dict[str, Any], **kwargs: Any
+        transport: object, name: str, arguments: dict[str, Any], *, request_timeout: float
     ) -> sdk.CallResult:
         sent.append((name, arguments))
-        return sdk.CallResult([], {"ready": True}, None, False)
+        return sdk.CallResult([], {"ready": True, "seconds": request_timeout}, None, False)
 
     monkeypatch.setattr(sdk, "discover", no_discovery)
     monkeypatch.setattr(sdk, "call_tool", call)
     [ordinary] = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
-    prepared = await prepare_mcp_tools([config], per_server_timeout=30, total_timeout=60)
+    prepared = await prepare_mcp_tools([config])
     [leased] = prepared.tools
     assert prepared.discovery_count == 0
     assert not sent
@@ -66,7 +66,7 @@ async def test_run_lists_approved_tools_without_discovery(
         assert isinstance(answer, ToolMessage)
         assert answer.tool_call_id == "asked"
         assert answer.status == "success"
-        assert answer.artifact == {"structured_content": {"ready": True}}
+        assert answer.artifact == {"structured_content": {"ready": True, "seconds": 60}}
     assert sent == [("report", {}), ("report", {})]
 
 
@@ -123,7 +123,7 @@ async def test_tool_missing_refreshes_with_the_connection_deadline_and_invalidat
     monkeypatch.setattr(sdk, "discover", discover)
     monkeypatch.setattr(sdk, "call_tool", missing)
     [ordinary] = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
-    prepared = await prepare_mcp_tools([config], per_server_timeout=30, total_timeout=60)
+    prepared = await prepare_mcp_tools([config])
     [leased] = prepared.tools
     call = {"type": "tool_call", "id": "first", "name": ordinary.name, "args": {}}
     result = await ordinary.ainvoke(call)
@@ -259,7 +259,6 @@ async def test_only_valid_arguments_reach_the_server_in_its_source_name(
     assert names == ["report"]
 
 
-@pytest.mark.parametrize("executors", ["mcp", ""], ids=["gateway", "direct"])
 @pytest.mark.parametrize(
     "schema",
     [
@@ -273,9 +272,7 @@ async def test_a_found_tool_whose_server_writes_null_for_an_empty_list_runs(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     schema: dict[str, Any],
-    executors: str,
 ) -> None:
-    monkeypatch.setattr(settings, "tool_gateway_executors", executors)
     linked = await _linked_config(client, db)
     config = await _run_config(db, linked["agent_id"])
     row = await db.get_one(McpTool, UUID(config["mcp_tool_id"]))
@@ -330,7 +327,7 @@ async def test_failed_missing_tool_refresh_keeps_approval_until_a_successful_hea
 
     linked = await _linked_config(client, db)
     config = await _run_config(db, linked["agent_id"])
-    prepared = await prepare_mcp_tools([config], per_server_timeout=30, total_timeout=60)
+    prepared = await prepare_mcp_tools([config])
     [selected] = prepared.tools
     tool = selected.tool
     row = await db.get_one(McpTool, UUID(config["mcp_tool_id"]))

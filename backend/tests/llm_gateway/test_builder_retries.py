@@ -299,7 +299,7 @@ async def test_automatic_skill_cases_use_one_system_send(
 
 
 @pytest.mark.parametrize("purpose", ["builder", "skill_builder", "assistant", "skill_eval"])
-async def test_company_role_can_be_disabled_and_restored_without_changing_other_roles(
+async def test_old_caller_list_cannot_exclude_a_company_role(
     purpose: str,
     calls: list[GatewayGuard],
     wire: Provider,
@@ -309,7 +309,6 @@ async def test_company_role_can_be_disabled_and_restored_without_changing_other_
     from uuid import uuid4
 
     from app.config import settings
-    from app.llm_gateway.credentials import gateway_enabled
     from app.llm_gateway.lifetime import model_lifetime
     from app.llm_gateway.system_chat import role_model, role_route
     from app.services.system_credential_resolver import ResolvedSystemModel
@@ -319,13 +318,13 @@ async def test_company_role_can_be_disabled_and_restored_without_changing_other_
     company = ResolvedSystemModel(
         "openai", MODELS["openai"], "fixture", URLS["openai"], True, uuid4()
     )
-    assert not gateway_enabled("skill_eval_paid")
+    assert not hasattr(settings, "llm_gateway_callers")
     active = await role_route(db, TEST_TENANT_ID, company, purpose)
     assert active and active.credential_id == company.credential_id
     other = "builder" if purpose == "assistant" else "assistant"
-    with monkeypatch.context() as disabled:
-        disabled.setattr(settings, "llm_gateway_callers", other)
-        assert await role_route(db, TEST_TENANT_ID, company, purpose) is None
+    with monkeypatch.context() as legacy:
+        legacy.setenv("LLM_GATEWAY_CALLERS", other)
+        assert await role_route(db, TEST_TENANT_ID, company, purpose) == active
         assert await role_route(db, TEST_TENANT_ID, company, other) == active
     with pytest.raises(ValueError, match="requires a tenant"):
         await role_route(db, None, company, purpose)

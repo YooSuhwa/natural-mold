@@ -55,6 +55,7 @@ class Session:
             return False
         try:
             context = ssl.create_default_context(cafile=self.ca_file)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             for path, timeout in (("/api/health", 3), ("/login", login_timeout)):
                 with (
                     socket.create_connection((HOST, url.port or 443), timeout=timeout) as raw,

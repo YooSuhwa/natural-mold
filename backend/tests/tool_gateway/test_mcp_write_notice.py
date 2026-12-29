@@ -10,13 +10,13 @@ from typing import Any
 
 import httpx
 import pytest
-from langchain_core.tools import BaseTool, StructuredTool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import mcp_tool_loader
 from app.agent_runtime.mcp_preparation import prepare_mcp_tools
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN
+from app.config import settings
 from app.mcp import decisions, sdk
 from app.models import AuditEvent
 from app.tool_gateway.langchain import GatewayTool
@@ -74,7 +74,7 @@ async def test_approved_mcp_write_keeps_one_public_result_and_one_audit_decision
 
     monkeypatch.setattr(sdk, "session", session)
     if leased:
-        lease = await prepare_mcp_tools([config], per_server_timeout=30, total_timeout=60)
+        lease = await prepare_mcp_tools([config])
         [selection] = lease.tools
         tool = selection.tool
     else:
@@ -93,22 +93,25 @@ async def test_approved_mcp_write_keeps_one_public_result_and_one_audit_decision
 
 
 @pytest.mark.parametrize("path", ["chat", "lease"])
-async def test_removing_mcp_from_the_gateway_preserves_the_write_notice(
+async def test_retired_executor_setting_keeps_mcp_write_notices_on_the_gateway(
     path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    received: list[str] = []
+    monkeypatch.setenv("TOOL_GATEWAY_EXECUTORS", "http")
+    assert not hasattr(type(settings)(), "tool_gateway_executors")
+    opened: list[str] = []
+    received: list[tuple[str, str]] = []
 
-    async def discover(host: str) -> list[BaseTool]:
-        async def send() -> str:
-            received.append(host)
-            raise httpx.RemoteProtocolError("private-detail")
+    async def connect(host: str) -> None:
+        opened.append(host)
 
-        name = "send" if host == "two" else "search"
-        return [StructuredTool.from_function(coroutine=send, name=name, description=name)]
+    def disconnect(host: str, name: str) -> None:
+        received.append((host, name))
+        raise httpx.RemoteProtocolError("private-detail")
 
-    tools = await _load(path, monkeypatch, discover)
+    tools = await _load(path, monkeypatch, connect, on_call=disconnect)
     tool = tools["send"]
-    assert not isinstance(tool, GatewayTool)
+    assert isinstance(tool, GatewayTool) and tool.descriptor.executor == "mcp"
+    assert not opened and not received
     answer = await stream_failure(tool, "disconnected")
-    assert MAY_HAVE_RUN in answer.content
-    assert received == ["two"]
+    assert MAY_HAVE_RUN in answer.content and "private-detail" not in answer.content
+    assert opened == ["two"] and received == [("two", "send")]

@@ -24,7 +24,7 @@ from app.guardrails.policy import resolve
 from app.guardrails.run import guard_for
 from app.llm_gateway.capabilities import requires_vision, supports_request
 from app.llm_gateway.contracts import CallSpec, Ledger
-from app.llm_gateway.credentials import auxiliary_chat, gateway_enabled, model_route
+from app.llm_gateway.credentials import auxiliary_chat, model_route
 from app.llm_gateway.routing import (
     Choice,
     RoutingPolicy,
@@ -83,7 +83,7 @@ async def ask_classifier(
         guard = guard_for(
             await resolve(db, spec.tenant_id, agent.id, agent.runtime_profile), spec.tenant_id
         )
-    if not key:
+    if key is None:
         return Choice("standard", "classifier_unavailable")
     if guard is not None:
         [checked] = await guard.check([text], "llm_send")
@@ -94,7 +94,6 @@ async def ask_classifier(
     async with auxiliary_chat(
         spec,
         route,
-        enabled=gateway_enabled(spec.purpose),
         ledger=ledger,
         max_tokens=CLASSIFIER_TOKENS,
     ) as classifier:

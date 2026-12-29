@@ -129,7 +129,7 @@ async def org_embedder_for(
             raise
         except Exception:
             return None
-        if api_key or (key_url and compatible):
+        if api_key is not None or (key_url and compatible):
             embedder = memory_vectors.bind_embedder(
                 tenant,
                 model,
@@ -139,7 +139,7 @@ async def org_embedder_for(
                 credential_id=credential.id,
             )
             if embedder is not None and allows_model_destination(
-                credential, embedder.base_url, key_url, sends_key=bool(api_key)
+                credential, embedder.base_url, key_url, sends_key=api_key is not None
             ):
                 return embedder
     if keyless:

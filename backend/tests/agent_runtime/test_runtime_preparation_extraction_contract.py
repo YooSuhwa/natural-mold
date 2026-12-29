@@ -13,7 +13,7 @@ import pytest
 from app.agent_runtime import runtime_component_builder as builder
 from app.agent_runtime import runtime_preparation_support
 from app.agent_runtime.runtime.connection_guard import ConnectionGuardMiddleware
-from app.agent_runtime.runtime.direct_stream_retry import PartialStreamMiddleware
+from app.agent_runtime.runtime.stream_guard import PartialStreamMiddleware
 from app.agent_runtime.runtime_config import AgentConfig
 from app.config import settings
 from app.database import SessionTenant

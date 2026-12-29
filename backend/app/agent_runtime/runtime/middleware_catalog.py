@@ -12,7 +12,9 @@ from app.authz.catalog_fanout import enabled_entries
 from app.authz.company_catalog import company_tier, model_scope, stored_policy
 from app.authz.org_catalog_queries import CatalogEntry
 from app.database import tenant_session
+from app.guardrails.events import parse_uuid
 from app.llm_gateway.capabilities import catalog_details
+from app.llm_gateway.key_reference import gateway_address
 from app.models.model import Model
 from app.models.organization import Organization, Tenant
 
@@ -20,6 +22,15 @@ if TYPE_CHECKING:
     from app.agent_runtime.runtime_config import AgentConfig
 
 MODEL_FIELDS = frozenset({"model", "fallback_model"})
+
+
+def has_middleware_reference(cfg: AgentConfig, provider: str) -> bool:
+    """Use the already authorized primary credential only at its official address."""
+    return (
+        provider == cfg.provider
+        and parse_uuid(cfg.resolved_model_credential_id or cfg.llm_credential_id) is not None
+        and gateway_address(provider, cfg.base_url)
+    )
 
 
 async def middleware_catalog(
@@ -37,7 +48,8 @@ async def middleware_catalog(
         and value.startswith(f"{cfg.provider}:")
         and value != f"{cfg.provider}:{cfg.model_name}"
     }
-    if not names or not (cfg.provider_api_keys or {}).get(cfg.provider):
+    key = (cfg.provider_api_keys or {}).get(cfg.provider)
+    if not names or key is None or (not key and not has_middleware_reference(cfg, cfg.provider)):
         return {}
     ctx = cfg.org_context
     async with tenant_session(ctx) as db:

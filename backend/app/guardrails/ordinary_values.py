@@ -1,0 +1,652 @@
+"""Tell text about a credential from the credential itself.
+
+``password: str``, ``api_key = os.environ[...]``, ``비밀번호: 8자 이상``, ``?code=005930`` and
+``/sk-hynix-posts-record-profit`` name a field, a rule, a public code or an article. Anything
+not clearly one of those stays a secret.
+"""
+
+from __future__ import annotations
+
+import re
+from itertools import takewhile
+from typing import Final
+
+Span = tuple[int, int]
+
+MASKED_VALUES: Final = frozenset({"[비밀값]", "<redacted>"})
+_LONGEST_CALL: Final = 1_000
+_LONGEST_NOTE: Final = 300
+
+_CREDENTIAL_WORD: Final = re.compile(
+    r"(?i:pass(?:word|wd|phrase|code)?|pwd|pw|secrets?|tokens?|credentials?|(?:api)?key)"
+)
+_CONFIG: Final = re.compile(
+    r"(?:settings|config|cfg|conf|env|ENV|secrets|vault|\$_[A-Z]+|os\.(?:environ|getenv)"
+    r"|process\.env|import\.meta\.env|Deno\.env)(?![A-Za-z_$])"
+)
+_CONFIG_NAME: Final = re.compile(
+    r"(?<![\w$.])(?:settings|config|cfg|conf|env|ENV|secrets|process\.env|import\.meta\.env)"
+    r"(?:\??\.[A-Za-z_$][\w$]*)+"
+)
+_OBJECT: Final = re.compile(
+    r"\$?(?:self|cls|this|req|request|ctx|context|form|data|body|payload|params|args|kwargs|options"
+    r"|opts|props|state|values|user|account|creds|credentials|session|row|record|obj|app|client"
+    r"|db|model)(?![A-Za-z_$])"
+)
+_FUNCTION: Final = re.compile(
+    r"String|N?VARCHAR|Column|mapped_column|relationship|Field|field|SecretStr|str|getenv|input"
+    r"|prompt|getpass|hash|encrypt|decrypt"
+)
+
+_DERIVED: Final = re.compile(r"(?i:hash(?:ed)?|digest|encrypted|cipher(?:text)?)")
+_GENERIC: Final = re.compile(
+    r"(?:Annotated|Mapped|Optional|Union|Final|ClassVar|Literal|Type|Promise|Option)[\[<]"
+)
+
+_NAME = r"[A-Za-z_$][A-Za-z_$]*"
+_STEP = r"(?:\??\.|::|->)"
+_QUOTED = r"\"[^\"\r\n]*\"|'[^'\r\n]*'"
+_LOOKUP: Final = re.compile(r"(?:\.|->|::)(?:get|read|load|fetch|find|lookup)[A-Za-z_]*\(\s*\Z")
+_SECTION: Final = re.compile(
+    r"(?:\.|->|::)(?:get|read|load|fetch)[A-Za-z_]*\(\s*[\"'][a-z_.-]+[\"']\s*,\s*\Z"
+)
+_NAMED_ARGUMENT: Final = re.compile(r"(?<!getenv)(?<!environ\.get)\([^()=]*,\s*\Z")
+_HOLDS_VALUE: Final = re.compile(
+    r"pass|pwd|secret|token|key|cred|value|default|example|initial|const"
+)
+_LITERAL: Final = re.compile(r"\"([^\"\r\n]*)\"|'([^'\r\n]*)'")
+
+_TYPE_NAME = (
+    r"(?:str|string|bytes|bool|boolean|int|integer|number|object|any|unknown|varchar|char"
+    r"|secretstr|secretbytes|emailstr|none|null|undefined|nil)"
+)
+_ONE_TYPE = (
+    rf"(?:(?i:{_TYPE_NAME})(?![\w-])"
+    rf"|{_NAME}(?:\.{_NAME})*(?:\[(?:[^\[\]\"'\d]|\[[^\[\]\"'\d]*\])*\]"
+    rf"|<(?:[^<>\"'\d]|<[^<>\"'\d]*>)*>))[?!]?"
+)
+_TYPE: Final = re.compile(rf"{_ONE_TYPE}(?:\s*\|\s*{_ONE_TYPE})*")
+_TYPE_WORD: Final = re.compile(rf"(?i:\b{_TYPE_NAME}\b)")
+_TYPE_CALL: Final = re.compile(r"(?:str|SecretStr|SecretBytes|String)\(")
+_AFTER_TYPE: Final = re.compile(r"\s*(?:\Z|[(){}\[\]?:,;]|[가-힣])|\s+[|&#/-]")
+_DEFAULT: Final = re.compile(r"\s*=(?!=)\s*")
+_OPERATOR: Final = re.compile(r"[=>]+[ \t]*")
+_OPERAND: Final = re.compile(r"(?:await|new)\s+")
+_TOKEN: Final = re.compile(r"[^\s\"',;]+")
+_CALL_ARGUMENT: Final = re.compile(r"[A-Za-z_][\w.]*\([^()]*\Z")
+_COMMENT: Final = re.compile(r"\s(?:#|//)[^\r\n]*")
+_KEY_SHAPE: Final = re.compile(
+    r"\(?(?=[^A-Za-z]*[A-Za-z])(?=\D*\d)(?!https?:|\d{1,3}[a-z]{1,2}\b|[^@\s]+@[\w-]+\.)[!-~]{6,}(?:[가-힣]+)?[.)]*"
+)
+_CLOSED: Final = re.compile(r"[)\]}>\"'`,;:.!?/|]*(?:[)\]}]\.[A-Za-z_$]\S*|[-=]>\S*)?")
+_BRACES: Final = re.compile(r"\{(?:[^{}]|\{[^{}]*\})*\}")
+
+_ENV_NAME = r"(?:[A-Z]+(?:_[A-Z]+)*(?:_\d{1,2})?|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_[A-Z]+)"
+_CREDENTIAL_LABEL = (
+    r"(?i:password|passwd|passphrase|secret|token|(?:api[-_ ]?)?key|비밀번호|암호|키|값|토큰|코드)"
+)
+_PLACEHOLDER: Final = re.compile(
+    rf"\$\{{[^{{}}\"']*\}}|\$\{{\{{[^{{}}\"']*\}}\}}|=?\{{\{{[^{{}}\"']*\}}\}}|\$\([^()]*\)"
+    rf"|\${_ENV_NAME}|%[A-Z]+(?:_[A-Z]+)*%|%s|%\([A-Za-z_]+\)s|\?"
+    rf"|<(?=[^<>]*{_CREDENTIAL_LABEL})[A-Za-z_\- 가-힣]*>|<[A-Za-z가-힣]+(?: [A-Za-z가-힣]+)+>"
+    r"|(?:sk|xox[a-z]|xapp|ghp)[-_](?:\.{3,}|…+|[xX]{3,}|your(?:-[a-z]+)+)"
+    rf"|(?i:your)(?:[-_ ][A-Za-z]+)*[-_ ]{_CREDENTIAL_LABEL}(?:[-_ ]here)?"
+    r"|(?=[A-Z_]*(?:KEY|PASS|PWD|SECRET|TOKEN|CRED))[A-Z]+(?:_[A-Z]+)+"
+    r"|\*(?=[a-z_-]*(?:pass|pwd|secret|key|token|cred))[a-z]+(?:[_-][a-z]+)+"
+    r"|!(?:Ref|Sub|GetAtt|ImportValue|vault|env|ENV|secret|reference|include)(?=\s)(?:\s+[\w.:/-]+)?"
+    r"|\.{3,}|…+|[xX]{3,}(?:[-_][xX]{3,})*"
+    r"|\((?:\\{1,2}[SswWdD]|\.|\[[^\]\r\n]+\])[*+?]{1,2}\)"
+)
+_BOUND: Final = re.compile(r":[a-z]+(?:_[a-z]+)*")
+_STATUS: Final = re.compile(
+    r"(?i:required|optional|true|false|n/a|tbd|todo)(?:\s*[(),.;].*)?", re.DOTALL
+)
+_RULE: Final = re.compile(
+    r"(?i:(?:(?:string|value|field|input|data)\s+)?(?:must|should|needs?|has|have)\b"
+    r"|at\s+(?:least|most)\b|min(?:imum)?\b|max(?:imum)?\b|between\b|up\s+to\b|\d{1,3}(?:\s*[-~–]\s*\d{1,3})?\s+(?=[a-z])|\d{1,3}-(?=[a-z]))"
+    r".*\b(?i:characters?|chars?|letters?|digits?|numbers?|symbols?|words?|long|length)\b.*",
+    re.DOTALL,
+)
+
+_COUNT: Final = re.compile(
+    r"(?<!\d)\d{1,3}(?:\s*[~\-–]\s*\d{1,3})?\s*(?:자리|글자|자|일|개월|회|년|주|개)[가-힣]*"
+)
+_PROSE_WORD: Final = re.compile(
+    r"[(\[“‘]*(?:[A-Za-z]+(?:['’/-][A-Za-z]+)*[가-힣]*|[가-힣]+|\d{1,3}[가-힣]*)[)\]”’.,;:!?…~]*"
+    r"|[-–—/&+>]"
+)
+_GRAMMAR: Final = re.compile(
+    r"a|an|the|this|that|these|those|any|each|every|either|neither|no|none|some|all|both|one|two"
+    r"|three|four|five|six|seven|eight|nine|ten|twelve|same|another|other|such|your|my|our|their"
+    r"|its|his|her|it|they|you|we|he|she|who|whose|which|what|whatever|anything|something|nothing"
+    r"|everything|anyone|someone|everyone|nobody|where|when|how|why|whether|if|unless|until|while"
+    r"|once|because|since|although|though|in|on|at|by|for|from|with|without|within|of|off|to|into"
+    r"|onto|under|over|above|below|between|among|through|during|before|after|about|against|per|via"
+    r"|as|like|upon|is|are|was|were|be|been|being|has|have|had|do|does|did|can|cannot|could|may"
+    r"|might|must|shall|should|will|would|need|needs|not|never|always|only|also|just|still|already"
+    r"|usually|often|sometimes|currently|now|then|here|there|again|and|or|but|nor|so|than|too|very"
+    r"|more|less|most|least"
+)
+_OPENING: Final = re.compile(
+    r"please|see|check|choose|contact|reset|change|ask|keep|store|pass|send|get|make|create"
+    r"|generate|rotate|copy|paste|leave|provide|add|remove|delete|log|sign|click|go|find|read"
+    r"|write|save|hide|show|avoid|ensure|verify|confirm|refer|follow|update|replace|fill|use|try"
+    r"|enter|type|set|put|optional|invalid|wrong|incorrect|empty|blank|missing|temporary|new|old"
+    r"|current|default|expire|unique|strong|weak|longer|shorter|case|case-sensitive|minimum|maximum|chosen"
+    r"|given|written|shown|hidden|known|kept|sent|made|found|taken|held|seen|lost|stolen|email"
+    r"|username|user|login|account|logs|log|name|id|plaintext|text|hash|password|key|token|secret"
+)
+_BEFORE_VALUE: Final = re.compile(
+    r"use|try|enter|type|set|put|is|was|be|just|now|still|only|also|always|already|currently|new"
+    r"|old|current|default|temporary|password|key|token|secret"
+)
+_BENT: Final = re.compile(r"[a-z]{2,}(?:ed|ing|able|ible|[^s\W]s)|[a-z]+['’](?:t|s|re|ll|ve|d)")
+_CLAUSE: Final = re.compile(
+    r"must|should|can|cannot|could|may|might|will|would|needs?|has|have|are|it|them|your|our|the|an?"
+    r"|this|that|these|those|any|all|each|every|no|not"
+)
+_NAMES_FIELD: Final = re.compile(
+    r"(?i:(?:[a-z][a-z'’-]*\s+){1,4}(?:password|passphrase|secret|token|key)s?(?![\w-]))"
+)
+_REMARK: Final = re.compile(r"\S{2,}(?<=[,.;!?~…])\s|\S+\s+\(")
+_TELLS_VALUE: Final = re.compile(
+    r"(?:\b(?:to|is|was|as|be|called|it['’]s)\s+|[,:;(–—]\s*)([a-z'’-]+)[.!)]*\Z"
+    r"|\b(?:(?:re)?set|changed?|updated?|switched?)\s+(?:it\s+)?to\s+([a-z'’-]+)"
+)
+
+_KOREAN_WORDS: Final = (
+    re.compile(r"[\"'“”‘’(\[]*(?:\d{1,3})?[가-힣]+[\"'“”‘’)\].,?!~…:·]*"),
+    re.compile(r"[A-Z][A-Za-z]*[가-힣]*[)\].,]*|[-–—/>]"),
+)
+_TERM: Final = re.compile(
+    r"(?<![\w-])(?i:sha-?\d{1,3}|md5|base64|utf-?8|oauth2?|argon2(?:id?)?|v\d{1,2}|k8s|s3|ec2|x509"
+    r"|http2|ipv[46]|i18n|pbkdf2(?:_hmac)?|b64(?:en|de)code)(?![\w-])(?=[^A-Za-z\d]|\Z)"
+    r"|(?<![\w-])(?i:sha-?\d{1,3}|v\d{1,2}|k8s|s3|ec2|oauth2|base64)(?=[가-힣])"
+)
+_PARTICLE: Final = re.compile(
+    r"[가-힣]+(?:에서|에게|에|으로|로|을|를|은|는|이|가|와|과|도|만|마다|부터|까지|면|서|고|때)[.,]*"
+)
+_OBJECT_NOUN: Final = re.compile(r"[가-힣]{2}[을를]\s")
+_NOUN: Final = re.compile(r"[가-힣]+(?:에서|에게|에|의|으로|로|을|를|은|는|이|가|와|과)[.,]*")
+_VERB_STEM = "하되니" + "".join(chr(0xAC00 + at) for at in range(11_172) if at % 28 in (4, 18, 20))
+_PREDICATE: Final = re.compile(
+    rf"[가-힣]*(?:[{_VERB_STEM}이]다|죠|까|함|됨|음|기|[아어여해돼세네려겨켜와워봐줘져쳐둬나까지군데래게]요)[)\].,?!~…]*"
+)
+_COPULA = r"(?:입니다|이?에요|예요|이야|이다|임)"
+_VALUE_FIRST: Final = re.compile(
+    rf"\S+?(?:{_COPULA}|이고|이며|인데)[.,!~…]*(?:\s|\Z)"
+    rf"|.*\s(?:{_COPULA}|야|이고|이며|인데|인가요|이?라고|으?로)(?:[\s.,!?~…]|\Z)"
+)
+_NOTE_END: Final = re.compile(r"[\n`→]|['’](?=[가-힣])|[ \t]\|(?=\s|\Z)")
+_NOTE_WORD: Final = re.compile(
+    r"[\"'“”‘’(\[]*(?:(?:변경|재설정|초기화|확인|참고|문의|동일|별도|필수|선택|생략"
+    r"|발급|입력|공유|요청)"
+    r"(?:함|됨|중|완료|필요|예정|요망|불가|가능|하세요|바랍니다|했습니다|합니다|됩니다|했어요|해요)?"
+    r"|없음|없어요|없습니다|있음|있습니다|비공개|미정|미설정|개수)[\"'“”‘’)\].,!~…]*"
+    r"|(?:뭐|무엇|어떻게|왜|어디|언제|누구|몇|얼마|잊|기억|모르|아시|바꾸|변경|있|없|되|필요)"
+    r"\S*[?？][\"'”’)\]]*"
+)
+_NOTE_TERMS = (
+    r"변경|바꾸|재설정|초기화|설정|확인|참고|문의|규정|정책|규칙|기준|등록|방법|사용자|관리자|담당자?"
+    r"|안내|비밀번호|패스워드|암호|영문|숫자|문자|대문자|소문자|대소문자|특수문자|특수기호|필수|선택"
+    r"|비공개|미정|동일|별도|생략|발급|입력|공유|요청|필요|저장|발송|전송|링크|개수|유효|만료|기간"
+    r"|분실|유출|노출|암호화|해시|검증|검사|길이|복잡도|갱신|폐기|교체|표시|숨김|이상|이하|이내|조합"
+    r"|포함|권장|금지|허용|제한|지원|처리|관리|보관|제공|적용|추가|삭제|생성|조회|기록|항목|형식|로그인"
+    r"|최소|최대|매월|매년|분기|임시|초기|현재|이전|사내|회사|계정|시스템|이메일|생년월일|사번|전화번호"
+)
+_RULE_WORD: Final = re.compile(_NOTE_TERMS)
+_NOTE: Final = re.compile(
+    rf"(?:[\"'“”‘’(\[]*(?:(?:{_NOTE_TERMS})+|(?i:{_TYPE_NAME}))"
+    r"(?:은|는|이|가|을|를|과|와|로|으로|에|의|도|만|마다|별로|이나|나|시|중|후|전|함|됨|임|입니다)?"
+    r"[\"'“”‘’)\].,:·/]*(?:\s+|\Z))+"
+)
+_GIVES_VALUE: Final = re.compile(
+    r"(?<![A-Za-z\d가-힣])([A-Za-z\d가-힣]+?)\s?(?:으로|로)"
+    r"\s*(?:설정|변경|바꿔|바꿨|바꾸|지정|등록|입력|사용|해(?!시|석|제|독)|하|했|할|부탁)"
+    r"|(?:비밀번호|패스워드|암호|비번|키|값|것|건|거|지금|현재|오늘|이번|임시)[은는]?\s+([가-힣]+?)(?:입니다|이에요|예요|이야|이다)[.!~…]*\Z"
+    r"|(?:비밀번호|패스워드|암호|비번|키|값|것|건|거|지금|현재)[은는]\s+([가-힣]+?)[.!~…]*\Z"
+    r"|(?<![A-Za-z가-힣])([A-Za-z가-힣]+?)이?라고(?=\s)"
+    r"|맞(?:나요|죠|지|아요|습니까)"
+)
+_FORBIDS: Final = re.compile(r"지\s*(?:마|말|않)|안\s*(?:됩|돼|되)|금지")
+_MANNER: Final = re.compile(
+    r"새|따|별도|임의|자동|수시|강제|이상|이하|이내|숫자|문자|영문|대문자|소문자|대소문자|특수문자|조합"
+    r"|개수|자리|글자|아래|다음|무작위|랜덤|\S+적|값|기본값|초기값|계정|아이디|이메일|메일"
+    r"|사번|학번|생일|생년월일|전화번호|Term"
+)
+
+_PUBLIC_WORD = r"(?:[A-Z]{1,12}|[a-z]{1,12}|[A-Z][a-z]{1,11})"
+_PUBLIC_CODE: Final = re.compile(
+    rf"\d{{1,13}}|[A-Z0-9]{{1,9}}|[A-Z]{{2}}[A-Z0-9]{{9}}\d"
+    rf"|{_PUBLIC_WORD}(?:[-_]{_PUBLIC_WORD}){{0,5}}"
+)
+
+_SORT_KEY: Final = re.compile(r"[a-z]{2,12}(?:[-_][a-z]{2,12}){0,2}")
+_DEVICE_CODE: Final = re.compile(r"[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}")
+_SIGN_IN: Final = re.compile(
+    r"auth(?!ors?(?![a-z]))|callback|verif|confirm|(?<!p)reset|activat|log[-_]?in"
+    r"|(?<![a-z])sign[-_]?(?:in|up)|[?&#]state=|invit|regist(?:er|ration)|recover|passw|unlock"
+    r"|(?<![a-z])(?:otp|2fa|mfa|sso|join|pair)(?![a-z])|인증|확인"
+)
+_SAMPLE_LOGIN: Final = re.compile(r"(?i:user(?:name)?:p(?:ass(?:word|wd)?|wd?))")
+_KEY_FILE: Final = re.compile(
+    r"(?i:GOOGLE_APPLICATION_CREDENTIALS)[\"']?[ \t]*[:=][ \t]*[\"']?"
+    r"(?:(?:~|\.{1,2}|\$\{?\w+\}?|[A-Za-z]:)?[\\/]|[\w.-]+\.json\b)"
+)
+
+_KEY_KINDS: Final = frozenset({"ant", "proj", "svcacct", "admin", "or", "lf", "live", "test"})
+_TITLE_PART: Final = re.compile(r"[a-z]{1,20}|\d{1,8}|[a-z\d]{1,6}")
+_TITLE_WORD: Final = re.compile(r"(?=[a-z]*[aeiouy])[a-z]{3,20}")
+_ADDRESS_EDGE: Final = re.compile(r"[\s\"'`<>()\[\]]")
+_FILE_TYPE: Final = re.compile(
+    r"\.(?:pdf|docx?|xlsx?|pptx?|hwpx?|html?|md|txt|csv|json|png|jpe?g|gif|webp|svg|mp4|zip)"
+    r"(?![A-Za-z0-9])"
+)
+
+_CHAIN: Final = re.compile(
+    rf"{_NAME}(?:\s*(?=\.[A-Za-z_]+\(){_STEP}{_NAME}|{_STEP}{_NAME}|\[(?:[^\[\]\"']|{_QUOTED})*\]"
+    rf"|\((?:[^()\"']|{_QUOTED}|\((?:[^()\"']|{_QUOTED})*\))*\))*"
+)
+_BREAK: Final = re.compile(r"[\r\n\"'()\[\]{},;`]")
+_CHAINED: Final = re.compile(r"\s*\.[A-Za-z_]+\(")
+_INPUT_VALUE: Final = re.compile(r"(?:e|evt|event)\.(?:target|currentTarget)\.value")
+_ARGUMENT_LINE: Final = re.compile(
+    r"(?:[ \t]+(?:or|and|if|else|\|\||\?\?)[ \t]+[A-Za-z_][\w.]*)*"
+    r"[ \t]*+(?:,|(?:#[^\r\n]*)?(?:\r?\n|\Z))"
+)
+_ARGUMENTS: Final = re.compile(r"\s*(?:[A-Za-z_]\w*(?:\s*[=:]\s*[^,\n]*|(?:\.\w+)*),[ \t]*)*")
+_CHOICE: Final = re.compile(r"\?\s*[\"']?\Z")
+_CHOSEN: Final = re.compile(r"[A-Za-z_ -]+")
+_PREFIX: Final = re.compile(r"[bfruBFRU]{1,2}(?=[\"'])")
+_NESTED: Final = re.compile(r"\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\]")
+
+
+def _around(match: re.Match[str]) -> tuple[str, str]:
+    """What stands before and after a match in the address that holds it."""
+    text, (start, end) = match.string, match.span()
+    before = _ADDRESS_EDGE.split(text[max(0, start - _LONGEST_NOTE) : start])[-1]
+    return before, _ADDRESS_EDGE.split(text[end : end + _LONGEST_NOTE], maxsplit=1)[0]
+
+
+def _public_code(match: re.Match[str]) -> bool:
+    """``?code=005930`` names a stock, but ``/verify?code=482913`` signs somebody in."""
+    name, _, value = match[0].partition("=")
+    value = re.split(r"[#\"'`<]|[^\x21-\x7e]", value, maxsplit=1)[0].rstrip(".,;:)]}>!?")
+    if name[1:].lower() == "key":
+        return _SORT_KEY.fullmatch(value) is not None and not _names_credential(value)
+    return (
+        name[1:].lower() == "code"
+        and _PUBLIC_CODE.fullmatch(value) is not None
+        and _DEVICE_CODE.fullmatch(value) is None
+        and _SIGN_IN.search("".join(_around(match)).lower()) is None
+    )
+
+
+def _titled(match: re.Match[str]) -> bool:
+    """``/sk-hynix-posts-record-profit`` names an article and ``sk-telecom-plan.pdf`` a file.
+
+    Anywhere else such words may be a key that somebody made up.
+    """
+    parts = re.split(r"[-_]", match[0])[1:]
+    words = sum(_TITLE_WORD.fullmatch(part) is not None for part in parts)
+    if (
+        parts[0] in _KEY_KINDS
+        or words < max(2, len(parts) / 2)
+        or not all(_TITLE_PART.fullmatch(part) for part in parts)
+        or _names_credential(match[0])
+    ):
+        return False
+    _, scheme, path = _around(match)[0].rpartition("://")
+    in_address = bool(scheme) and "?" not in path and "#" not in path
+    return in_address or _FILE_TYPE.match(match.string, match.end()) is not None
+
+
+def ordinary_signature(match: re.Match[str]) -> bool:
+    """Whether text shaped like a credential is an article, a public code or a placeholder."""
+    found = match[0]
+    if found[0] in "?&#":
+        given = found.partition("=")[2]
+        start = match.end() - len(given)
+        value = re.split(r"[\"'`]|[^\x21-\x7e]", given, maxsplit=1)[0].rstrip(",;:)]!")
+        return (
+            given > "\x7f"
+            or _public_code(match)
+            or any(_PLACEHOLDER.fullmatch(text) for text in (value, value.rstrip(".")))
+            or (given[:1] == "<" and _PLACEHOLDER.match(match.string, start) is not None)
+        )
+    if found.endswith("@"):
+        login = found[:-1].partition("://")[2]
+        password = login.partition(":")[2]
+        return any((_SAMPLE_LOGIN.fullmatch(login), _PLACEHOLDER.fullmatch(password)))
+    if _PLACEHOLDER.fullmatch(found):
+        return True
+    return found.startswith("sk-") and _titled(match)
+
+
+def _mixed(text: str) -> bool:
+    return re.search(r"[A-Za-z]\d|\d[A-Za-z]", text) is not None
+
+
+def _plain(text: str) -> bool:
+    return not _mixed(text) and not re.search(r"[\"'“”‘’]", text)
+
+
+def _names_credential(text: str) -> bool:
+    words = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", text)
+    return any(_CREDENTIAL_WORD.fullmatch(word) for word in words)
+
+
+def _type_end(text: str) -> int | None:
+    match = _TYPE.match(text)
+    if match is None or not _TYPE_WORD.search(match.group()):
+        return None
+    return match.end()
+
+
+def _states_value(note: str) -> bool:
+    """``무지개로 설정해 주세요`` hands over a password in the middle of a sentence."""
+    if _FORBIDS.search(note):
+        return False
+    stated = [next(filter(None, match.groups()), "") for match in _GIVES_VALUE.finditer(note)]
+    return not all(_MANNER.fullmatch(word) or _NOTE_WORD.fullmatch(word) for word in stated)
+
+
+def _english_sentence(words: list[str]) -> bool:
+    plain = [re.sub(r"[^a-z'’/-]", "", word.lower()) for word in words]
+
+    def known(word: str) -> bool:
+        return any(words.fullmatch(word) for words in (_GRAMMAR, _OPENING, _BENT))
+
+    told = [match[1] or match[2] for match in _TELLS_VALUE.finditer(" ".join(words).lower())]
+    clause = _CLAUSE.fullmatch(plain[1]) is not None
+    return (
+        (known(plain[0]) or (clause and len(plain) > 3))
+        and (known(plain[1]) or not _BEFORE_VALUE.fullmatch(plain[0]))
+        and any(_GRAMMAR.fullmatch(word) for word in plain[1:])
+        and all(known(word) for word in told)
+    )
+
+
+def _korean_sentence(words: list[str]) -> bool:
+    note = " ".join(words)
+    if not all(any(kind.fullmatch(word) for kind in _KOREAN_WORDS) for word in words):
+        return False
+    linked = any(_PARTICLE.fullmatch(word) for word in words[:-1])
+    ended = (
+        _PREDICATE.fullmatch(words[-1])
+        or (len(words) > 2 and note.endswith(("?", "？")))
+        or _OBJECT_NOUN.search(note)
+        or len(words) > 2
+        or _NOTE.fullmatch(words[-1])
+    )
+    if not ended or _VALUE_FIRST.match(note) or _states_value(note):
+        return False
+    first = next(word for word in words if re.search(r"[가-힣]", word))
+    if re.match(r"[A-Za-z]", words[0]) and first is not words[0] and not _NOUN.fullmatch(first):
+        return False
+    return linked or re.search(rf"{_COPULA}\W*\Z", note) is None
+
+
+def _sentence(text: str) -> bool:
+    """Whether unquoted words are a sentence about the field, all letters and small numbers.
+
+    A password alone on its line, or one followed by a remark, is not.
+    """
+    words = re.sub(r"(?<=[가-힣])\(", " (", _TERM.sub("Term", _COUNT.sub("개수", text))).split()
+    if _REMARK.match(text) or not all(_PROSE_WORD.fullmatch(word) for word in words):
+        return False
+    if _NAMES_FIELD.match(" ".join(words)):
+        return True
+    english = next((at for at, word in enumerate(words) if re.search(r"[가-힣]", word)), len(words))
+    if english > 2:
+        return _english_sentence(words[:english])
+    return english < len(words) > 1 and _korean_sentence(words)
+
+
+def _korean_note(text: str) -> bool:
+    """``영문과 숫자 조합`` lists what a password needs."""
+    note = _COUNT.sub("개수", text)
+    return _NOTE_WORD.fullmatch(note) is not None or _NOTE.fullmatch(note) is not None
+
+
+_LABEL: Final = re.compile(
+    r"(?:(?:새|현재|기존|이전)\s*)?(?:비밀번호|패스워드|API 키)"
+    r"(?:\s*(?:확인|변경|입력|재설정|찾기|표시|숨기기))?"
+    r"|(?:(?:New|Current|Old|Confirm|Show|Hide|Enter|Forgot|Change|Reset|Your) )*"
+    r"(?:Password|API [Kk]ey|(?<= )password)(?: (?:confirmation|again))?"
+)
+
+
+def _rule(text: str) -> bool:
+    return _plain(text) and _RULE.fullmatch(text) is not None
+
+
+def describes(value: str) -> bool:
+    """Whether a quoted or stored value describes a credential instead of being one."""
+    value = value.strip()
+    if len(value) > _LONGEST_CALL:
+        return False
+    if not value or value in MASKED_VALUES or _PLACEHOLDER.fullmatch(value):
+        return True
+    if _korean_note(value) or _rule(value) or _LABEL.fullmatch(value):
+        return True
+    if (_names_credential(value) or _RULE_WORD.search(value)) and _sentence(value):
+        return True
+    if not _plain(value):
+        return False
+    end = _type_end(value)
+    return _STATUS.fullmatch(value) is not None or (
+        end is not None and re.fullmatch(r"\s*(?:\(.*\))?", value[end:]) is not None
+    )
+
+
+def _ends_at(text: str, index: int) -> bool:
+    """Whether a name or type stops here: a password may start like one and go on."""
+    glued = _TOKEN.match(text, index)
+    return glued is None or _CLOSED.fullmatch(glued[0]) is not None
+
+
+def _expression(text: str, start: int) -> str:
+    """The unquoted value up to a separator, its line's end or the bracket enclosing it."""
+    depth, quote, index, line_end = 0, "", start, None
+    while index < (limit := min(len(text), start + (_LONGEST_CALL if depth else _LONGEST_NOTE))):
+        found = _BREAK.search(text, index, limit)
+        if found is None:
+            index = limit
+            break
+        index, char = found.start(), found[0]
+        if char in "\r\n":
+            line_end = line_end or index
+            if not depth and not _CHAINED.match(text, index):
+                break
+            quote = ""
+        elif quote:
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            before = text[start:index].rstrip("bfru")
+            if before and before[-1] not in " \t\n([{,=:+":
+                break
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            if not depth:
+                break
+            depth -= 1
+        elif not depth and (char in ",;" or index > start):
+            break
+        index += 1
+    return text[start : line_end if depth and line_end else index]
+
+
+def _code_literal(before: str, value: str) -> bool:
+    looked_up = re.search(r"\d", value) is None and _names_credential(value)
+    named = before.rstrip().endswith(("(", "[")) and (
+        re.fullmatch(_ENV_NAME, value) is not None
+        or re.fullmatch(r"[A-Za-z가-힣 _()'-]+[:?]\s*", value) is not None
+        or looked_up
+        or (_LOOKUP.search(before) is not None and re.fullmatch(r"[A-Za-z_.-]+", value) is not None)
+    )
+    if looked_up and (_SECTION.search(before) or _NAMED_ARGUMENT.search(before)):
+        return True
+    option = re.search(r"[(,]\s*([a-z_]+)\s*=\s*\Z", before)
+    if option and re.fullmatch(r"[A-Za-z_]+", value) and not _HOLDS_VALUE.search(option[1]):
+        return True
+    return (
+        named
+        or describes(value)
+        or re.fullmatch(r"[^\w\s]{1,2}|[A-Za-z]{1,3}", value) is not None
+        or (re.search(r"[=!]==?\s*\Z", before) is not None and value.isalpha())
+        or (value.startswith("^") and value.endswith("$"))
+    )
+
+
+def _hidden_literals(start: int, expression: str) -> list[Span]:
+    return [
+        (start + match.start(match.lastindex), start + match.end(match.lastindex))
+        for match in _LITERAL.finditer(expression)
+        if match.lastindex
+        and not re.match(r"\s*:", expression[match.end() :])
+        and not _code_literal(expression[: match.start()], match.group(match.lastindex))
+    ]
+
+
+def _refers(chain: str, key: str) -> bool:
+    called = re.match(rf"({_NAME}(?:{_STEP}{_NAME})*)\(", chain)
+    nested = re.search(rf"{_STEP}|\[", chain) is not None
+    if _GENERIC.match(chain):
+        return True
+    if _CONFIG.match(chain):
+        return nested or called is not None
+    if called is not None:
+        callee = called[1]
+        known = re.search(_STEP, callee) or _FUNCTION.fullmatch(callee)
+        return bool(key) or known is not None or _names_credential(callee) or ")." in chain
+    if nested:
+        known = bool(key) or _OBJECT.match(chain) is not None
+        return known and (_names_credential(chain) or _INPUT_VALUE.fullmatch(chain) is not None)
+    if not key:
+        return False
+    if _CREDENTIAL_WORD.fullmatch(chain) or _DERIVED.fullmatch(chain):
+        return True
+    word = re.fullmatch(r"[A-Za-z$]+", chain) and not re.search(r"[a-z][A-Z]", chain)
+    same = re.sub(r"[\W_]", "", chain).lower() == re.sub(r"[\W_]", "", key).lower()
+    quoted = re.search(r"[\"'][ \t]*[:=]", key) is not None
+    return (_names_credential(chain) and (same or not word)) or (quoted and not word)
+
+
+def _structure(expression: str) -> bool:
+    skeleton = _LITERAL.sub("", expression)
+    for part in re.split(r"[{}\[\],\n]", skeleton):
+        _, colon, value = part.partition(":")
+        value = value.strip()
+        if colon and value and not (describes(value) or re.fullmatch(r"\d{1,3}", value)):
+            return False
+    return not _mixed(skeleton)
+
+
+def _spans_at(text: str, start: int, key: str) -> list[Span] | None:
+    """Secret literals inside an ordinary expression, or None when the value itself is one.
+
+    ``key`` is the field being assigned where the text is code, so that a bare name reads as a
+    variable: ``connect(password=password)``. In prose it is empty.
+    """
+    prefix = _PREFIX.match(text, start)
+    start = prefix.end() if prefix else start
+    literal = _LITERAL.match(text, start)
+    if literal and literal.lastindex:
+        inner = literal.group(literal.lastindex)
+        return [] if describes(inner) else [literal.span(literal.lastindex)]
+    note = _NOTE_END.split(text[start : start + _LONGEST_NOTE], maxsplit=1)[0].strip()
+    if _rule(note) or _sentence(note):
+        return []
+    expression = _expression(text, start)
+    if not _ends_at(text, start + len(expression)):
+        return None
+    if re.search(r"[A-Za-z]-?\d", expression):
+        for names in (_CONFIG_NAME, _TERM):
+            expression = names.sub(lambda name: re.sub(r"\d", "n", name[0]), expression)
+    line = expression.split("\n", 1)[0]
+    end = None if _TYPE_CALL.match(expression) else _type_end(expression)
+    if end is not None:
+        default = _DEFAULT.match(expression, end)
+        if default:
+            return _spans_at(text, start + default.end(), key)
+        rest = line[end:]
+        return [] if _AFTER_TYPE.match(rest) and _plain(rest) else None
+    if _korean_note(note) or (_STATUS.fullmatch(line.strip()) and _plain(_TERM.sub("", line))):
+        return []
+    placeholder = _PLACEHOLDER.match(line) or _BOUND.match(line)
+    if placeholder and _ends_at(line, placeholder.end()):
+        return [] if line.startswith("$") or _plain(line[placeholder.end() :]) else None
+    braces = _BRACES.match(expression)
+    if braces and _ends_at(expression, braces.end()):
+        if ":" not in _LITERAL.sub("", braces[0]):
+            return _spans_at(text, start + 1, key)
+        return _hidden_literals(start, braces[0]) if _structure(braces[0]) else None
+    operand = _OPERAND.match(expression)
+    if operand:
+        return _spans_at(text, start + operand.end(), key)
+    chain = _CHAIN.match(expression)
+    if chain is None or not _ends_at(expression, chain.end()):
+        return None
+    skeleton = _LITERAL.sub("", expression)
+    rest = _NESTED.sub("", _COMMENT.sub("", _LITERAL.sub("", expression[chain.end() :])))
+    number = r"\d{4}" if re.match(r"[^\S\n]+[가-힣]", rest) else r"\d"
+    outside = re.search(r"\d", _NESTED.sub("", _LITERAL.sub("", chain.group())))
+    name = re.sub(r"\s+(?=\.)", "", chain.group())
+    if _mixed(skeleton) or outside or re.search(number, rest) or not _refers(name, key):
+        return None
+    return _hidden_literals(start, expression)
+
+
+def _argument_line(text: str, before: str, match: re.Match[str]) -> bool:
+    """Whether ``api_key=api_key,`` is an argument of a call or an object that is still open."""
+    if not _ARGUMENTS.fullmatch(before) or not _ARGUMENT_LINE.match(text, match.end()):
+        return False
+    depth = 0
+    for char in reversed(text[max(0, match.start() - _LONGEST_CALL) : match.start()]):
+        if char in ")]}":
+            depth += 1
+        elif char in "([{":
+            if not depth:
+                return True
+            depth -= 1
+    return False
+
+
+def assigned_spans(text: str, match: re.Match[str]) -> list[Span]:
+    """Where the value of ``password: …`` or ``api_key = …`` holds a secret."""
+    index = match.lastindex or 0
+    start, end = match.span(index)
+    if match.group(index) in MASKED_VALUES or not match.group(index).strip("*• "):
+        return []
+    if _KEY_FILE.match(text, match.start()):
+        return []
+    line_start = text.rfind("\n", max(0, match.start() - _LONGEST_NOTE), match.start()) + 1
+    before = text[max(line_start, match.start() - _LONGEST_NOTE) : match.start()]
+    if index < 3:
+        value = match.group(index)
+        chosen = _CHOICE.search(before) and re.search(r"[\"']\s*:", text[match.start() : start])
+        return [] if describes(value) or (chosen and _CHOSEN.fullmatch(value)) else [(start, end)]
+    operator = _OPERATOR.match(text, start)
+    at = operator.end() if operator else start
+    code = (
+        operator
+        or before.endswith(".")
+        or before.count("{") > before.count("}")
+        or text.startswith("{", at)
+        or _CALL_ARGUMENT.search(before)
+        or re.search(r"[\"'][ \t]*[:=][ \t]*\Z|[ \t]=[ \t]+\Z", text[match.start() : start])
+        or _argument_line(text, before, match)
+    )
+    found = _spans_at(text, at, text[match.start() : start] if code else "")
+    if found is not None:
+        return found
+    token = _TOKEN.match(text, at)
+    if token is None:
+        return [(start, end)]
+    stop = text.find("\n", token.end(), token.end() + _LONGEST_NOTE)
+    stop = min(len(text), token.end() + _LONGEST_NOTE) if stop < 0 else stop
+    rest = takewhile(lambda found: found.start() < stop, _TOKEN.finditer(text, token.end()))
+    return [token.span(), *(found.span() for found in rest if _KEY_SHAPE.fullmatch(found[0]))]

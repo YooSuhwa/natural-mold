@@ -12,19 +12,22 @@ from sqlalchemy import func, select, update
 from app.config import settings
 from app.exceptions import AppError
 from app.execution_digest import digest
+from app.llm_authz.contract import REASON, VERDICT
+from app.llm_gateway import adapters
 from app.models.credential import Credential
 from app.models.daily_spend_user import DailySpendUser
-from app.models.execution_contract import ChargeLink, Reservation
+from app.models.execution_contract import Attempt, ChargeLink, Reservation
 from app.models.model import Model
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.models.spend_event import SpendEvent
 from app.models.system_llm_setting import SystemLlmSetting
 from app.services.execution_contract.evaluation import finish_evaluation
-from app.skills.intake import agent_budget, agent_transport, evaluation_send
+from app.skills.intake import agent_budget
 from app.skills.intake.agent_caller import AgentCaller
 from app.skills.intake.agent_grade import grade_goal
 from app.skills.intake.evaluation_trials import add_trial
 from tests.skill_intake import agent_plan_fixture
+from tests.skill_intake.send_paths import LocalGateway
 from tests.skill_intake.test_agent_caller import (
     GRADE,
     RETRY,
@@ -39,19 +42,7 @@ from tests.skill_intake.test_agent_grade import GOOD
 from tests.skill_intake.test_evaluation_routes import CHOICE, ORIGIN, register
 
 PRICE = Decimal("0.00004500")
-
-
-class Gateway:
-    def __init__(self, enabled):
-        self.active = enabled
-        self.calls = []
-
-    def enabled(self, caller):
-        return caller == "skill_eval_paid" and self.active
-
-    async def send(self, **kw):
-        self.calls.append(kw)
-        return await kw["payload"].send(api_key="connector-synthetic", timeout_seconds=60)
+TRANSPORTS = ["direct", "agentgateway"]
 
 
 async def spent(db, ctx):
@@ -77,10 +68,8 @@ async def hold(db, run_id, slot):
 
 @pytest.fixture
 async def funded(db, client, monkeypatch, tmp_path, request):
-    mode = getattr(request, "param", "direct")
-    gateway = Gateway(mode == "gateway")
-    if mode in {"gateway", "reverted"}:
-        monkeypatch.setattr(evaluation_send, "gateway", gateway)
+    """An accepted run, with the model behind agentgateway or at its own address."""
+    transport, _, mode = getattr(request, "param", "direct").partition("-")
     model = {}
     if mode == "litellm":
         monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", ORIGIN)
@@ -108,7 +97,6 @@ async def funded(db, client, monkeypatch, tmp_path, request):
         baseline_comparison=False,
         **({} if mode == "shared" else CHOICE),
     )
-    gateway.active = not gateway.active
     assert run.started_at
     start, run_id = run.started_at, run.id
     materials = await agent_budget.reserve_run(db, context, started_at=start)
@@ -131,19 +119,28 @@ async def funded(db, client, monkeypatch, tmp_path, request):
         resume=resume,
         before=before,
         requests=[],
-        gateway=gateway,
+        keys=[],
         responses=[provider_reply()],
-        mode=mode,
+        transport=transport,
+        gateway=None,
     )
 
     async def response(req):
         state.requests.append((json.loads(req.content), db.in_transaction()))
-        return state.responses.pop(0)
+        state.keys.append(req.headers["authorization"].removeprefix("Bearer "))
+        reply = state.responses.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
+    answer = response
+    if transport == "agentgateway":
+        state.gateway = LocalGateway(monkeypatch, response)
+        answer = state.gateway.handler()
     monkeypatch.setattr(
-        agent_transport,
+        adapters,
         "outbound_http_client",
-        lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(response)),
+        lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(answer)),
     )
     try:
         yield state
@@ -165,7 +162,7 @@ async def finalize(db, job):
     await db.commit()
 
 
-@pytest.mark.parametrize("funded", ["shared"], indirect=True)
+@pytest.mark.parametrize("funded", ["direct-shared"], indirect=True)
 async def test_same_model_reserves_and_settles_work_and_grading_separately(db, funded):
     job = funded
     work = await hold(db, job.run_id, SLOT)
@@ -190,11 +187,13 @@ async def test_same_model_reserves_and_settles_work_and_grading_separately(db, f
     assert await spent(db, job.ctx) - job.before == PRICE * 2
 
 
-@pytest.mark.parametrize("funded", ["direct", "gateway", "reverted"], indirect=True)
-async def test_pinned_payment_path_only_records_the_evaluation_charge(db, funded, caplog):
+async def attempt_of(db, event):
+    return await db.get_one(Attempt, UUID(event["attempt_id"]), populate_existing=True)
+
+
+@pytest.mark.parametrize("funded", TRANSPORTS, indirect=True)
+async def test_each_transport_only_records_the_evaluation_charge(db, funded, caplog):
     job = funded
-    gateway = job.mode == "gateway"
-    assert job.plan["send_path"] == ("llm_gateway" if gateway else "legacy")
     job.responses.extend([provider_reply("bad"), provider_reply(json.dumps(GOOD))])
     assert (await ask(job.caller)).cost_usd == PRICE
     verdict, reason = await grade(job)
@@ -228,33 +227,24 @@ async def test_pinned_payment_path_only_records_the_evaluation_charge(db, funded
     assert (await hold(db, job.run_id, SECOND)).state == "released"
     assert await spent(db, job.ctx) - job.before == PRICE * 3 == job.caller.metrics()["cost_usd"]
     assert not any(secret in json.dumps(events) + caplog.text for secret in job.caller.secrets)
-    if not gateway:
-        assert not job.gateway.calls
-        return
-    for slot, call in zip([SLOT, GRADE, RETRY], job.gateway.calls, strict=True):
-        purpose = slot.partition("/")[0]
-        pinned = job.plan["slot_routes"][purpose]
-        assert call["spec"] == {
-            "caller": "skill_eval_paid",
-            "tenant_id": job.ctx.tenant_id,
-            "org_id": job.ctx.org_id,
-            "user_id": job.ctx.user_id,
-            "run_id": None,
-        }
-        assert call["reserved"] == {
-            "job_id": job.run_id,
-            "slot": slot,
-            "quote_id": job.plan["quote_id"],
-            "attempt_id": UUID(ledger[slot]["attempt_id"]),
-        }
-        assert call["limits"] == (1, 1)
-        assert "team_reservation_id" not in str(call)
-        assert call["route"] == {
-            key: pinned[key] for key in ("provider", "model_name", "base_url", "transport")
-        }
-        assert call["payload"].route == pinned
-        for key in job.caller.secrets:
-            assert key not in str(call) + str(call["payload"].body) + str(call["payload"].route)
+    runner, grader = "synthetic-example-runner", "synthetic-example-grader"
+    assert job.keys == [runner, grader, grader]
+    through = job.transport == "agentgateway"
+    assert job.caller.secrets == (set() if through else {runner, grader})
+    if through:
+        assert job.gateway.verdicts == ["allowed"] * 3
+    for slot in (SLOT, GRADE, RETRY):
+        attempt = await attempt_of(db, ledger[slot])
+        spend = await db.get_one(
+            SpendEvent, (job.ctx.tenant_id, uuid5(attempt.attempt_id, "model"))
+        )
+        assert (attempt.outcome, attempt.lost_amount) == ("completed", None)
+        assert (spend.purpose, spend.model_id) == (attempt.purpose, attempt.model_id)
+        assert (attempt.purpose, attempt.transport) == ("skill_eval_paid", job.transport)
+        assert (attempt.tokens_in, attempt.tokens_out) == (5, 2)
+        assert (attempt.token_used_at is not None) == through
+        model = await db.get_one(Model, attempt.model_id)
+        assert model.model_name == job.plan["slot_routes"][slot.partition("/")[0]]["model_name"]
 
 
 @pytest.mark.parametrize("purpose", ["agent", "grade"])
@@ -324,7 +314,7 @@ async def test_command_and_model_each_read_the_latest_consent(db, funded, field)
     assert not job.requests and await spent(db, job.ctx) == job.before
 
 
-@pytest.mark.parametrize("funded", ["litellm"], indirect=True)
+@pytest.mark.parametrize("funded", ["direct-litellm"], indirect=True)
 @pytest.mark.parametrize(
     ("amount", "finish", "reason"),
     [
@@ -376,6 +366,7 @@ async def test_litellm_posts_actuals_before_body_validation_and_blocks_resends(
     assert await spent(db, job.ctx) - job.before == Decimal(amount or "0")
 
 
+@pytest.mark.parametrize("funded", TRANSPORTS, indirect=True)
 async def test_ambiguous_second_step_keeps_only_its_hold(db, funded):
     job = funded
     job.responses.append(provider_reply(usage=False))
@@ -388,33 +379,97 @@ async def test_ambiguous_second_step_keeps_only_its_hold(db, funded):
     assert await spent(db, job.ctx) - job.before == PRICE
 
 
-@pytest.mark.parametrize("funded", ["gateway"], indirect=True)
-async def test_disconnected_pinned_gateway_never_falls_back_to_direct(db, funded, monkeypatch):
+@pytest.mark.parametrize("funded", TRANSPORTS, indirect=True)
+@pytest.mark.parametrize(
+    "answer",
+    [httpx.ReadError("synthetic"), httpx.ConnectError("synthetic"), 429, 500],
+    ids=["cut", "refused_connection", "rate_limited", "server_error"],
+)
+async def test_an_unknown_end_keeps_its_hold_and_is_never_sent_again(db, funded, answer):
     job = funded
-    assert job.plan["send_path"] == "llm_gateway"
-    monkeypatch.setattr(evaluation_send, "gateway", None)
-    with pytest.raises(AppError):
-        await ask(job.caller)
-    assert not job.requests and not job.gateway.calls
-    assert (await hold(db, job.run_id, SLOT)).state == "reserved"
-    assert await spent(db, job.ctx) == job.before
-
-
-@pytest.mark.parametrize("funded", ["gateway"], indirect=True)
-async def test_gateway_lost_response_never_falls_back_to_direct(db, funded, monkeypatch):
-    job = funded
-
-    async def interrupted(**kw):
-        job.gateway.calls.append(kw)
-        raise httpx.ReadError("synthetic")
-
-    monkeypatch.setattr(job.gateway, "send", interrupted)
+    job.responses = [httpx.Response(answer) if isinstance(answer, int) else answer] * 2
     reply = await ask(job.caller)
-    assert reply.reason_code == "provider_unknown"
+    assert reply.reason_code == ("provider_blocked" if answer == 429 else "provider_unknown")
     with pytest.raises(AppError):
         await ask(job.resume())
-    assert not job.requests
-    [call] = job.gateway.calls
-    assert call["reserved"]["slot"] == SLOT
-    assert (await hold(db, job.run_id, SLOT)).state == "unknown"
+    assert len(job.requests) == 1
+    held = await hold(db, job.run_id, SLOT)
+    assert (held.state, held.actual_amount) == ("unknown", None)
+    [event] = job.caller.events
+    attempt = await attempt_of(db, event)
+    assert attempt.outcome == "unknown"
+    broken = 503 if job.gateway else None
+    assert attempt.http_status == (answer if isinstance(answer, int) else broken)
     assert await spent(db, job.ctx) == job.before
+
+
+@pytest.mark.parametrize("funded", ["agentgateway"], indirect=True)
+@pytest.mark.parametrize("stopped", ["unreachable", "refused", "authorizer_down"])
+async def test_a_send_that_agentgateway_stopped_gives_its_hold_back(
+    db, funded, monkeypatch, stopped
+):
+    job = funded
+
+    async def unreachable(request):
+        raise httpx.ConnectError("synthetic", request=request)
+
+    async def revoked(request):
+        key = update(Credential).where(Credential.name == "example-runner")
+        await db.execute(key.values(status="revoked").execution_options(synchronize_session=False))
+        await db.commit()
+        return await job.gateway.handler()(request)
+
+    async def authorizer_down(request):
+        job.gateway.authz = None
+        return await job.gateway.handler()(request)
+
+    answers = {"unreachable": unreachable, "refused": revoked, "authorizer_down": authorizer_down}
+    monkeypatch.setattr(
+        adapters,
+        "outbound_http_client",
+        lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(answers[stopped])),
+    )
+    reply = await ask(job.caller)
+    refused = stopped == "refused"
+    assert reply.reason_code == ("evaluation_changed" if refused else "evaluation_interrupted")
+    assert job.gateway.verdicts == (["credential_unavailable"] if refused else [])
+    assert not job.requests and not job.caller.events
+    assert job.caller.metrics()["model_calls"] == 0
+    with pytest.raises(AppError):
+        await ask(job.resume())
+    assert (await hold(db, job.run_id, SLOT)).state == "released"
+    assert not await agent_budget.usage_for_run(db, job.ctx, job.run_id)
+    [unsent] = await agent_budget.usage_for_run(db, job.ctx, job.run_id, include_unsent=True)
+    assert unsent["unsent"] and unsent["cost_usd"] is None
+    attempt = await attempt_of(db, unsent)
+    assert attempt.outcome == "canceled" and attempt.token_used_at is None
+    assert attempt.error_kind == ("auth" if refused else "gateway")
+    assert await spent(db, job.ctx) == job.before
+
+
+@pytest.mark.parametrize("funded", ["agentgateway"], indirect=True)
+async def test_a_used_token_keeps_the_hold_of_the_send_that_used_it(db, funded, monkeypatch):
+    job = funded
+    send = job.gateway.handler()
+
+    async def twice(request):
+        await send(request)
+        return await send(request)
+
+    monkeypatch.setattr(
+        adapters,
+        "outbound_http_client",
+        lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(twice)),
+    )
+    assert (await ask(job.caller)).reason_code == "provider_unknown"
+    assert job.gateway.verdicts == ["allowed", "token_used"] and len(job.requests) == 1
+    assert (await hold(db, job.run_id, SLOT)).state == "unknown"
+
+
+@pytest.mark.parametrize("funded", ["direct", "direct-litellm"], indirect=True)
+async def test_a_provider_cannot_claim_that_nothing_was_sent(db, funded):
+    job = funded
+    headers = {VERDICT: "denied", REASON: "credential_unavailable"}
+    job.responses = [httpx.Response(403, headers=headers)]
+    assert (await ask(job.caller)).reason_code == "provider_blocked"
+    assert (await hold(db, job.run_id, SLOT)).state == "unknown"

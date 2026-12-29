@@ -21,7 +21,7 @@ from app.config import settings
 from app.guardrails.policy import resolve
 from app.guardrails.run import guard_for
 from app.llm_gateway.contracts import CallSpec
-from app.llm_gateway.credentials import auxiliary_chat, gateway_enabled, system_route
+from app.llm_gateway.credentials import auxiliary_chat, system_route
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.services import chat_service, followup_usage
@@ -165,7 +165,6 @@ async def generate_followup_suggestion(
             run.agent_id,
             origin_run_id=run_id,
         )
-        gateway = gateway_enabled(spec.purpose)
         if await load_private_conversation(db, conversation.id, context) is None:
             return None
         catalog = await followup_usage.system_catalog_model(db, context, resolved)
@@ -175,7 +174,7 @@ async def generate_followup_suggestion(
         result = None
         with capture_gateway_cost() as receipt:
             try:
-                async with auxiliary_chat(spec, route, enabled=gateway) as model:
+                async with auxiliary_chat(spec, route) as model:
                     result = await model.ainvoke(
                         [
                             SystemMessage(content=_SYSTEM_PROMPT),
@@ -187,11 +186,9 @@ async def generate_followup_suggestion(
                     db,
                     context,
                     run_id,
-                    resolved,
                     catalog,
                     result,
                     receipt.cost,
-                    gateway_booked=gateway,
                 )
         if await load_private_conversation(db, conversation.id, context) is None:
             return None

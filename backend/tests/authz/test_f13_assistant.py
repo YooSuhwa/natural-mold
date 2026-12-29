@@ -21,7 +21,7 @@ VIEW = ("can_view", "can_view_config", "can_run")
 def seams(monkeypatch: pytest.MonkeyPatch) -> Mock:
     model = ResolvedSystemModel(provider="openai", model_name="m", api_key="fixture", base_url=None)
     monkeypatch.setattr(assistant_agent, "resolve_system_model", AsyncMock(return_value=model))
-    monkeypatch.setattr(assistant_agent, "create_chat_model", Mock())
+    monkeypatch.setattr(assistant_agent, "role_model", Mock())
     monkeypatch.setattr(assistant_agent, "get_checkpointer", Mock())
     build = Mock(return_value="graph")
     monkeypatch.setattr(assistant_agent, "build_agent", build)

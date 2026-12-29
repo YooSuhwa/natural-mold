@@ -30,6 +30,8 @@ from app.approvals.emergency import STOPPED_CODE
 from app.approvals.service import RunOrigin
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.conversation_gate.ingress import admit_input
+from app.conversation_gate.policy import GateScope, current_web_ingress_policy
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -130,6 +132,14 @@ async def prepare(
     """Conversation, config and acceptance in the caller's transaction (committed by it)."""
     agent_id = uuid.UUID(node.agent_id)
     try:
+        checked, _ = await admit_input(
+            await current_web_ingress_policy(db, context.tenant_id),
+            GateScope.from_context(
+                context, step.conversation_id or step.id, "input", "workflow", sender="system"
+            ),
+            {"prompt": prompt, "title": title},
+        )
+        prompt, title = checked["prompt"], checked["title"]
         if step.conversation_id is None:
             conversation = await chat_service.create_conversation(
                 db, agent_id, title[:200], context=context, source="workflow"

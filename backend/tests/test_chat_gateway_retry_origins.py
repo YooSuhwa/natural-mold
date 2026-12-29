@@ -21,6 +21,7 @@ from app.agent_runtime.lease_provider_retry_policy import LeaseProviderRetryPoli
 from app.agent_runtime.runtime_component_builder import _prepare_agent
 from app.agent_runtime.stream_retry_policy import stream_error_retryable
 from app.config import settings
+from app.llm_gateway.lifetime import model_lifetime
 from tests.agent_runtime.test_direct_stream_retry import _config, _messages, _text
 from tests.authz.lease_provider_wire import Wire, guard_for
 from tests.authz.test_lease_provider_retries import _openai_chunk, _sse
@@ -39,7 +40,7 @@ TIMEOUT = "bad response status code 504"
 class Gateway:
     origin: str = ""
     message: str = TIMEOUT
-    first_status: int = 200
+    status: int = 200
     redirect_to: str | None = None
     models: list[str] = field(default_factory=list)
 
@@ -49,11 +50,9 @@ class Gateway:
         self.models.append(payload["model"])
         if self.redirect_to:
             raise web.HTTPTemporaryRedirect(f"{self.redirect_to}/v1/chat/completions")
+        if self.status != 200:
+            return web.json_response({"error": {"message": "gateway busy"}}, status=self.status)
         if len(self.models) == 1:
-            if self.first_status != 200:
-                return web.json_response(
-                    {"error": {"message": "gateway busy"}}, status=self.first_status
-                )
             frame = {"error": {"message": self.message, "type": "openai_error"}}
         else:
             frame = _openai_chunk("recovered")
@@ -71,7 +70,9 @@ async def _serve() -> AsyncIterator[Gateway]:
 
 
 @pytest.fixture
-async def gateways(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[Gateway, Gateway]]:
+async def gateways(
+    monkeypatch: pytest.MonkeyPatch, unconfigured_company: None
+) -> AsyncIterator[tuple[Gateway, Gateway]]:
     async with _serve() as a, _serve() as b:
         permitted = {a.origin, b.origin}
         request_impl = httpx.AsyncHTTPTransport.handle_async_request
@@ -108,6 +109,7 @@ async def gateways(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[Gatew
                 yield a, b
 
 
+@model_lifetime()
 async def _consume(path: RunPath, gateway: Gateway, *, fallback: Gateway | None = None) -> str:
     if path == "direct":
         cfg = _config(explicit_retries=2)
@@ -171,11 +173,11 @@ async def test_fallback_candidate_requires_its_own_verified_origin(
     gateways: tuple[Gateway, Gateway],
 ) -> None:
     a, b = gateways
-    a.first_status = 503
+    a.status = 503
     with pytest.raises(openai.APIError) as failed:
         await _consume("direct", a, fallback=b)
     assert str(failed.value.request.url) == f"{b.origin}/v1/chat/completions"
-    assert a.models == ["gpt-4o-mini"]
+    assert a.models == ["gpt-4o-mini"] * 3
     assert b.models == ["fallback-model"]
 
 

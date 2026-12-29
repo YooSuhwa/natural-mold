@@ -184,10 +184,23 @@ async def persist_authorized_job(
     started_by: AgentStart | None,
     capability_sha256: str,
 ) -> AcceptedJob:
+    from app.conversation_gate.ingress import admit_input
+    from app.conversation_gate.policy import GateScope, Sender, current_web_ingress_policy
+
+    sender: Sender = "agent" if started_by else "user"
+    checked, proof = await admit_input(
+        await current_web_ingress_policy(db, context.tenant_id),
+        GateScope.from_context(context, parent.id, "input", "independent_job", sender=sender),
+        {"instruction": data.instruction},
+    )
+    from app.conversation_gate.observations import record_input
+
+    await record_input(db, proof)
+    instruction = checked["instruction"]
     child = await chat_service.create_conversation(
         db,
         data.target_id,
-        chat_service.conversation_title_from_content(data.instruction),
+        chat_service.conversation_title_from_content(instruction),
         context=context,
         source="independent_job",
     )
@@ -200,7 +213,8 @@ async def persist_authorized_job(
             context=context,
             source="chat",
             run_source="start",
-            input_preview=data.instruction,
+            input_preview=instruction,
+            sender=sender,
         ),
     )
     child_run = await db.get(ConversationRun, accepted.run_id)
@@ -236,9 +250,7 @@ async def persist_authorized_job(
             client_request_id=str(job_id),
             attachment_ids=[],
             input_payload={
-                "messages": [
-                    {"role": "user", "content": data.instruction, "id": str(data.request_id)}
-                ]
+                "messages": [{"role": "user", "content": instruction, "id": str(data.request_id)}]
             },
             sender=InputSender(parent.id, run.id, job_id) if started_by else None,
         ),

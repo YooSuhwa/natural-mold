@@ -100,7 +100,9 @@ async def test_prepare_branch_swaps_prompt_tools_and_mounts_draft() -> None:
         draft_workspace_path=f"skill-drafts/{session_id}",
     )
 
-    with patch.object(rcb, "create_chat_model", return_value=MagicMock()):
+    with patch(
+        "app.agent_runtime.runtime_preparation_skill_builder.graph_model", return_value=MagicMock()
+    ):
         components = await rcb._prepare_runtime_components(
             cfg,
             is_trigger_mode=False,

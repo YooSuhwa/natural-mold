@@ -5,26 +5,30 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from time import monotonic
 from typing import Any, Literal
 from uuid import UUID
 
 import httpx
+from langchain_core.messages import BaseMessage, HumanMessage
 
 from app.config import settings
-from app.llm_authz.contract import UPSTREAM, VERDICT
+from app.llm_authz.contract import TOKEN_HEADERS, UPSTREAM
 from app.llm_authz.tokens import issue_token
 from app.outbound.client import outbound_http_client
 
 from .attempts import Limits
 from .contracts import CallSpec, NullLedger, Route, Usage
-from .credentials import gateway_enabled, guard_for_call
-from .guard import LOGICAL_CALL, SEND_PASS, GatewayGuard
+from .credentials import guard_for_call
+from .guard import LOGICAL_CALL, SEND_PASS, GatewayGuard, usage_of
 from .ledger import PostgresLedger
 from .transports import agentgateway, through_agentgateway
 
 type ProbePurpose = Literal["model_test", "health_check", "list_models", "credential_test"]
 _ONCE = Limits(per_route=1, total=1)
+_RAW_REPLY_BYTES = 1024 * 1024
 
 
 async def probe[T](
@@ -37,12 +41,39 @@ async def probe[T](
     base_url: str | None = None,
 ) -> T:
     """A platform probe has no tenant. It never issues a token or accesses the ledger."""
-    if not gateway_enabled(purpose):
-        return await attempt()
     spec = CallSpec(purpose, tenant_id or UUID(int=0))
     route = Route(provider, model_name or purpose, "", base_url=base_url)
     guard = guard_for_call(spec, route, limits=_ONCE, ledger=NullLedger())
     return await send_once(guard, attempt, measure=lambda _result: None, input_tokens=0)
+
+
+async def probe_chat(
+    purpose: Literal["model_test", "health_check"],
+    *,
+    provider: str,
+    model_name: str,
+    api_key: str | None,
+    base_url: str | None,
+    tenant_id: UUID | None,
+    prompt: str,
+) -> BaseMessage:
+    from app.agent_runtime.model_factory import create_chat_model_for_test
+
+    model = create_chat_model_for_test(
+        provider=provider,
+        model_name=model_name,
+        api_key=api_key,
+        base_url=base_url,
+        single_send=True,
+    )
+    return await probe(
+        purpose,
+        provider,
+        lambda: model.ainvoke([HumanMessage(content=prompt)]),
+        tenant_id=tenant_id,
+        model_name=model_name,
+        base_url=base_url,
+    )
 
 
 async def send_once[T](
@@ -83,24 +114,123 @@ async def gateway_response(
     seconds: float,
 ) -> AsyncIterator[httpx.Response]:
     """A non-SDK send to the trusted local transport uses only its one-time token."""
+    async with _raw_gateway_response("openai", path, seconds=seconds, json=body) as response:
+        response.raise_for_status()
+        yield response
+
+
+@asynccontextmanager
+async def _raw_gateway_response(
+    provider: str,
+    path: str,
+    *,
+    seconds: float,
+    headers: Mapping[str, str] | None = None,
+    json: dict[str, Any] | None = None,
+    content: bytes | None = None,
+) -> AsyncIterator[httpx.Response]:
+    """A provider's reply as it came, refused ones too. agentgateway's own refusal is raised."""
     carried = SEND_PASS.get()
     if carried is None:
         raise agentgateway.MissingAttemptToken(agentgateway.MissingAttemptToken.code)
-    headers = {"Authorization": f"Bearer {carried.token}", "Accept-Encoding": "identity"}
+    name, scheme = TOKEN_HEADERS[provider]
+    sent = {**(headers or {}), name: scheme + carried.token, "Accept-Encoding": "identity"}
     if carried.traceparent is not None:
-        headers["traceparent"] = carried.traceparent
-    url = settings.llm_agentgateway_url.rstrip("/") + agentgateway.OPENAI_PREFIX + path
+        sent["traceparent"] = carried.traceparent
+    base = agentgateway.PREFIXES.get(provider, agentgateway.OPENAI_PREFIX)
+    url = settings.llm_agentgateway_url.rstrip("/") + base + path
     async with outbound_http_client(timeout=seconds, environment_proxies=False) as client:
-        request = client.build_request("POST", url, json=body, headers=headers)
+        request = client.build_request("POST", url, json=json, content=content, headers=sent)
         agentgateway.check_body_size(request.content)
         response = await client.send(request, stream=True)
         try:
             if response.status_code >= 400 and UPSTREAM not in response.headers:
-                response.headers.setdefault(VERDICT, "unavailable")
-            response.raise_for_status()
+                await agentgateway.mark_gateway_failure(response)
+                response.raise_for_status()
             yield response
         finally:
             await response.aclose()
+
+
+@asynccontextmanager
+async def _raw_direct_response(
+    route: Route, path: str, *, seconds: float, headers: Mapping[str, str], **body: Any
+) -> AsyncIterator[httpx.Response]:
+    if not route.base_url or not route.api_key.strip():
+        raise ValueError("direct_route_incomplete")
+    name, scheme = TOKEN_HEADERS.get(route.provider, TOKEN_HEADERS["openai"])
+    sent = {**headers, name: scheme + route.api_key}
+    async with (
+        outbound_http_client(
+            https_only=True,
+            ssrf_guard=True,
+            environment_proxies=False,
+            follow_redirects=False,
+            timeout=seconds,
+        ) as client,
+        client.stream("POST", route.base_url + path, headers=sent, **body) as response,
+    ):
+        yield response
+
+
+async def raw_chat[T](
+    guard: GatewayGuard,
+    path: Literal["/chat/completions", "/v1/messages"],
+    read: Callable[[httpx.Response], T],
+    *,
+    headers: Mapping[str, str] | None = None,
+    json: dict[str, Any] | None = None,
+    content: bytes | None = None,
+) -> T:
+    """Ask once without an SDK, and return what ``read`` makes of the provider's own reply.
+
+    ``read`` also gets a refused reply, because it may state a charge. The ledger still
+    records that send as failed.
+    """
+    route, seconds = guard.route, guard.seconds
+    if seconds is None:
+        raise ValueError("raw_send_without_deadline")
+    through = route.transport == "agentgateway"
+    trusted = (b"x-moldy-" if through else b"x-litellm-", b"x-request-id")
+    refused: list[T] = []
+
+    async def attempt() -> T:
+        body = {"json": json, "content": content}
+        opened = (
+            _raw_gateway_response(route.provider, path, seconds=seconds, headers=headers, **body)
+            if through
+            else _raw_direct_response(route, path, seconds=seconds, headers=headers or {}, **body)
+        )
+        started = monotonic()
+        async with opened as response:
+            payload = bytearray()
+            async for chunk in response.aiter_bytes():
+                if len(payload) + len(chunk) > _RAW_REPLY_BYTES:
+                    raise ValueError("raw_reply_too_large")
+                payload.extend(chunk)
+        reply = httpx.Response(
+            response.status_code,
+            headers=[
+                (name, value)
+                for name, value in response.headers.raw
+                if name.lower().startswith(trusted)
+            ],
+            content=bytes(payload),
+            request=response.request,
+        )
+        reply.elapsed = timedelta(seconds=monotonic() - started)
+        result = read(reply)
+        if not reply.is_success:
+            refused.append(result)
+            reply.raise_for_status()
+        return result
+
+    try:
+        return await guard.send(attempt, measure=usage_of)
+    except httpx.HTTPStatusError:
+        if not refused:
+            raise
+        return refused[0]
 
 
 def reported_usage(payload: Mapping[str, Any]) -> Usage | None:
@@ -135,13 +265,22 @@ async def embedding(
     body: dict[str, Any],
     *,
     seconds: float,
-    direct: Callable[[], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
     guard = metered_guard(spec, route)
 
     async def attempt() -> dict[str, Any]:
         if guard.route.transport == "direct":
-            return await direct()
+            if not route.base_url:
+                raise ValueError("embedding_base_url_required")
+            headers = {"Authorization": f"Bearer {route.api_key}"} if route.api_key else {}
+            async with outbound_http_client(
+                timeout=seconds, https_only=bool(route.api_key)
+            ) as client:
+                response = await client.post(
+                    f"{route.base_url.rstrip('/')}/embeddings", json=body, headers=headers
+                )
+                response.raise_for_status()
+                return response.json()
         async with gateway_response("/embeddings", body, seconds=seconds) as response:
             await response.aread()
             return response.json()
@@ -173,3 +312,20 @@ async def probe_http(
         model_name=model_name,
         base_url=httpx.URL(request["url"]).host,
     )
+
+
+async def list_provider_models(
+    provider: str,
+    tenant_id: UUID | None,
+    url: str,
+    headers: dict[str, str],
+) -> httpx.Response:
+    """Model discovery is one direct, non-billable read, including custom API roots."""
+    async with outbound_http_client(timeout=15.0, https_only=bool(headers)) as client:
+        return await probe_http(
+            "list_models",
+            provider,
+            client,
+            request={"method": "GET", "url": url, "headers": headers},
+            tenant_id=tenant_id,
+        )

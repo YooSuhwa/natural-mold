@@ -155,10 +155,10 @@ def test_oauth_callback_never_posts_to_any_origin(monkeypatch: pytest.MonkeyPatc
     known = bytes(_callback(credential_id, "https://app.example").body).decode()
     unknown = bytes(_callback(credential_id, None).body).decode()
 
-    assert '["https://app.example"]' in known
-    assert '["https://app.example", "https://b.example"]' in unknown
+    assert '"https://app.example"' in known and str(credential_id) in known
+    assert "https://b.example" not in known
+    assert "https://app.example" not in unknown and "https://b.example" not in unknown
     assert '"*"' not in known and '"*"' not in unknown
-    assert str(credential_id) in unknown
 
 
 def test_oauth_callback_cannot_close_its_script() -> None:

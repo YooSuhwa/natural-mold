@@ -3,7 +3,7 @@ import hashlib
 import json
 from contextlib import ExitStack
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 import httpx
@@ -12,13 +12,14 @@ import pytest
 from app.agent_runtime import evaluation_sandbox, evaluation_sandbox_policy, skill_sandbox
 from app.agent_runtime.sandbox_contract import OUTPUT_DIR
 from app.config import settings
-from app.skills.intake import paid, rule_grader
+from app.llm_gateway import transports
+from app.skills.intake import rule_grader
 from app.skills.package_hash import digest_package_files
 
 
 def local_dependencies(stack: ExitStack) -> None:
     stack.enter_context(
-        patch.object(paid, "provider", AsyncMock(side_effect=AssertionError("answer dispatch")))
+        patch.object(transports, "chat_model", Mock(side_effect=AssertionError("answer dispatch")))
     )
     stack.enter_context(patch.object(settings, "execution_contract_trials", None))
     stack.enter_context(patch.object(settings, "skill_sandbox_enabled", True))

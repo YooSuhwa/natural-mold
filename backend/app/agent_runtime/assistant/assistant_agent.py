@@ -21,7 +21,6 @@ from app.agent_runtime.assistant.tools.helpers import get_agent_with_eager_load
 from app.agent_runtime.assistant.tools.read_tools import build_read_tools
 from app.agent_runtime.assistant.tools.write_tools import build_write_tools
 from app.agent_runtime.checkpointer import get_checkpointer
-from app.agent_runtime.model_factory import create_chat_model
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime_component_builder import build_agent
 from app.agent_runtime.runtime_policy import ASSISTANT_RUNTIME_POLICY
@@ -30,7 +29,9 @@ from app.authz.assistant_scope import WRITE
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.error_codes import agent_not_found
+from app.llm_gateway.attempts import UNUSABLE_ANSWER_RETRIES
 from app.llm_gateway.contracts import CallSpec
+from app.llm_gateway.credentials import scripted_chat
 from app.llm_gateway.system_chat import role_model, role_route
 from app.services.system_credential_resolver import resolve_system_model
 
@@ -114,12 +115,7 @@ async def build_assistant_agent(
         spec = CallSpec("assistant", context.tenant_id, context.org_id, context.user_id, agent_id)
         model = role_model(spec, route)
     else:
-        model = create_chat_model(
-            resolved.provider,
-            resolved.model_name,
-            api_key=resolved.api_key,
-            base_url=resolved.base_url,
-        )
+        model = scripted_chat(resolved.provider, resolved.model_name)
 
     checkpointer = await assistant_checkpointer(
         db, thread_id, agent_id, context, saver=get_checkpointer
@@ -165,7 +161,7 @@ def compile_assistant(
         model=model,
         tools=tools,  # type: ignore[arg-type]  # StructuredTool은 BaseTool 호환 (langchain runtime 동작 OK)
         system_prompt=_system_prompt(),
-        middleware=[EmptyContentRetryMiddleware(max_retries=1)],
+        middleware=[EmptyContentRetryMiddleware(max_retries=UNUSABLE_ANSWER_RETRIES)],
         interrupt_on=_assistant_write_interrupt_on(write_tools),
         checkpointer=checkpointer,
         name=f"assistant_{str(agent_id)[:8]}",

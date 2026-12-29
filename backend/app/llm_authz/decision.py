@@ -22,7 +22,7 @@ from app.authz.company_catalog import company_tier, model_scope, stored_policy
 from app.authz.org_catalog_queries import CatalogEntry
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
-from app.credentials.boundary import open_values
+from app.credentials.boundary import has_expired, open_values
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY, find_system_by_definition
 from app.database import tenant_session
 from app.models.agent import Agent
@@ -196,6 +196,7 @@ async def _key(db: AsyncSession, grant: Grant, tenant: Tenant, model: Model | No
     if (
         credential is None
         or credential.status != "active"
+        or has_expired(credential)
         or credential.definition_key != definition
         or not await _reaches(db, credential, grant, tenant, model)
         or (

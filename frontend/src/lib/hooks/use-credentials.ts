@@ -9,6 +9,7 @@ import { credentialQueryKeys } from '@/lib/query-keys/credentials'
 import { toolQueryKeys } from '@/lib/query-keys/tools'
 import type { CredentialCreateRequest, CredentialUpdateRequest } from '@/lib/types/credential'
 import { requiredQueryValue } from './required-query-value'
+import { isStaleVersionError } from './use-organizations'
 
 const FINAL_UPDATE_STATUSES: ReadonlySet<number> = new Set([403, 404, 422])
 
@@ -75,11 +76,20 @@ export function useCreateCredential() {
   })
 }
 
+type CredentialEdit = {
+  id: string
+  version: string
+  data: CredentialUpdateRequest
+}
+
 export function useUpdateCredential() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: CredentialUpdateRequest }) =>
-      credentialsApi.update(id, data),
+    mutationFn: ({ id, data, version }: CredentialEdit) => credentialsApi.update(id, data, version),
+    onError: (error) => {
+      if (isStaleVersionError(error))
+        return qc.invalidateQueries({ queryKey: credentialQueryKeys.all })
+    },
     onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: credentialQueryKeys.all })
       qc.invalidateQueries({ queryKey: connectionKeys.all })
@@ -128,8 +138,12 @@ export function useCreateSystemCredential() {
 export function useUpdateSystemCredential() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: CredentialUpdateRequest }) =>
-      systemCredentialsApi.update(id, data),
+    mutationFn: ({ id, data, version }: CredentialEdit) =>
+      systemCredentialsApi.update(id, data, version),
+    onError: (error) => {
+      if (isStaleVersionError(error))
+        return qc.invalidateQueries({ queryKey: credentialQueryKeys.systemAll })
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: credentialQueryKeys.systemAll }),
   })
 }

@@ -190,7 +190,7 @@ async def list_all_tools(
             McpServer.url, McpServer.transport, McpServer.is_system
         )
     )
-    stmt = stmt.where(McpTool.review_state == "approved")
+    stmt = stmt.where(McpTool.enabled.is_(True), McpTool.review_state == "approved")
     stmt = stmt.where(
         McpServer.registration_state == "approved",
         McpServer.transport.in_(("sse", "streamable_http")),

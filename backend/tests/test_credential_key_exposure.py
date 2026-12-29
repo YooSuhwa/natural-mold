@@ -23,12 +23,12 @@ from app.credentials.tester import CredentialTester
 from app.hooks.builtin.audit_hook import AuditHook
 from app.hooks.builtin.logging_hook import LoggingHook
 from app.hooks.registry import HookRegistry
+from app.llm_gateway import adapters
 from app.models.audit_event import AuditEvent
 from app.models.credential import Credential
 from app.models.credential_audit_log import CredentialAuditLog
 from app.models.tool import Tool
 from app.outbound.client import outbound_http_client
-from app.services import model_discovery
 from app.tool_gateway.executors import http as http_executor
 from app.tools.definitions import google_search
 from app.tools.domain import ToolRunContext
@@ -165,7 +165,7 @@ async def test_failed_model_discovery_does_not_show_the_key(
         return httpx.Response(400, json={"error": {}})
 
     monkeypatch.setattr(
-        model_discovery,
+        adapters,
         "outbound_http_client",
         lambda **kwargs: outbound_http_client(**kwargs, transport=httpx.MockTransport(refuse)),
     )
@@ -174,6 +174,7 @@ async def test_failed_model_discovery_does_not_show_the_key(
     assert "400 Bad Request" in answer.text
     assert KEY not in answer.text
     assert sent[0].headers["x-goog-api-key"] == KEY
+    assert KEY not in str(sent[0].url)
 
 
 @pytest.mark.parametrize(

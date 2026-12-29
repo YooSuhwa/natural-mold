@@ -19,7 +19,7 @@ from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
-from app.config import _load_settings, settings
+from app.config import _load_settings
 from app.conversation_reference.tools import REFERENCE_TOOL_NAMES
 from app.feature_settings import CHAT_PAST_CONVERSATIONS
 from app.models.agent import Agent
@@ -119,7 +119,7 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
 
 
 @pytest.mark.asyncio
-async def test_empty_first_response_is_retried_once_through_a_fresh_send(
+async def test_empty_completion_is_not_replayed_by_a_second_retry_middleware(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.agent_runtime.prepared_run_dispatch import handle_for, invoke_prepared
@@ -127,11 +127,10 @@ async def test_empty_first_response_is_retried_once_through_a_fresh_send(
     def scripts(seeded: akit.Seeded) -> dict[str, list[AIMessage]]:
         return {seeded.root_model: [AIMessage(""), AIMessage("done")], seeded.child_model: []}
 
-    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     active = await akit.activate(db, tmp_path, monkeypatch, scripts)
     result = await invoke_prepared(handle_for(active.lease))
-    assert result["messages"][-1].content == "done"
-    assert [active.seeded.root_model, active.seeded.root_model] == kit.SENDS
+    assert result["messages"][-1].content == ""
+    assert list(kit.SENDS) == [active.seeded.root_model]
 
 
 @pytest.mark.asyncio
@@ -152,7 +151,7 @@ async def test_resolver_refuses_to_run_without_gateway_locks(
 async def _middleware(db: AsyncSession, seeded: akit.Seeded) -> None:
     agent = await db.get(Agent, seeded.graph.agent_id)
     assert agent is not None
-    agent.middleware_configs = [{"type": "model_retry", "params": {}}]
+    agent.middleware_configs = [{"type": "model_call_limit", "params": {}}]
 
 
 async def _moderation(db: AsyncSession, seeded: akit.Seeded) -> None:
@@ -209,7 +208,7 @@ async def _mentioned_document(db: AsyncSession, seeded: akit.Seeded) -> None:
 
 CASES: dict[str, tuple[dict[str, Any], str]] = {
     "document_input": ({"mutate": _mentioned_document}, ":document_input"),
-    "middleware": ({"mutate": _middleware}, "middleware:model_retry"),
+    "middleware": ({"mutate": _middleware}, "middleware:model_call_limit"),
     "moderation": ({"mutate": _moderation}, "middleware:openai_moderation"),
     "provider_middleware": ({"provider_middleware": True}, "provider_middleware:anthropic"),
     "memory_tools": ({"memory": ["propose"]}, ":memory_tools"),
@@ -247,8 +246,6 @@ async def test_unsupported_shapes_fail_typed_before_marker(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     options, reason = CASES[case]
-    if case == "middleware":
-        monkeypatch.setattr(settings, "llm_gateway_callers", "")
     registry = kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch, child_key=options.get("child_key", "k"))
     if options.get("fallback"):

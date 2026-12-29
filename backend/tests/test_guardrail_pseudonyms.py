@@ -129,6 +129,35 @@ async def test_tools_get_the_name_back_only_when_the_rule_allows() -> None:
         assert received == [expected], restore
 
 
+async def test_approval_preview_and_tool_receive_the_same_values_for_each_field_path() -> None:
+    received: list[dict[str, list[str]]] = []
+
+    @tool(description="양식에 전달된 값을 확인합니다.")
+    def collect(fields: dict[str, list[str]]) -> str:
+        received.append(fields)
+        return "ok"
+
+    redact = Rule(
+        "private-field", ("common",), frozenset({"tool_args"}), "redact", frozenset({"SECRET"})
+    )
+    guard = Guard(RuleSet("fields", 1, (*_people(True).rules, redact)), None)
+    await guard.check([PROMPT], "llm_send")
+    token = "<<PERSON_1>>"
+    args = {"fields": {"label": [token], "password": [token]}}
+    preview = await guard.approval_arguments(args)
+    call = {"name": "collect", "args": args, "id": "c1", "type": "tool_call"}
+    model = RecordingModel(
+        responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="확인했어요")],
+        seen=[],
+    )
+
+    await _invoke(model, guard, tools=[collect])
+
+    assert received == [{"label": [NAME], "password": ["[비밀값]"]}]
+    assert preview == {"fields": received[0]}
+    assert args == {"fields": {"label": [token], "password": [token]}}
+
+
 async def test_the_map_is_kept_per_conversation_and_encrypted(db: AsyncSession) -> None:
     conversation_id = await _conversation(db)
     scope = RunScope(unit_context(TEST_USER_ID), conversation_id, None, "run-1")

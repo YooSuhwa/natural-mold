@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, computed_field, field_validator
@@ -43,6 +43,7 @@ class CredentialCreate(BaseModel):
     name: str
     data: dict[str, Any]
     is_shared: bool = False
+    expires_on: date | None = None
 
     @field_validator("name")
     @classmethod
@@ -60,6 +61,7 @@ class CredentialUpdate(BaseModel):
     merge_data: bool = False
     is_shared: bool | None = None
     status: Literal["active", "disabled", "expired"] | None = None
+    expires_on: date | None = None
 
     @field_validator("name")
     @classmethod
@@ -91,6 +93,7 @@ class CredentialResponse(BaseModel):
     last_test_result: dict[str, Any] | None = None
     created_at: datetime
     updated_at: datetime
+    expires_on: date | None = None
 
     @computed_field
     @property

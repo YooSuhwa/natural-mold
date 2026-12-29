@@ -1,407 +1,207 @@
-"""Regression guards for ADR-013 — Service LLM Key from Credentials.
-
-Covers ``credential_service.get_provider_keys`` (bulk reader) and
-``model_factory.sync_env_fallback_from_credentials`` (in-place dict update).
-
-Priority decisions enforced here:
-1. ``.env`` keys (captured at import in ``_ENV_DEFAULTS``) win over credentials.
-2. Among credentials, ``is_system=True`` rows beat user rows for the same
-   provider.
-3. CRUD endpoints (POST/PATCH/DELETE on ``/api/credentials`` and the
-   ``/api/system-credentials`` mirror) refresh the dict in-place so the
-   ``PROVIDER_API_KEY_MAP`` alias used by builder/assistant helpers stays
-   consistent without a server restart.
-4. Non-LLM definitions (``naver_search``, ``http_bearer``, …) skip the hook.
-"""
+"""Saved keys are read per authorized use, never copied to environment defaults."""
 
 from __future__ import annotations
 
-import uuid
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import model_factory
+from app.agent_runtime.model_factory import PROVIDER_API_KEY_MAP
 from app.authz.platform_scope import PlatformScope
-from app.credentials import service as credential_service
+from app.config import settings
 from app.credentials.creation import CredentialCreation
+from app.models.system_llm_setting import SystemLlmSetting
 from app.models.user import User
+from app.services import system_credential_resolver as resolver
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
 
 
 @pytest.fixture(autouse=True)
-async def _ensure_test_user(db: AsyncSession):
-    """Ensure the mock test user exists for FK constraints."""
-
-    from sqlalchemy import select
-
-    existing = await db.execute(select(User).where(User.id == TEST_USER_ID))
-    if existing.scalar_one_or_none() is None:
-        db.add(User(id=TEST_USER_ID, email="test@test.com", name="Test User"))
+async def _isolated(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
+    if await db.get(User, TEST_USER_ID) is None:
+        db.add(User(id=TEST_USER_ID, email="fixture@example.test", name="Test User"))
         await db.commit()
+    monkeypatch.setattr(settings, "llm_gateway_transport", "direct")
+    for key in PROVIDER_API_KEY_MAP:
+        monkeypatch.setitem(PROVIDER_API_KEY_MAP, key, "")
 
 
-@pytest.fixture(autouse=True)
-def _restore_env_fallback():
-    """Snapshot/restore ``_ENV_FALLBACK`` so cross-test mutation doesn't leak.
-
-    Tests in this module mutate the dict in-place (intentional — that's the
-    contract under test). Restore from ``_ENV_DEFAULTS`` after each run so
-    other modules see the import-time .env state.
-    """
-
-    snapshot = dict(model_factory._ENV_FALLBACK)
-    yield
-    model_factory._ENV_FALLBACK.clear()
-    model_factory._ENV_FALLBACK.update(snapshot)
-
-
-def _clear_env_fallback() -> None:
-    """Wipe runtime ENV map for tests that assert credential-only behaviour."""
-
-    for key in list(model_factory._ENV_FALLBACK):
-        model_factory._ENV_FALLBACK[key] = ""
-    for key in list(model_factory._ENV_DEFAULTS):
-        model_factory._ENV_DEFAULTS[key] = ""
-
-
-@pytest.mark.asyncio
-async def test_get_provider_keys_decrypts_anthropic(db: AsyncSession) -> None:
-    """``get_provider_keys`` decrypts the api_key from a user credential and
-    returns it under the ``_ENV_FALLBACK`` key (``anthropic`` 1:1)."""
-
-    await create_test_credential(
-        db,
-        CredentialCreation(
-            definition_key="anthropic", name="Test Anthropic", data={"api_key": "sk-decrypt-test"}
-        ),
-        unit_context(TEST_USER_ID),
-    )
-    await db.commit()
-
-    keys = await credential_service.get_provider_keys(db)
-
-    assert keys.get("anthropic") == "sk-decrypt-test"
-    assert "openai" not in keys
-
-
-@pytest.mark.asyncio
-async def test_get_provider_keys_maps_google_genai_to_google(
-    db: AsyncSession,
+@pytest.mark.parametrize(
+    ("definition", "provider"),
+    [("anthropic", "anthropic"), ("google_genai", "google"), ("openai", "openai")],
+)
+async def test_system_credentials_obey_scope_priority_expiry_and_deletion(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, definition: str, provider: str
 ) -> None:
-    """``google_genai`` definition maps to ``google`` env_key (ADR-013 §결정 4)."""
-
     await create_test_credential(
         db,
         CredentialCreation(
-            definition_key="google_genai", name="Test Gemini", data={"api_key": "gem-key"}
+            definition_key=definition, name="personal", data={"api_key": "personal-fixture"}
         ),
         unit_context(TEST_USER_ID),
     )
     await db.commit()
-
-    keys = await credential_service.get_provider_keys(db)
-
-    assert keys.get("google") == "gem-key"
-    assert "google_genai" not in keys
-
-
-@pytest.mark.asyncio
-async def test_get_provider_keys_system_beats_user(db: AsyncSession) -> None:
-    """When both system and user credentials exist for the same provider,
-    the system row wins (ADR-013 priority: system > user)."""
-
-    await create_test_credential(
+    assert await resolver.resolve_system_api_key(db, provider) is None
+    saved = await create_test_credential(
         db,
         CredentialCreation(
-            definition_key="anthropic", name="user anthropic", data={"api_key": "user-key"}
-        ),
-        unit_context(TEST_USER_ID),
-    )
-    await create_test_credential(
-        db,
-        CredentialCreation(
-            definition_key="anthropic", name="system anthropic", data={"api_key": "system-key"}
+            definition_key=definition, name="system", data={"api_key": "saved-fixture"}
         ),
         PlatformScope(),
     )
     await db.commit()
-
-    keys = await credential_service.get_provider_keys(db)
-
-    assert keys.get("anthropic") == "system-key"
-
-
-@pytest.mark.asyncio
-async def test_is_llm_definition_membership() -> None:
-    """``is_llm_definition`` matches the ADR-013 mapping. ``openai_compatible``
-    is intentionally excluded (base_url triple, builder-unsupported)."""
-
-    assert credential_service.is_llm_definition("anthropic")
-    assert credential_service.is_llm_definition("openai")
-    assert credential_service.is_llm_definition("google_genai")
-    assert credential_service.is_llm_definition("openrouter")
-    assert not credential_service.is_llm_definition("openai_compatible")
-    assert not credential_service.is_llm_definition("naver_search")
-    assert not credential_service.is_llm_definition("http_bearer")
-
-
-@pytest.mark.asyncio
-async def test_sync_writes_credential_when_env_empty(
-    db: AsyncSession,
-) -> None:
-    """When ``.env`` slot is empty, the credential key fills the dict."""
-
-    _clear_env_fallback()
-
-    await create_test_credential(
-        db,
-        CredentialCreation(
-            definition_key="anthropic", name="cred anthropic", data={"api_key": "sk-cred-only"}
-        ),
-        unit_context(TEST_USER_ID),
-    )
+    monkeypatch.setitem(PROVIDER_API_KEY_MAP, provider, "deployment-fixture")
+    assert await resolver.resolve_system_api_key(db, provider) == "deployment-fixture"
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    assert await resolver.resolve_system_api_key(db, provider) == "saved-fixture"
+    saved.expires_on = datetime.now(UTC).date() - timedelta(days=1)
     await db.commit()
-
-    await model_factory.sync_env_fallback_from_credentials(db)
-
-    assert model_factory._ENV_FALLBACK["anthropic"] == "sk-cred-only"
-    assert model_factory.PROVIDER_API_KEY_MAP["anthropic"] == "sk-cred-only"
-
-
-@pytest.mark.asyncio
-async def test_env_key_takes_priority_over_credential(
-    db: AsyncSession,
-) -> None:
-    """Backward compat — ``.env`` value (captured in ``_ENV_DEFAULTS``) wins."""
-
-    model_factory._ENV_DEFAULTS["anthropic"] = "env-override"
-    model_factory._ENV_FALLBACK["anthropic"] = "env-override"
-
-    await create_test_credential(
-        db,
-        CredentialCreation(
-            definition_key="anthropic", name="cred anthropic", data={"api_key": "cred-key"}
-        ),
-        unit_context(TEST_USER_ID),
-    )
+    assert await resolver.resolve_system_api_key(db, provider) is None
+    assert PROVIDER_API_KEY_MAP[provider] == "deployment-fixture"
+    await db.delete(saved)
     await db.commit()
-
-    await model_factory.sync_env_fallback_from_credentials(db)
-
-    assert model_factory._ENV_FALLBACK["anthropic"] == "env-override"
+    assert await resolver.resolve_system_api_key(db, provider) is None
 
 
-@pytest.mark.asyncio
-async def test_sync_is_idempotent_after_credential_delete(
-    db: AsyncSession,
-) -> None:
-    """Calling sync after a credential is removed wipes the previously-written
-    slot back to the .env default — DELETE invalidate path relies on this."""
-
-    _clear_env_fallback()
-
-    cred = await create_test_credential(
-        db,
-        CredentialCreation(
-            definition_key="anthropic", name="will-be-deleted", data={"api_key": "sk-temp"}
-        ),
-        unit_context(TEST_USER_ID),
-    )
-    await db.commit()
-
-    await model_factory.sync_env_fallback_from_credentials(db)
-    assert model_factory._ENV_FALLBACK["anthropic"] == "sk-temp"
-
-    await db.delete(cred)
-    await db.commit()
-
-    await model_factory.sync_env_fallback_from_credentials(db)
-    assert model_factory._ENV_FALLBACK["anthropic"] == ""
-
-
-@pytest.mark.asyncio
-async def test_credential_create_invalidates_env_fallback(
-    client: AsyncClient,
-) -> None:
-    """POST /api/credentials with an LLM definition_key must update the dict."""
-
-    _clear_env_fallback()
-
-    response = await client.post(
-        "/api/credentials",
-        json={
-            "definition_key": "anthropic",
-            "name": "post-anthropic",
-            "data": {"api_key": "sk-post-456"},
-        },
-    )
-    assert response.status_code == 201, response.text
-
-    assert model_factory._ENV_FALLBACK["anthropic"] == "sk-post-456"
-
-
-@pytest.mark.asyncio
-async def test_credential_update_invalidates_env_fallback(
-    client: AsyncClient,
-) -> None:
-    """PATCH /api/credentials/{id} rewrites the dict slot."""
-
-    _clear_env_fallback()
-
-    create_resp = await client.post(
-        "/api/credentials",
-        json={
-            "definition_key": "anthropic",
-            "name": "patch-anthropic",
-            "data": {"api_key": "sk-old"},
-        },
-    )
-    assert create_resp.status_code == 201
-    cred_id = create_resp.json()["id"]
-    assert model_factory._ENV_FALLBACK["anthropic"] == "sk-old"
-
-    patch_resp = await client.patch(
-        f"/api/credentials/{cred_id}",
-        json={"data": {"api_key": "sk-new"}},
-    )
-    assert patch_resp.status_code == 200, patch_resp.text
-
-    assert model_factory._ENV_FALLBACK["anthropic"] == "sk-new"
-
-
-@pytest.mark.asyncio
-async def test_credential_delete_invalidates_env_fallback(
-    client: AsyncClient,
-) -> None:
-    """DELETE /api/credentials/{id} clears the dict slot back to .env default."""
-
-    _clear_env_fallback()
-
-    create_resp = await client.post(
-        "/api/credentials",
-        json={
-            "definition_key": "anthropic",
-            "name": "del-anthropic",
-            "data": {"api_key": "sk-tmp"},
-        },
-    )
-    assert create_resp.status_code == 201
-    cred_id = create_resp.json()["id"]
-    assert model_factory._ENV_FALLBACK["anthropic"] == "sk-tmp"
-
-    del_resp = await client.delete(f"/api/credentials/{cred_id}")
-    assert del_resp.status_code == 204
-
-    assert model_factory._ENV_FALLBACK["anthropic"] == ""
-
-
-@pytest.mark.asyncio
-async def test_non_llm_credential_does_not_touch_env_fallback(
-    client: AsyncClient,
-) -> None:
-    """Non-LLM definitions (e.g. ``naver_search``) must skip the hook so we
-    don't pay the decrypt cost on every unrelated CRUD call."""
-
-    model_factory._ENV_FALLBACK["anthropic"] = "preserve-me"
-
-    resp = await client.post(
-        "/api/credentials",
-        json={
-            "definition_key": "naver_search",
-            "name": "naver",
-            "data": {"client_id": "id", "client_secret": "secret"},
-        },
-    )
-    assert resp.status_code == 201
-
-    assert model_factory._ENV_FALLBACK["anthropic"] == "preserve-me"
-
-
-@pytest.mark.asyncio
-async def test_lifespan_syncs_credentials_to_env_fallback(
-    client: AsyncClient, db: AsyncSession
-) -> None:
-    """Startup hook (called via direct invocation here, since the test client
-    overrides ``get_db`` with a different session) writes the user credential
-    into the dict when ``.env`` is empty."""
-
-    _clear_env_fallback()
-
-    await create_test_credential(
-        db,
-        CredentialCreation(
-            definition_key="openai", name="startup-openai", data={"api_key": "sk-startup"}
-        ),
-        unit_context(TEST_USER_ID),
-    )
-    await db.commit()
-
-    await model_factory.sync_env_fallback_from_credentials(db)
-
-    assert model_factory._ENV_FALLBACK["openai"] == "sk-startup"
-
-
-@pytest.mark.asyncio
-async def test_openai_compatible_credential_skipped(db: AsyncSession) -> None:
-    """``openai_compatible`` doesn't map to any ``_ENV_FALLBACK`` slot — the
-    helper must omit it (builder/assistant don't consume base_url triples)."""
-
-    _clear_env_fallback()
-
-    await create_test_credential(
-        db,
-        CredentialCreation(
-            definition_key="openai_compatible",
-            name="self-hosted",
-            data={"api_key": "sk-compat", "base_url": "https://example.com"},
-        ),
-        unit_context(TEST_USER_ID),
-    )
-    await db.commit()
-
-    keys = await credential_service.get_provider_keys(db)
-
-    assert "openai_compatible" not in keys
-    assert keys == {}
-
-
-@pytest.mark.asyncio
-async def test_sync_swallows_decrypt_failure(
+async def test_system_role_defers_official_chat_but_direct_jobs_open_saved_key(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A corrupt credential blob must not crash startup or CRUD handlers."""
+    saved = await create_test_credential(
+        db,
+        CredentialCreation(
+            definition_key="openai", name="fixture", data={"api_key": "saved-fixture"}
+        ),
+        PlatformScope(),
+    )
+    db.add(SystemLlmSetting(role="text_primary", credential_id=saved.id, model_name="fixture-chat"))
+    db.add(SystemLlmSetting(role="image", credential_id=saved.id, model_name="fixture-image"))
+    await db.commit()
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    opened = AsyncMock(wraps=resolver.open_values)
+    monkeypatch.setattr(resolver, "open_values", opened)
+    chat = await resolver.resolve_system_model(db, "text_primary", tenant_id=None)
+    assert chat.credential_id == saved.id and chat.api_key == ""
+    opened.assert_not_awaited()
+    image = await resolver.resolve_system_model(db, "image", tenant_id=None)
+    assert image.api_key == "saved-fixture"
+    assert not PROVIDER_API_KEY_MAP["openai"]
 
-    _clear_env_fallback()
 
+@pytest.mark.parametrize("definition", ["anthropic", "http_bearer"])
+async def test_user_key_crud_never_changes_process_default_and_date_can_be_cleared(
+    client: AsyncClient,
+    definition: str,
+) -> None:
+    expires_on = (datetime.now(UTC).date() + timedelta(days=30)).isoformat()
+    payload = (
+        {"token": "private-fixture"}
+        if definition == "http_bearer"
+        else {"api_key": "private-fixture"}
+    )
+    result = await client.post(
+        "/api/credentials",
+        json={
+            "name": "fixture",
+            "definition_key": definition,
+            "data": payload,
+            "expires_on": expires_on,
+        },
+    )
+    assert result.status_code == 201, result.text
+    assert result.json()["expires_on"] == expires_on
+    assert not any(PROVIDER_API_KEY_MAP.values())
+    path = f"/api/credentials/{result.json()['id']}"
+    updated = await client.patch(
+        path,
+        headers={"If-Match": result.headers["etag"]},
+        json={"data": {next(iter(payload)): "rotated-fixture"}},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["expires_on"] == expires_on
+    assert not any(PROVIDER_API_KEY_MAP.values())
+    cleared = await client.patch(
+        path, headers={"If-Match": updated.headers["etag"]}, json={"expires_on": None}
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["expires_on"] is None
+    assert (await client.get(path)).json()["expires_on"] is None
+    assert (await client.delete(path)).status_code == 204
+    assert not any(PROVIDER_API_KEY_MAP.values())
+
+
+async def test_decryption_failure_cannot_reuse_an_earlier_key(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
     await create_test_credential(
         db,
-        CredentialCreation(definition_key="anthropic", name="broken", data={"api_key": "sk-fine"}),
-        unit_context(TEST_USER_ID),
+        CredentialCreation(
+            definition_key="openai", name="fixture", data={"api_key": "saved-fixture"}
+        ),
+        PlatformScope(),
     )
     await db.commit()
-
-    async def _boom(_blob: str) -> dict[str, str]:
-        raise RuntimeError("cipher misconfigured")
-
-    monkeypatch.setattr(credential_service, "decrypt_with_external", _boom)
-
-    await model_factory.sync_env_fallback_from_credentials(db)
-
-    assert model_factory._ENV_FALLBACK.get("anthropic", "") == ""
+    assert await resolver.resolve_system_api_key(db, "openai") == "saved-fixture"
+    with monkeypatch.context() as outage:
+        outage.setattr(resolver, "open_values", AsyncMock(side_effect=ValueError("failed")))
+        assert await resolver.resolve_system_api_key(db, "openai") is None
+        assert not PROVIDER_API_KEY_MAP["openai"]
+    assert await resolver.resolve_system_api_key(db, "openai") == "saved-fixture"
+    assert not PROVIDER_API_KEY_MAP["openai"]
 
 
-def test_module_exports_new_symbols() -> None:
-    assert hasattr(credential_service, "LLM_DEFINITION_TO_ENV_KEY")
-    assert hasattr(credential_service, "get_provider_keys")
-    assert hasattr(credential_service, "is_llm_definition")
-    assert hasattr(model_factory, "sync_env_fallback_from_credentials")
-    assert model_factory.PROVIDER_API_KEY_MAP is model_factory._ENV_FALLBACK
+async def test_a_key_set_to_expire_soon_is_visible_immediately_and_hidden_after_renewal(
+    client: AsyncClient,
+) -> None:
+    created = await client.post(
+        "/api/credentials",
+        json={
+            "name": "월간 보고",
+            "definition_key": "openai",
+            "data": {"api_key": "notice-fixture"},
+        },
+    )
+    assert created.status_code == 201, created.text
+    key = created.json()["id"]
+    end = (datetime.now(UTC).date() + timedelta(days=7)).isoformat()
+    route = f"/api/credentials/{key}"
+    patch = await client.patch(
+        route, headers={"If-Match": created.headers["etag"]}, json={"expires_on": end}
+    )
+    assert patch.status_code == 200, patch.text
+    response = await client.get("/api/notifications")
+    assert response.status_code == 200, response.text
+    notices = [
+        item for item in response.json()["items"] if (item.get("target") or {}).get("id") == key
+    ]
+    assert notices, "warn the key owner as soon as an imminent expiry date is saved"
+    notice = notices[0]
+    assert notice["payload"]["expires_on"] == end
+    assert notice["target"]["name"] == "월간 보고"
+    assert "notice-fixture" not in response.text
+    assert (
+        await client.patch(
+            route, headers={"If-Match": patch.headers["etag"]}, json={"expires_on": None}
+        )
+    ).status_code == 200
+    updated = (await client.get("/api/notifications")).json()["items"]
+    assert not any(item.get("payload", {}).get("expires_on") == end for item in updated)
 
 
-def test_uuid_module_imported() -> None:
-    """Sanity check — ensures uuid usage compiles."""
+async def test_guardrail_environment_key_is_independent_of_worker_provider_defaults(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.guardrails import model_settings
 
-    assert uuid.UUID("00000000-0000-0000-0000-000000000001") == TEST_USER_ID
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    monkeypatch.setitem(PROVIDER_API_KEY_MAP, "openai", "provider-fixture")
+    monkeypatch.setattr(settings, "guardrail_pii_model_url", "http://detector.invalid")
+    monkeypatch.setattr(settings, "guardrail_pii_model_api_key", "detector-fixture")
+    selected = await model_settings.load(db)
+    assert selected.enabled and selected.api_key == "detector-fixture"
+    assert await resolver.resolve_system_api_key(db, "openai") is None
+    monkeypatch.setattr(settings, "guardrail_pii_model_url", "")
+    assert not (await model_settings.load(db)).enabled

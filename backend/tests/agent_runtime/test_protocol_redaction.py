@@ -14,7 +14,9 @@ Guards two confirmed flaws in the original ``protocol_redaction``:
 from __future__ import annotations
 
 import json
+import string
 import time
+from hashlib import shake_256
 
 import pytest
 
@@ -22,6 +24,7 @@ from app.agent_runtime.protocol_redaction import (
     REDACTED_SENSITIVE_FIELD,
     _is_sensitive_protocol_key,
     redact_protocol_data,
+    unfinished_key,
 )
 
 SAFE_KEYS = [
@@ -133,6 +136,99 @@ def test_openai_style_key_in_string_is_masked() -> None:
     result = redact_protocol_data("debug_traces", f"using key {key} now")
     assert key not in result
     assert REDACTED_SENSITIVE_FIELD in result
+
+
+_ALNUM = string.ascii_letters + string.digits
+_URL_SAFE = f"{_ALNUM}-_"
+PROVIDER_KEYS = {
+    "openai": ("sk-", _ALNUM, 48),
+    "openai project": ("sk-proj-", _URL_SAFE, 156),
+    "openai service account": ("sk-svcacct-", _URL_SAFE, 156),
+    "openai admin": ("sk-admin-", _URL_SAFE, 156),
+    "anthropic": ("sk-ant-api03-", _URL_SAFE, 95),
+    "openrouter": ("sk-or-v1-", "0123456789abcdef", 64),
+    "google": ("AIza", _URL_SAFE, 35),
+}
+
+
+@pytest.mark.parametrize("form", PROVIDER_KEYS)
+@pytest.mark.parametrize(
+    "around",
+    [
+        "key {} now",
+        "키는{}입니다",
+        "OPENAI={}",
+        "/{}/",
+        "my_{}",
+        r'{{"stdout":"목록\n{}"}}',
+        r"이름\t{}",
+        "q=a%0A{}",
+        "\x1b[32m{}\x1b[0m",
+        "\x1b[1;31m{}\x1b[0m",
+        "\x1b[38;5;196m{}\x1b[0m",
+        "\x1b[m{}",
+        "\x1b[K{}",
+        r"이름\u000a{}",
+        r"이름\x0a{}",
+        "q=a%20{}",
+        "q=%22{}%22",
+        "key%3D{}",
+    ],
+)
+def test_no_part_of_a_provider_key_is_left(form: str, around: str) -> None:
+    start, characters, length = PROVIDER_KEYS[form]
+    for n in range(200):
+        made = shake_256(f"{form}{n}".encode()).digest(length)
+        key = start + "".join(characters[byte % len(characters)] for byte in made)
+        shown = redact_protocol_data("messages", around.format(key))
+        assert shown == around.format(REDACTED_SENSITIVE_FIELD), key
+        named = redact_protocol_data("messages", {"found": {around.format(key): 1}})
+        assert named == {"found": {shown: 1}}, key
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://news.example.com/sk-hynix-posts-record-operating-profit-2026",
+        "sk-telecom-ai-data-center-plan-2026.pdf",
+        "class sk-loading-bounce-animation-wrapper",
+        "disk-0123456789abcdef0123456789abcdef",
+        "AIzawa Hiroshi and AI-assistant-for-everyone-in-the-company",
+        "sk-1234",
+        r"C:\new\task-list-for-the-release-notes-2026",
+        r"제목\nsk-hynix-posts-record-operating-profit",
+    ],
+)
+def test_words_that_only_begin_like_a_key_stay(text: str) -> None:
+    assert redact_protocol_data("messages", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "held"),
+    [
+        ("키는 sk-", "sk-"),
+        ("키는 sk-proj-ab_c", "sk-proj-ab_c"),
+        ("키는sk", "sk"),
+        ("a s", "s"),
+        ("생성형 AI", "AI"),
+        ("key=AIzaSy0", "AIzaSy0"),
+        ("key sk-abc ", ""),
+        (r"목록\nsk-ab", "sk-ab"),
+        ("목록\\", "\\"),
+        ("q=a%0", "%0"),
+        ("\x1b[1;31", ";31"),
+        ("\x1b[38;5;196", ";196"),
+        (r"목록\u00", r"\u00"),
+        ("q=a%2", "%2"),
+        ("진행률 50%입니다", ""),
+        (r"C:\new\task-", ""),
+        ("disk", ""),
+        ("CIA", ""),
+        ("", ""),
+    ],
+)
+def test_text_still_arriving_is_held_only_where_a_key_may_begin(text: str, held: str) -> None:
+    assert text[unfinished_key(text) :] == held
 
 
 def test_nonstandard_cookie_token_name_is_masked() -> None:
@@ -315,6 +411,9 @@ def test_plain_url_without_credentials_is_preserved() -> None:
         "token" + "a0_" * 20000,
         "a" * 60000,
         "deadbeef" * 12000,
+        "sk-" * 20000,
+        "sk-ab-" * 10000 + " ",
+        "AIza-" * 12000,
     ],
 )
 def test_redaction_is_not_quadratic(blob: str) -> None:

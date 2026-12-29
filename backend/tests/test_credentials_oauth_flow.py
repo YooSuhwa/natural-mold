@@ -282,7 +282,7 @@ async def test_a_declined_sign_in_ends_once_and_tells_the_opener(
         )
         in response.text
     )
-    assert '["https://app.example"]' in response.text
+    assert '"https://app.example"' in response.text
     assert "Private text" not in response.text and "alert(1)" not in response.text
     for spent in (query, {"code": "code-1", "state": "state-raw"}, {"error": "access_denied"}):
         again = await client.get("/api/oauth2-credential/callback", params=spent)

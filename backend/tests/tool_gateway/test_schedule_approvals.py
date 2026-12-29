@@ -10,23 +10,23 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from types import SimpleNamespace
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from httpx import AsyncClient, Request, Response
+from httpx import AsyncClient, MockTransport, Request, Response
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import prepared_run_inputs, tool_factory, trigger_executor
+from app.agent_runtime import memory_paths, prepared_run_inputs, tool_factory, trigger_executor
 from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
 from app.agent_runtime.identity import make_agent_runtime_name
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
 from app.approvals import inbox, service
 from app.config import settings
+from app.database import Base
 from app.models import (
     ApprovalGrant,
     ApprovalRequest,
@@ -39,8 +39,11 @@ from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
+from app.models.credential import Credential
+from app.models.organization import Tenant
 from app.models.tool import AgentToolLink
 from app.models.user import User
+from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
 from app.services import prepared_trigger_entry
 from app.services.conversation_run_worker import get_run_task_registry
 from app.tools.domain import ToolRunContext
@@ -48,7 +51,10 @@ from app.tools.registry import registry
 from app.tools.tiers import current_tier
 from tests.authz.g03_support import ag_ui_resume_input
 from tests.authz.prepared_materialization_testkit import FakeOwned
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.connections.fakes import DelegatedProvider
+from tests.connections.fakes import owners_calendar as owners_calendar
 from tests.login_fixture import fixture_access
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
 from tests.test_asked_calls import APPROVE, ask, says
@@ -56,14 +62,17 @@ from tests.test_conversations_router import completed_local_run as completed_loc
 from tests.test_run_commands import run_worker, work
 from tests.test_run_commands import worker_site as worker_site
 from tests.tool_gateway.test_names import attach_account, registered
+from tests.tool_gateway.test_preapproval_resume import _turn
 from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
 
 pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions", "local_worker")
 
 ADDRESS = "https://example.test/tickets"
 SENT = f"DELETE {ADDRESS}"
+LOOK = f"GET {ADDRESS}"
 REJECT = {"type": "reject", "message": "지우지 마세요."}
 ERRAND = "오래된 티켓을 지워 주세요."
+QUESTION = ask("ask_user", {"question": "어느 티켓을 지울까요?"}, "question")
 
 
 def purge(call_id: str = "one") -> dict[str, Any]:
@@ -72,10 +81,16 @@ def purge(call_id: str = "one") -> dict[str, Any]:
 
 class StepModel(E2EScriptedChatModel):
     """Takes its steps one after another, then answers with what came back. A sub-agent takes
-    the ``errand`` steps."""
+    the ``errand`` steps. ``offered`` keeps the tools it could call at each turn."""
 
     steps: list[dict[str, Any]]
     errand: list[dict[str, Any]] = []
+    offered: list[set[str]] = []
+
+    def bind_tools(self, *args: Any, **kwargs: Any) -> E2EScriptedChatModel:
+        bound = super().bind_tools(*args, **kwargs)
+        self.offered.append(set(bound._bound_tool_names))
+        return bound
 
     def _generate(self, messages: list[BaseMessage], *_: Any, **__: Any) -> ChatResult:
         told = {m.tool_call_id: m.text for m in messages if isinstance(m, ToolMessage)}
@@ -110,6 +125,38 @@ async def add_sub_agent(db: AsyncSession, agent: Agent, *, holds_the_tool: bool)
     return ask("task", {"description": ERRAND, "subagent_type": name}, "errand")
 
 
+async def approve(client: AsyncClient) -> None:
+    """Approve the one card that waits, then let the run it resumes end."""
+    async with TestSession() as db:
+        [card] = await db.scalars(
+            select(ApprovalRequest).where(ApprovalRequest.status == "pending")
+        )
+    body = {"decisions": [APPROVE]}
+    decided = await client.post(f"/api/approvals/{card.id}/decision", json=body)
+    assert decided.status_code == 200, decided.text
+    registry = get_run_task_registry()
+    async with asyncio.timeout(60):
+        await asyncio.gather(*(t for i in registry.active_run_ids() if (t := registry.get(i))))
+
+
+async def set_connection(tool: Tool, status: str) -> None:
+    """``revoked``: the account of the tool was disconnected, and its agent cannot run."""
+    async with TestSession() as db:
+        account = update(Credential).where(Credential.id == tool.credential_id)
+        await db.execute(account.values(status=status))
+        await db.commit()
+
+
+async def let_it_expire() -> None:
+    """Nobody answers the one card that waits before its deadline."""
+    async with TestSession() as db:
+        pending = select(ApprovalRequest).where(ApprovalRequest.status == "pending")
+        [card] = await db.scalars(pending)
+        card.expires_at = service.now() - timedelta(minutes=1)
+        await db.commit()
+    assert await inbox.expire_due() == 1
+
+
 @dataclass
 class Schedule:
     client: AsyncClient
@@ -137,11 +184,23 @@ class Schedule:
             rows = select(ApprovalRequest).where(ApprovalRequest.status == "pending")
             return list(await db.scalars(rows))
 
-    async def decide(self, decision: dict[str, Any]) -> AgentTriggerRun:
+    async def reply(self, where: str, decision: dict[str, Any]) -> Response:
+        """Send the answer from the approval inbox or from the chat's card."""
         [card] = await self.waiting()
         assert card.source == "trigger" and card.trigger_id == self.trigger.id
         body = {"decisions": [decision]}
-        decided = await self.client.post(f"/api/approvals/{card.id}/decision", json=body)
+        if where == "inbox":
+            return await self.client.post(f"/api/approvals/{card.id}/decision", json=body)
+        thread = card.conversation_id
+        assert thread is not None
+        (await self.db.get_one(User, TEST_USER_ID)).is_super_user = False
+        await self.db.commit()
+        self.client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
+        body = ag_ui_resume_input(thread, body, card.interrupt_id)
+        return await self.client.post(f"/api/conversations/{thread}/ag-ui/runs", json=body)
+
+    async def decide(self, decision: dict[str, Any], where: str = "inbox") -> AgentTriggerRun:
+        decided = await self.reply(where, decision)
         assert decided.status_code == 200, decided.text
         return await self.continued()
 
@@ -155,23 +214,12 @@ class Schedule:
         self, where: str, decision: dict[str, Any], request: pytest.FixtureRequest
     ) -> AgentTriggerRun:
         """In the approval inbox (going on here or in a run worker) or on the chat's card."""
-        if where == "inbox":
-            return await self.decide(decision)
-        if where == "worker":
-            request.getfixturevalue("worker_site")
-            worker = await run_worker()
-            assert (await self.decide(decision)).status == "waiting"
-            await work(worker)
-            return await self.continued()
-        [card] = await self.waiting()
-        thread = card.conversation_id
-        assert thread is not None
-        (await self.db.get_one(User, TEST_USER_ID)).is_super_user = False
-        await self.db.commit()
-        self.client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
-        body = ag_ui_resume_input(thread, {"decisions": [decision]}, card.interrupt_id)
-        answered = await self.client.post(f"/api/conversations/{thread}/ag-ui/runs", json=body)
-        assert answered.status_code == 200, answered.text
+        if where != "worker":
+            return await self.decide(decision, where)
+        request.getfixturevalue("worker_site")
+        worker = await run_worker()
+        assert (await self.decide(decision)).status == "waiting"
+        await work(worker)
         return await self.continued()
 
     async def preapprove(self) -> None:
@@ -224,11 +272,11 @@ async def schedule(
     model = StepModel(steps=[purge()], slow_stream_delay_seconds=0)
     made = Schedule(client, db, agent, tool, trigger, model)
 
-    async def send(method: str, url: str, **_: Any) -> Response:
-        made.sent.append(f"{method} {url}")
+    async def send(request: Request) -> Response:
+        made.sent.append(f"{request.method} {request.url}")
         if made.after is not None:
             await made.after()
-        return Response(200, json={"deleted": 1}, request=Request(method, url))
+        return Response(200, json={"deleted": 1})
 
     async def key(*_: Any, **__: Any) -> str:
         return "sk-test"
@@ -236,7 +284,8 @@ async def schedule(
     owned: Any = model
     leased = MaterializerSeams(model_factory=lambda _spec, _guard: FakeOwned(owned))
     folder = tmp_path_factory.mktemp("leases")
-    monkeypatch.setattr(tool_factory, "get_tool_http_client", lambda: SimpleNamespace(request=send))
+    wire = tool_factory.outbound_http_client(transport=MockTransport(send))
+    monkeypatch.setattr(tool_factory, "get_tool_http_client", lambda: wire)
     for name in ("runtime_component_builder", "executor"):
         builder = f"app.agent_runtime.{name}._build_model_candidates"
         monkeypatch.setattr(builder, lambda _cfg: [model])
@@ -273,14 +322,47 @@ async def test_a_call_without_an_approval_is_never_sent(schedule: Schedule, answ
         [card] = await schedule.waiting()
         limit = timedelta(minutes=settings.approval_ttl_minutes)
         assert timedelta(0) < service.aware(card.expires_at) - service.now() <= limit
-        async with TestSession() as db:
-            row = await db.get_one(ApprovalRequest, card.id)
-            row.expires_at = service.now() - timedelta(minutes=1)
-            await db.commit()
-        assert await inbox.expire_due() == 1
+        await let_it_expire()
         ended = await schedule.continued()
         assert (ended.status, ended.reason_code) == ("failed", "approval_expired")
     assert not schedule.sent and not await schedule.waiting()
+
+
+async def test_an_expired_card_keeps_the_schedule_until_its_agent_has_closed_the_turn(
+    schedule: Schedule, request: pytest.FixtureRequest
+) -> None:
+    """The next run of the schedule would otherwise start in the same chat."""
+    await schedule.fire("inbox")
+    request.getfixturevalue("worker_site")
+    worker = await run_worker()
+    await let_it_expire()
+    assert (await schedule.run()).status == "waiting"
+
+    await work(worker)
+    ended = await schedule.continued()
+    assert (ended.status, ended.reason_code) == ("failed", "approval_expired")
+
+
+async def test_a_card_that_expires_when_the_run_cannot_go_on_frees_the_schedule(
+    schedule: Schedule,
+) -> None:
+    """Without its account the run takes no answer, so nothing closes the turn."""
+    schedule.model.steps = [purge("one"), purge("two")]
+    await schedule.fire("inbox")
+    await set_connection(schedule.tool, "revoked")
+    await let_it_expire()
+    ended = await schedule.run()
+    assert (ended.status, ended.reason_code) == ("failed", "approval_expired")
+    assert ended.error_message == "approval_expired"
+
+    await set_connection(schedule.tool, "active")
+    await trigger_executor.execute_trigger(str(schedule.trigger.id))
+    await approve(schedule.client)
+    async with TestSession() as db:
+        newest = select(AgentTriggerRun).order_by(AgentTriggerRun.started_at.desc()).limit(1)
+        latest = await db.scalar(newest)
+    assert latest is not None and latest.id != ended.id
+    assert (latest.status, schedule.sent) == ("success", [SENT])
 
 
 @pytest.mark.parametrize("answer", [APPROVE, REJECT], ids=["approved", "rejected"])
@@ -298,6 +380,7 @@ async def test_a_sub_agents_call_goes_on_after_the_answer(
     assert not await schedule.waiting()
 
 
+@pytest.mark.usefixtures("each_company")
 @pytest.mark.parametrize("where", ["inbox", "worker", "chat"])
 async def test_a_sub_agent_can_start_after_the_answer(
     schedule: Schedule, request: pytest.FixtureRequest, where: str
@@ -328,6 +411,88 @@ async def test_a_schedule_set_to_skip_goes_on_without_the_call(schedule: Schedul
     assert (ended.status, schedule.sent) == ("success", [])
     assert '"status": "blocked"' in str(ended.output_preview)
     assert not await schedule.waiting()
+
+
+@pytest.mark.parametrize(("policy", "sent"), [("warn", [LOOK, SENT, LOOK]), ("enforce", [])])
+async def test_an_approval_does_not_send_an_account_where_the_schedule_could_not(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch, policy: str, sent: list[str]
+) -> None:
+    """The account names no allowed hosts. A company may keep such an account to its owner's
+    own chat, and the approval of one call does not make the schedule one."""
+    monkeypatch.setattr(settings, "credential_empty_hosts_policy", policy)
+    tenant = await schedule.db.get_one(Tenant, schedule.agent.tenant_id)
+    guardrails = {"mode": "open", "tool_risk": {"external_mutation": "allow"}}
+    tenant.settings = {**(tenant.settings or {}), "guardrails": guardrails}
+    look_up = registered("look_up")
+    look_up.parameters = {"url": ADDRESS, "method": "GET"}
+    look_up.credential_id = schedule.tool.credential_id
+    schedule.db.add(look_up)
+    await schedule.db.flush()
+    schedule.db.add(
+        AgentToolLink(agent_id=schedule.agent.id, tool_id=look_up.id, call_name="look_up")
+    )
+    schedule.model.steps = [ask("look_up", {}, "before"), purge(), ask("look_up", {}, "after")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+    assert schedule.sent == sent[:1]
+
+    ended = await schedule.decide(APPROVE)
+    assert (ended.status, schedule.sent) == ("success", sent)
+
+
+@pytest.mark.parametrize("where", ["inbox", "worker", "chat"])
+async def test_a_schedule_goes_on_after_an_approval_with_the_tools_it_started_with(
+    schedule: Schedule,
+    owners_calendar: DelegatedProvider,
+    request: pytest.FixtureRequest,
+    where: str,
+) -> None:
+    """Nobody reads the chat of a schedule, so a question would keep it waiting. The owner's
+    calendar and past chats are for the owner's own chats."""
+    tenant = await schedule.db.get_one(Tenant, schedule.agent.tenant_id)
+    tenant.settings = {
+        **(tenant.settings or {}),
+        "features": {"chat.past_conversations": True},
+    }
+    schedule.model.steps = [purge(), QUESTION]
+    assert (await schedule.fire("inbox")).status == "waiting"
+
+    ended = await schedule.answer(where, APPROVE, request)
+    assert (ended.status, schedule.sent) == ("success", [SENT])
+    assert schedule.model.offered[-1] == schedule.model.offered[0]
+
+
+async def test_a_run_whose_start_cannot_be_found_does_not_become_the_owners_chat(
+    schedule: Schedule, owners_calendar: DelegatedProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schedule.model.steps = [purge("one"), purge("two"), QUESTION]
+    await schedule.fire("inbox")
+    assert (await schedule.decide(APPROVE)).status == "waiting"
+    monkeypatch.setattr(memory_paths, "_MAX_CHAIN", 1)
+
+    ended = await schedule.decide(APPROVE)
+    assert (ended.status, schedule.sent) == ("success", [SENT, SENT])
+    assert schedule.model.offered[-1] <= schedule.model.offered[0]
+
+
+async def test_a_chat_of_the_same_agent_still_asks_its_owner_after_an_approval(
+    schedule: Schedule, owners_calendar: DelegatedProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "credential_empty_hosts_policy", "enforce")
+    (await schedule.db.get_one(User, TEST_USER_ID)).is_super_user = False
+    await schedule.db.commit()
+    schedule.client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
+    created = await schedule.client.post(
+        f"/api/agents/{schedule.agent.id}/conversations", json={"title": "티켓 정리"}
+    )
+    assert created.status_code == 201, created.text
+    thread = UUID(created.json()["id"])
+    schedule.model.steps = [purge(), QUESTION]
+    asked = await _turn(schedule.client, thread)
+    assert (asked.status, schedule.sent) == ("interrupted", [])
+
+    questioned = await _turn(schedule.client, thread, asked)
+    assert (questioned.status, schedule.sent) == ("interrupted", [SENT])
+    assert schedule.model.offered[-1] == schedule.model.offered[0]
 
 
 @pytest.mark.parametrize("withdrawn", [False, True], ids=["allowed", "withdrawn"])
@@ -441,3 +606,93 @@ async def test_a_card_shown_again_keeps_the_name_masked_and_sends_once(
 
     ended = await schedule.decide(APPROVE)
     assert (ended.status, sent) == ("success", [args | place | {"title": "김민수 과장 회의"}])
+
+
+MAIL = {"to": "alice@example.org", "subject": "주간 보고", "body": "이번 주 진행 상황입니다."}
+
+
+def changed(**fields: str) -> dict[str, Any]:
+    return {"type": "edit", "edited_action": {"args": MAIL | fields}}
+
+
+async def inspect_strictly(db: AsyncSession) -> None:
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    policy = ConversationGateConfig(web_mode="enforce", prohibit_original=True)
+    published = {SETTINGS_KEY: policy.model_dump(mode="json"), WEB_PUBLISHED_KEY: True}
+    tenant.settings = {**tenant.settings, **published}
+    await db.commit()
+
+
+async def stored() -> str:
+    """Every row of every table, as the database keeps it."""
+    async with TestSession() as db:
+        tables = [await db.execute(select(table)) for table in Base.metadata.sorted_tables]
+        return "\n".join(str(row) for rows in tables for row in rows)
+
+
+async def the_edit_was_the_permitted_call() -> None:
+    async with TestSession() as db:
+        [grant] = await db.scalars(select(ApprovalGrant))
+        [receipt] = await db.scalars(select(ConversationRunToolReceipt))
+    assert (grant.status, receipt.arguments_sha256) == ("consumed", grant.args_digest)
+
+
+@pytest.mark.parametrize("where", ["inbox", "worker", "chat"])
+async def test_an_edit_reaches_the_tool_as_the_reviewer_wrote_it(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch, where: str, request: pytest.FixtureRequest
+) -> None:
+    """The recipient was on the card, so it is in the run already."""
+    sent = await use_registered(schedule, monkeypatch, "gmail_send")
+    await inspect_strictly(schedule.db)
+    schedule.model.steps = [ask("purge", MAIL, "one")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+
+    ended = await schedule.answer(where, changed(subject="주간 보고 수정본"), request)
+
+    assert (ended.status, sent) == ("success", [MAIL | {"subject": "주간 보고 수정본"}])
+    await the_edit_was_the_permitted_call()
+
+
+@pytest.mark.parametrize("where", ["inbox", "chat"])
+@pytest.mark.parametrize(
+    "private",
+    [{"to": "bora@example.org"}, {"body": "담당자 이서연 010-0000-1234로 연락 주세요."}],
+    ids=["another recipient", "a contact in the text"],
+)
+async def test_an_edit_that_adds_private_data_is_refused_before_it_is_kept(
+    schedule: Schedule,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    where: str,
+    private: dict[str, str],
+) -> None:
+    sent = await use_registered(schedule, monkeypatch, "gmail_send")
+    await inspect_strictly(schedule.db)
+    schedule.model.steps = [ask("purge", MAIL, "one")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+
+    with caplog.at_level("INFO"):
+        refused = await schedule.reply(where, changed(**private))
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["error"]["code"] == "CONVERSATION_GATE_PRIVATE_EDIT"
+    assert "개인정보를 빼고 다시 고쳐 주세요" in refused.json()["error"]["message"]
+    [secret] = private.values()
+    for place in (refused.text, caplog.text, await stored()):
+        assert secret not in place
+    assert ((await schedule.continued()).status, sent) == ("waiting", [])
+    assert ((await schedule.decide(APPROVE)).status, sent) == ("success", [MAIL])
+
+
+@pytest.mark.usefixtures("new_company")
+async def test_a_company_that_only_observes_takes_any_edit(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent = await use_registered(schedule, monkeypatch, "gmail_send")
+    schedule.model.steps = [ask("purge", MAIL, "one")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+
+    ended = await schedule.decide(changed(to="bora@example.org"))
+
+    assert (ended.status, sent) == ("success", [MAIL | {"to": "bora@example.org"}])
+    await the_edit_was_the_permitted_call()

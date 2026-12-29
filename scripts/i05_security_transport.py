@@ -92,6 +92,7 @@ async def check_plain_http(base_url: str, transport: httpx.AsyncBaseTransport | 
 def check_tls(host: str, port: int, timeout: float = 10.0) -> Finding:
     """Certificate verifies against the system trust store and TLS is 1.2+."""
     context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
         with (
             socket.create_connection((host, port), timeout=timeout) as raw,

@@ -32,6 +32,7 @@ from app.authz.registration_state import registered
 from app.authz.runtime_access_planner import RuntimeAccessPlan, RuntimeAccessPlanner
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
+from app.credentials.boundary import current_first
 from app.credentials.company_use import (
     company_credential_usable,
     company_credentials_for,
@@ -132,7 +133,7 @@ async def _llm_credentials(
                 Credential.definition_key == key,
                 Credential.status == "active",
             )
-            .order_by(Credential.created_at.desc())
+            .order_by(*current_first())
             .limit(1)
             .execution_options(populate_existing=True)
         )

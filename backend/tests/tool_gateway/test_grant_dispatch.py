@@ -16,7 +16,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import recording, service
-from app.config import settings
 from app.models import (
     ApprovalGrant,
     ApprovalRequest,
@@ -336,23 +335,21 @@ async def test_a_scheduled_high_risk_call_asks_unless_it_is_preapproved_now(
     assert executor.sent == ["call"]
 
 
-async def test_rollback_keeps_the_journal(
+async def test_an_outdated_approval_cannot_authorize_a_retry(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("APPROVAL_GRANTS_ENFORCED", "false")
     ctx, call, resumed = await _setup(db, previous={"connection_ref": "old"})
-    executor = Delivery()
-    gateway = Gateway(executor, timeout_seconds=30)
-    with monkeypatch.context() as rollback:
-        rollback.setattr(settings, "approval_grants_enforced", False)
-        result = await gateway.execute(ctx, call)
-        assert result.outcome == "success"
-    fresh = replace(call, call_id="after-recovery")
-    assert (await gateway.execute(ctx, fresh)).reason == "approval_required"
-    assert executor.sent == [call.call_id]
-    assert await db.get(ConversationRunToolReceipt, (resumed.id, fresh.call_id)) is None
-    receipt = await db.get_one(ConversationRunToolReceipt, (resumed.id, call.call_id))
-    assert receipt.outcome == "success" and receipt.approval_grant_id is None
-    assert await db.scalar(select(ApprovalGrant.status)) == "invalidated"
+    transport = Delivery()
+    gateway = Gateway(transport, timeout_seconds=30)
+    changed = await gateway.execute(ctx, call)
+    assert (changed.outcome, changed.reason) == ("refused", "account_changed")
+    retry = await gateway.execute(ctx, call)
+    assert (retry.outcome, retry.reason) == ("refused", "approval_unavailable")
+    assert not transport.sent
+    assert await db.get(ConversationRunToolReceipt, (resumed.id, call.call_id)) is None
+    grant = await db.scalar(select(ApprovalGrant))
+    assert grant and grant.status == "invalidated" and grant.consumed_at is None
 
 
 async def _connected_note(
@@ -536,9 +533,7 @@ async def test_a_materialized_account_must_still_be_the_one_resolved_for_the_car
     assert target.connection_changed(replace(ctx, profile_id="a different profile"))
 
 
-def test_mcp_recovery_tracks_the_approved_tool_and_account_across_refreshes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_mcp_recovery_tracks_the_approved_tool_and_account_across_refreshes() -> None:
     from app.chat_recovery.identity import recovery_runtime_digest
     from tests.agent_runtime.test_chat_recovery_identity import _config, _oauth
 
@@ -564,8 +559,6 @@ def test_mcp_recovery_tracks_the_approved_tool_and_account_across_refreshes(
     assert pin("refreshed", "account-2") != stored
     assert pin("previous", "account-1", mcp_server_url="https://new.example.test") != stored
     assert pin("previous", "account-1", mcp_reviewed_fingerprint=None) is None
-    monkeypatch.setattr(settings, "tool_gateway_executors", "http,builtin")
-    assert pin("previous", "account-1") is None
 
 
 async def test_a_live_recheck_stops_before_the_worker_reserves_a_write(
@@ -692,17 +685,13 @@ async def test_the_reviewed_connection_uses_the_registered_run_identity(
         assert target.account_label == viewer.name
 
 
-@pytest.mark.parametrize("preapproved", [True, False], ids=["preapproved", "grants-off"])
-async def test_automatic_dispatches_still_share_the_minute_limit(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, preapproved: bool
+async def test_preapproved_dispatches_still_share_the_minute_limit(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ctx, call, run = await _setup(db, ask=False)
     policy, _ = limit_one_call(db, run, monkeypatch)
-    if preapproved:
-        policy.preapprove_tier3 = True
-        policy.preapproved_fingerprint = builtin_tier(call.descriptor.call_name).tool_fingerprint
-    else:
-        monkeypatch.setattr(settings, "approval_grants_enforced", False)
+    policy.preapprove_tier3 = True
+    policy.preapproved_fingerprint = builtin_tier(call.descriptor.call_name).tool_fingerprint
     await db.commit()
     executor = Delivery()
     gateway = Gateway(executor, timeout_seconds=30)
@@ -788,3 +777,19 @@ async def test_receipt_storage_failure_preserves_the_decision_until_dispatch_rec
     receipt = await db.get_one(ConversationRunToolReceipt, (run.id, call.call_id))
     assert grant.status == "consumed" and grant.consumed_run_id == run.id
     assert receipt.outcome == "success" and receipt.approval_grant_id == grant.id
+
+
+async def test_retired_approval_flag_preserves_a_rejection_when_resuming(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import Settings
+
+    monkeypatch.setenv("APPROVAL_GRANTS_ENFORCED", "false")
+    assert not hasattr(Settings(), "approval_grants_enforced")
+    ctx, call, resumed = await _setup(db, rejected=True)
+    executor = Delivery()
+    outcome = await Gateway(executor, timeout_seconds=30).execute(ctx, call)
+    assert outcome.outcome == "refused" and not executor.sent
+    grant = await db.scalar(select(ApprovalGrant))
+    assert grant is not None and grant.status == "rejected" and grant.consumed_at is None
+    assert await db.get(ConversationRunToolReceipt, (resumed.id, call.call_id)) is None

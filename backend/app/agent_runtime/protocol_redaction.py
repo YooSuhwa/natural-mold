@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from string import ascii_letters, digits
 from typing import Any, Final
 
 from app.agent_runtime.memory_event_projection import MEMORY_EVENT_NAMES, MEMORY_TOOL_NAMES
@@ -74,13 +75,56 @@ ASSIGNMENT_KEY_RE: Final = re.compile(r"([A-Za-z0-9_-]+)")
 _VALUE_MASK_PATTERNS: Final = (
     (re.compile(r"\bBearer\s+[^\s;,)}\]\"']+", re.IGNORECASE), "Bearer <redacted>"),
     (re.compile(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+"), "<redacted>"),
-    (re.compile(r"\bsk-(?:[A-Za-z0-9_-]+-)?[A-Za-z0-9]{20,}"), "<redacted>"),
     (re.compile(r"\b(moldy_(?:at|rt|csrf))=\S+", re.IGNORECASE), r"\1=<redacted>"),
     (
         re.compile(r"\b([a-z][a-z0-9+.\-]{0,31}://)[^/\s:@]+:[^/\s@]+(@)", re.IGNORECASE),
         r"\1<redacted>\2",
     ),
 )
+
+_KEY_CHARACTERS: Final = f"{ascii_letters}{digits}-_"
+_AFTER_WRITTEN_BREAK: Final = (
+    r"(?<=\\[nrt])|(?<=\\u000[AaDd9])|(?<=\\x0[AaDd9])|(?<=%0[AaDd9])|(?<=%2[02])|(?<=%3[Dd])"
+)
+_AFTER_COLOUR_CODE: Final = (
+    r"(?<=[;\[]\dm)|(?<=[;\[]\d\dm)|(?<=[;\[]\d\d\dm)|(?<=\x1b\[[mK])|(?<=\x1b\[\dK)"
+)
+_KEY_BEGINS: Final = rf"(?:(?<![A-Za-z0-9])|{_AFTER_WRITTEN_BREAK}|{_AFTER_COLOUR_CODE})"
+_HALF_WRITTEN_BREAK_RE: Final = re.compile(
+    r"(?:\x1b(?:\[\d?)?|\\(?:u0{0,3}|x0?)?|%[0-3]?|[;\[]\d{0,3})\Z"
+)
+_PROVIDER_KEY_RE: Final = re.compile(
+    _KEY_BEGINS + r"(?:sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35,})"
+)
+_RANDOM_KEY_RE: Final = re.compile(r"AIza|sk-(?:ant|proj|svcacct|admin)-|[A-Za-z0-9]{20}")
+_KEY_START_RE: Final = re.compile(_KEY_BEGINS + r"(?:sk-|AIza|(?:sk?|A(?:Iz?)?)\Z)")
+
+
+def mask_provider_keys(text: str) -> str:
+    """Mask OpenAI, Anthropic and Google keys by their form; nobody has to open the saved key."""
+    return _PROVIDER_KEY_RE.sub(
+        lambda key: REDACTED_SENSITIVE_FIELD if _RANDOM_KEY_RE.search(key[0]) else key[0], text
+    )
+
+
+def shown_names(data: Mapping[Any, Any]) -> dict[str, str]:
+    """Each name as it is shown, with the name it stands for: two hidden keys stay two entries."""
+    names: dict[str, str] = {}
+    repeats: dict[str, int] = {}
+    for name in map(str, data):
+        shown = safe = mask_provider_keys(name)
+        while shown in names:
+            repeats[safe] = repeats.get(safe, 1) + 1
+            shown = f"{safe} ({repeats[safe]})"
+        names[shown] = name
+    return names
+
+
+def unfinished_key(text: str) -> int:
+    """Where text that is still arriving may have begun such a key, or its length."""
+    found = _KEY_START_RE.search(text, len(text.rstrip(_KEY_CHARACTERS)))
+    found = found or _HALF_WRITTEN_BREAK_RE.search(text, max(0, len(text) - 5))
+    return found.start() if found else len(text)
 
 
 def redact_protocol_data(
@@ -187,12 +231,12 @@ def _mask_values_recursive(data: Any, secrets: tuple[str, ...]) -> Any:
 def _redact_sensitive_keys(data: Any, *, drop_private_channels: bool = True) -> Any:
     if isinstance(data, Mapping):
         return {
-            str(key): (
+            shown: (
                 REDACTED_SENSITIVE_FIELD
                 if _is_sensitive_protocol_key(str(key))
                 else _redact_sensitive_keys(value, drop_private_channels=drop_private_channels)
             )
-            for key, value in data.items()
+            for shown, (key, value) in zip(shown_names(data), data.items(), strict=True)
             if not (drop_private_channels and key in PRIVATE_STEER_CHANNELS)
         }
     if isinstance(data, Sequence) and not isinstance(data, str | bytes | bytearray):
@@ -237,7 +281,7 @@ def _redact_sensitive_string(data: str) -> str:
 def _mask_sensitive_values(data: str) -> str:
     for pattern, replacement in _VALUE_MASK_PATTERNS:
         data = pattern.sub(replacement, data)
-    return data
+    return mask_provider_keys(data)
 
 
 def _parse_json_container(data: str) -> Any | None:

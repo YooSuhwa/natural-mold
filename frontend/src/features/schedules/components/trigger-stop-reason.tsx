@@ -18,6 +18,7 @@ export const TRIGGER_STOP_REASONS = [
 
 const FAILURE_CODES = [
   'quota_exceeded',
+  'guardrail_blocked',
   'agent_emergency_stopped',
   'agent_identity_error',
   'agent_model_missing',

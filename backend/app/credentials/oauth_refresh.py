@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.credentials import service as credential_service
 from app.credentials import tenant_encryption
-from app.credentials.boundary import open_values
+from app.credentials.boundary import open_values, require_current
 from app.credentials.oauth2_base import (
     classify_refresh_failure,
     is_token_expired,
@@ -293,6 +293,7 @@ async def resolve_oauth_credential(
     status and tokens instead of the session's earlier copy.
     """
 
+    require_current(credential)
     data = await open_values(credential, "refresh")
     if not needs_refresh(credential, data):
         return ResolvedOAuthCredential(data)

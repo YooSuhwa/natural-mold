@@ -7,10 +7,9 @@ from app.authz import audit_actions
 from app.authz.policies import GOVERNANCE, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
-from app.config import settings
 from app.connections.contracts import ConnectionProvider
 from app.connections.registry import external_providers, get_provider
-from app.connections.service import enabled_in, require_profiles
+from app.connections.service import enabled_in
 from app.dependencies import CurrentUser, get_current_user, get_db, verify_csrf
 from app.exceptions import ValidationError
 from app.routers.tenant_policies import company_context
@@ -49,9 +48,11 @@ async def connection_providers(
     require_catalog_manager(context)
     tenant = context.tenant
     response.headers["ETag"] = etag(tenant.updated_at)
-    providers = external_providers() if settings.connection_profiles_enabled else ()
     return ProviderList(
-        items=[_item(provider, enabled_in(tenant.settings, provider.key)) for provider in providers]
+        items=[
+            _item(provider, enabled_in(tenant.settings, provider.key))
+            for provider in external_providers()
+        ]
     )
 
 
@@ -71,7 +72,6 @@ async def update_connection_provider(
     if_match: str | None = Header(default=None, alias="If-Match"),
 ) -> ProviderView:
     require_catalog_manager(context)
-    require_profiles()
     mutation = TenantCatalogMutation(db, request, user, authz)
     tenant = (await lock_for_write(mutation, tenant_id)).tenant
     if provider_key == "moldy":

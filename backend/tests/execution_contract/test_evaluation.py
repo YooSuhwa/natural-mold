@@ -1,12 +1,15 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4, uuid5
 
 import pytest
 from sqlalchemy import select
 
 from app.config import settings
+from app.exceptions import AppError
 from app.hooks.base import ModelCharge
+from app.marketplace.skill_runtime import SkillToolContext
 from app.models.execution_contract import Attempt, ExecutionRequest, Participant
 from app.services.execution_contract.budget import Quote
 from app.services.execution_contract.evaluation import (
@@ -17,9 +20,12 @@ from app.services.execution_contract.evaluation import (
 from app.services.execution_contract.identity import ContractError
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.services.skill_evaluation_worker_state import mark_running
+from app.services.skill_evaluation_worker_types import SkillEvaluationContext
+from app.skills.intake import evaluation_send
 from tests.authz.test_f13_skill_evaluation import _enforce
 from tests.conftest import make_user
 from tests.execution_contract.test_budget import intent
+from tests.skill_intake.send_paths import purposes
 
 pytest_plugins = ["tests.authz.test_f13_skill_evaluation"]
 
@@ -37,14 +43,63 @@ async def job(db, queued, private_scopes, monkeypatch):
     return private_scopes.first, queued
 
 
+@pytest.fixture(autouse=True)
+async def quoted(db, job):
+    ctx, run = job
+    quote = {
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+        "tenant": str(ctx.tenant_id),
+        "quote_id": intent().plan,
+        "send_path": evaluation_send.SEND_PATH,
+    }
+    run.run_config = {"quote": quote}
+    await db.commit()
+
+
+async def send(db, ctx, run, claim):
+    """Send the claimed call as the worker does, and return how many requests left."""
+    sent = []
+
+    async def answer():
+        sent.append("request")
+
+    context = SkillEvaluationContext(
+        run_id=run.id,
+        skill_id=run.skill_id,
+        evaluation_set_id=run.evaluation_set_id,
+        skill_version=run.skill_version,
+        skill_content_hash=run.skill_content_hash,
+        evals=[],
+        runtime_context=SkillToolContext("run", Path(), Path(), tenant_id=ctx.tenant_id),
+        organization=ctx,
+        config=run.run_config,
+    )
+    await evaluation_send.dispatch(
+        db,
+        context,
+        intent().slot,
+        claim,
+        seconds=30,
+        call=lambda guard: guard.send(answer, measure=lambda _: None),
+        key=evaluation_send.SavedKey(uuid4()),
+    )
+    return len(sent)
+
+
 async def test_evaluation_single_charge_without_a_chat(db, job, monkeypatch):
     ctx, run = job
     quote = Quote(Decimal(5), "v1", "test")
     first = await claim_evaluation(db, ctx, run.id, intent(), quote)
     assert first.send
     await db.commit()
+    assert await send(db, ctx, run, first) == 1
     repeated = await claim_evaluation(db, ctx, run.id, intent(), quote)
     assert not repeated.send and repeated.attempt_id == first.attempt_id
+    await db.commit()
+    with pytest.raises(AppError):
+        await send(db, ctx, run, repeated)
+    assert await purposes(db) == {evaluation_send.CALLER}
     actor = (await db.scalars(select(Participant))).one()
     assert actor.job_id == run.id and actor.run_id is None
     assert (await db.get(Attempt, first.attempt_id)).run_id is None
@@ -90,6 +145,7 @@ async def test_failure_quarantines_unknown_send_and_accepts_late_charge(db, job,
     ctx, run = job
     claim = await claim_evaluation(db, ctx, run.id, intent(), Quote(Decimal(5), "v1", "test"))
     await db.commit()
+    assert await send(db, ctx, run, claim) == 1
     run.status = status
     await db.commit()
     await finish_evaluation(db, ctx, run.id)

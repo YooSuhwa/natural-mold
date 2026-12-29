@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.execution_contract import Attempt, ChargeLink, Reservation
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
-from app.skills.intake import paid
+from app.skills.intake import paid_transport
 from tests.skill_intake.test_evaluation import _install_for_evaluation
 
 
@@ -35,10 +35,10 @@ async def quoted_run(client, db, tmp_path, monkeypatch):
         "external_consent": True,
     }
 
-    async def unexpected_provider(*args, **kwargs):
+    async def unexpected(*args):
         pytest.fail("Both consents are required before opening a model connection")
 
-    monkeypatch.setattr(paid, "provider", unexpected_provider)
+    monkeypatch.setattr(paid_transport, "resolve_answer_key", unexpected)
     worker = SkillEvaluationWorker()
     monkeypatch.setattr("app.routers.skill_evaluations.skill_evaluation_worker", worker)
     return path + "/runs", request, worker

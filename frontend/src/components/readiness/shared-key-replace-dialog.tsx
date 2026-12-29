@@ -16,6 +16,7 @@ import {
   useCredentialTypes,
   useUpdateCredential,
 } from '@/lib/hooks/use-credentials'
+import { isStaleVersionError } from '@/lib/hooks/use-organizations'
 import type { FieldDef } from '@/lib/types/credential'
 
 function isSecret(field: FieldDef): boolean {
@@ -56,6 +57,8 @@ export function SharedKeyReplaceDialog({
   const update = useUpdateCredential()
   const [data, setData] = useState<Record<string, unknown>>({})
   const [confirming, setConfirming] = useState(false)
+  const [version, setVersion] = useState<string | null>(null)
+  const credentialCopy = useTranslations('credentials')
 
   const definition = useMemo(
     () => definitions?.find((d) => d.key === credential?.definition_key) ?? null,
@@ -88,6 +91,11 @@ export function SharedKeyReplaceDialog({
   const refused = credential?.status === 'auth_needed' || credential?.status === 'expired'
 
   function reportFailure(error: unknown) {
+    if (isStaleVersionError(error)) {
+      toast.error(credentialCopy('staleVersion'))
+      onOpenChange(false)
+      return
+    }
     const missing = purpose === 'edit' ? missingCredentialSecrets(error) : []
     if (missing.length === 0) {
       toast.error(t(canRetryCredentialUpdate(error) ? 'replaceFailed' : 'replaceUnavailable'))
@@ -102,10 +110,11 @@ export function SharedKeyReplaceDialog({
 
   async function replace() {
     setConfirming(false)
-    if (canContinue?.() === false) return
+    if (!credential || canContinue?.() === false) return
     try {
       await update.mutateAsync({
         id: credentialId,
+        version: version ?? credential.updated_at,
         data: {
           ...(hasChanges ? { data: changed, merge_data: true } : {}),
           ...(purpose === 'reconnect' || refused ? { status: 'active' } : {}),
@@ -148,7 +157,10 @@ export function SharedKeyReplaceDialog({
               <DynamicFieldsForm
                 fields={fields}
                 value={data}
-                onChange={setData}
+                onChange={(next) => {
+                  if (credential) setVersion((value) => value ?? credential.updated_at)
+                  setData(next)
+                }}
                 errors={errors}
                 disabled={update.isPending}
               />
@@ -163,7 +175,10 @@ export function SharedKeyReplaceDialog({
           <FormFooter
             onCancel={() => onOpenChange(false)}
             onSubmit={() => {
-              if (canSubmit && canContinue?.() !== false) setConfirming(true)
+              if (canSubmit && credential && canContinue?.() !== false) {
+                setVersion((value) => value ?? credential.updated_at)
+                setConfirming(true)
+              }
             }}
             submitLabel={t('replaceSave')}
             pending={update.isPending}

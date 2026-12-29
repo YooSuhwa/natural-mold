@@ -76,7 +76,6 @@ async def test_preassignment_obligation_can_settle_after_unmeasured_response_onc
         context=work.actor,
         prompt_tokens=None,
         completion_tokens=None,
-        gateway_booked=False,
         **call,
     )
     await db.commit()
@@ -103,7 +102,6 @@ async def test_preassignment_obligation_can_settle_after_unmeasured_response_onc
         context=unit_context(OTHER_USER_ID),
         prompt_tokens=300,
         completion_tokens=10,
-        gateway_booked=False,
         **call,
     )
     assert await settle_room_router_call(
@@ -111,7 +109,6 @@ async def test_preassignment_obligation_can_settle_after_unmeasured_response_onc
         context=work.actor,
         prompt_tokens=300,
         completion_tokens=10,
-        gateway_booked=False,
         **call,
     )
     await db.commit()
@@ -120,7 +117,6 @@ async def test_preassignment_obligation_can_settle_after_unmeasured_response_onc
         context=work.actor,
         prompt_tokens=300,
         completion_tokens=10,
-        gateway_booked=False,
         **call,
     )
     assert await room_spend(db, room_id=root.room_id) == RoomSpend(Decimal("1"), 0, 0, 310)
@@ -185,13 +181,12 @@ async def test_gateway_posting_counts_toward_room_budget_for_requester_only(
         "안녕하세요",
         candidates,
         {},
-        billing=RouterBilling(work.actor, model, call_id, True),
+        billing=RouterBilling(work.actor, model, call_id),
     )
     assert result.kind == "no_action"
     assert await settle_room_router_call(
         db,
         context=work.actor,
-        gateway_booked=True,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
         **call,
@@ -215,7 +210,7 @@ async def test_gateway_posting_counts_toward_room_budget_for_requester_only(
     assert await room_spend(db, room_id=root.room_id, viewer=unit_context(OTHER_USER_ID)) == hidden
 
 
-async def test_room_router_switch_uses_one_charge_per_post_before_and_after_restoring(
+async def test_room_router_keeps_one_charge_per_post_under_the_retired_caller_setting(
     scene, client, monkeypatch
 ):
     from unittest.mock import AsyncMock
@@ -271,17 +266,20 @@ async def test_room_router_switch_uses_one_charge_per_post_before_and_after_rest
 
     with one_wire_for_both_paths(monkeypatch, reply):
         with monkeypatch.context() as disabled:
-            disabled.setattr(settings, "llm_gateway_callers", "followup")
+            disabled.setenv("LLM_GATEWAY_CALLERS", "followup")
+            assert not hasattr(settings, "llm_gateway_callers")
             first = await post()
             async with TestSession() as db:
-                assert await db.scalar(select(Attempt)) is None
-                assert await db.scalar(select(TokenUsage.room_request_id)) == first
+                assert await db.scalar(select(Attempt.purpose)) == "room_router"
+                assert await db.scalar(select(TokenUsage)) is None
         second = await post()
     assert first != second
     async with TestSession() as db:
-        [attempt] = (await db.scalars(select(Attempt))).all()
-        [hold] = (await db.scalars(select(Reservation))).all()
+        attempts = (await db.scalars(select(Attempt))).all()
+        holds = (await db.scalars(select(Reservation))).all()
         [daily] = (await db.scalars(select(DailySpendUser))).all()
-        assert (attempt.purpose, hold.state) == ("room_router", "settled")
+        assert [a.purpose for a in attempts] == ["room_router"] * 2
+        assert {r.effect_id for r in holds} == {a.effect_id for a in attempts}
+        assert [r.state for r in holds] == ["settled"] * 2
         assert (daily.request_count, daily.total_cost_usd) == (2, Decimal("0.14"))
         assert await room_spend(db, room_id=scene.room.id) == RoomSpend(Decimal("0.14"), 0, 0, 28)

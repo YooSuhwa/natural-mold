@@ -35,7 +35,7 @@ def grading_instructions() -> str:
         "Require execution logs or a process explanation only if explicitly requested "
         "in the final answer. For a mismatch, distinguish the expected value from the "
         "observed value in the reason.\n"
-        + paid.grading_prompt(PROMPT_VERSION)
+        + paid.GRADE_PROMPT
         + "\nOutput only the raw verdict object, even when the answer is Markdown. "
         "Its first character must be { and its last character must be }. "
         "Use no backticks or surrounding text."
@@ -90,7 +90,7 @@ async def grade_goal(
         ):
             return None, "invalid_tool_call"
         try:
-            return grade(message.content, with_reason=True), None
+            return grade(message.content), None
         except (ValueError, TypeError, RecursionError):
             continue
     return None, "grader_error"

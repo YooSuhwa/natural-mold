@@ -11,7 +11,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import audit_actions
-from app.config import settings
 from app.connections import registry, service
 from app.connections.contracts import UnknownExecution
 from app.exceptions import ConflictError, ExternalServiceError, ForbiddenError, NotFoundError
@@ -185,20 +184,25 @@ async def test_interrupted_write_uses_a_receipt_or_remains_unknown(
     assert provider.calls == ["only"]
 
 
-async def test_disabled_gate_hides_registration_and_keeps_local_connections(
+async def test_an_unregistered_adapter_stays_unavailable_until_it_returns(
     client: AsyncClient,
     db: AsyncSession,
     profile: ConnectionProfile,
-    monkeypatch: pytest.MonkeyPatch,
+    provider: DelegatedProvider,
 ) -> None:
     await grant_tenant_admin(db, TEST_TENANT_ID, TEST_USER_ID)
     await enable_demo(db)
-    monkeypatch.setattr(settings, "connection_profiles_enabled", False)
-    assert (await client.get(ADMIN)).json()["items"] == []
-    assert await service.provider_enabled(db, TEST_TENANT_ID, "moldy")
-    assert not await service.provider_enabled(db, TEST_TENANT_ID, profile.provider_key)
-    with pytest.raises(NotFoundError):
-        await service.list_provider_tools(db, CTX, profile.id)
+    assert await service.list_provider_tools(db, CTX, profile.id) == provider.tools
+    registry.unregister(provider.key)
+    try:
+        assert (await client.get(ADMIN)).json()["items"] == []
+        assert await service.provider_enabled(db, TEST_TENANT_ID, "moldy")
+        assert not await service.provider_enabled(db, TEST_TENANT_ID, profile.provider_key)
+        with pytest.raises(NotFoundError):
+            await service.list_provider_tools(db, CTX, profile.id)
+    finally:
+        registry.register(provider)
+    assert await service.list_provider_tools(db, CTX, profile.id) == provider.tools
 
 
 async def test_expired_execution_deadline_does_not_submit_an_external_write(

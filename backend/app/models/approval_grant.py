@@ -36,6 +36,7 @@ class ApprovalGrant(Identity, Timestamps, Base):
         CheckConstraint(
             "(status = 'consumed') = (consumed_at IS NOT NULL)", name="ck_approval_grants_consumed"
         ),
+        Index("ix_approval_grants_org_created", "org_id", "created_at"),
         Index("ix_approval_grants_run_call", "run_id", "tool_call_id"),
     )
     tenant_id: Mapped[UUID] = mapped_column(

@@ -70,6 +70,50 @@ async def prepare_team(db, tmp_path, monkeypatch, *, mcp=False, defaults=None):
     return registry, seed, adapter.resolver(seed, tmp_path)
 
 
+@pytest.mark.parametrize("dynamic", [False, True], ids=["registered", "temporary"])
+async def test_only_a_temporary_researcher_is_asked_again_for_an_empty_answer(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic
+):
+    _, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    answers = [AIMessage("", id="empty"), AIMessage("조사 결과 123", id="second")]
+    generate, asked = kit.GuardedScriptedModel._generate, []
+
+    def step(self, messages, *args, **kwargs):
+        last = plain_tool_results(messages)[-1]
+        if str(last.content) == "시장 조사":
+            asked.append(answers[len(asked)])
+            return ChatResult(generations=[ChatGeneration(message=asked[-1])])
+        out = generate(self, messages, *args, **kwargs)
+        if isinstance(last, ToolMessage) and last.name == "start_team_task":
+            task = json.loads(str(last.content))["task_id"]
+            out.generations[0].message = call("wait_team_task", "collect", task_id=task)
+        return out
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
+    role = "temporary-researcher" if dynamic else seed.child_name
+    start = call("start_team_task", "launch", subagent_type=role, description="시장 조사")
+    scripts = {
+        seed.root_model: [start, AIMessage("accepted"), AIMessage("done")],
+        seed.child_model: [AIMessage("unused")],
+    }
+    lease, _ = await adapter.materialize(seed, prepare, scripts)
+    assert prepare.execution_cfg
+    run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+    fence = fence_for_run(run).with_config(prepare.execution_cfg)
+    await db.commit()
+    with run_fence_scope(fence), post_marker_execution(str(run.id)):
+        result = await lease.runnable.ainvoke(
+            {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+        )
+    assert len(asked) == (2 if dynamic else 1)
+    collected = next(
+        json.loads(str(m.content))
+        for m in result["messages"]
+        if isinstance(m, ToolMessage) and m.tool_call_id == "collect"
+    )
+    assert (collected.get("result") == "조사 결과 123") is dynamic
+
+
 @pytest.mark.parametrize("malformed", [False, True])
 @pytest.mark.parametrize("dynamic", [False, True])
 async def test_split_returns_once(

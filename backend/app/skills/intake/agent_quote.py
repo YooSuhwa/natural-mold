@@ -146,10 +146,12 @@ async def build(
     return plan, materials
 
 
-def signed(base: dict, expires: datetime, path: str) -> dict:
-    if path not in evaluation_send.PATHS:
-        raise agent_schedule.changed()
-    plan = {**base, "expires": utc(expires).isoformat(), "send_path": path}
+def signed(base: dict, expires: datetime) -> dict:
+    plan = {
+        **base,
+        "expires": utc(expires).isoformat(),
+        "send_path": evaluation_send.SEND_PATH,
+    }
     plan["quote_id"] = next(iter(fingerprints(plan).values()))
     return plan
 

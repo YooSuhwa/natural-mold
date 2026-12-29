@@ -2069,6 +2069,7 @@
     "triggerStopReason": {
       "failures": {
         "quota_exceeded": "The usage limit was reached, so it didn't run. Check the limit and run it again.",
+        "guardrail_blocked": "Your company's protection policy stopped this run. Remove personal information and passwords from the schedule's prompt.",
         "agent_emergency_stopped": "The agent is under an emergency stop, so it didn't run.",
         "agent_identity_error": "The agent's account settings don't allow this run. Check the agent settings.",
         "agent_model_missing": "The agent has no model. Choose a model and run it again.",
@@ -4167,6 +4168,8 @@
       "expired": "Expired"
     },
     "page": {
+      "aiAnswerNotice": "AI generates answers. Please verify important details.",
+      "aiAnswerSupport": "Contact support",
       "historyUnavailable": "This chat is unavailable.",
       "historyReadPaused": "We’re checking whether it’s safe to display this chat. It will reopen automatically once the check succeeds.",
       "loadOlderHistory": "Load older messages",
@@ -4190,6 +4193,7 @@
       "partialOutputUnavailable": "The saved response for this run is unavailable.",
       "recovery": {
         "gate_blocked": "The privacy policy prevents this message from being processed.",
+        "gate_private_edit": "Your edit contains personal information, so the request was not approved. Remove it and try again.",
         "gate_unsupported": "This message includes an item that cannot be checked for personal information. Remove it and try again.",
         "gate_limit": "This message exceeds the privacy check limit. Shorten it and try again.",
         "gate_unavailable": "The privacy check could not finish. Please try again later.",
@@ -6118,13 +6122,39 @@
     },
     "conversationGate": {
       "title": "Chat input and output protection",
-      "description": "When protection is on, standard web chats accept text only. Messages with attachments or resource references are rejected. Enforcement mode or mandatory company rules can also restrict tool calls, structured responses, and automatic summaries.",
+      "description": "Observe mode records detection counts. Enforce mode masks personal data or blocks the message. If enforcement or mandatory company rules apply, web chat only accepts text. Attachments and resource citations are unavailable.",
       "configured": "Company settings",
-      "webMode": "Web chat protection mode",
+      "webMode": "Input checks",
       "mode": {
         "off": "Off",
         "observe": "Observe",
         "enforce": "Enforce"
+      },
+      "display": {
+        "title": "Tool cards, shared links, and run history",
+        "none": "Show original content",
+        "protected": "Hide sensitive content"
+      },
+      "summary": {
+        "title": "Observations over the past {days} days",
+        "totals": "{confirmed, number} reviewed · {wrong, number} incorrect ({rate})",
+        "eligible": "Your company meets the criteria. Select Enforce and save to switch modes.",
+        "criteria": "Enforce is available after users review at least 200 detections in the last two weeks with no more than 2% marked incorrect.",
+        "details": "Detections by date and type",
+        "date": "Date",
+        "entity": "Type",
+        "inputs": "Inputs",
+        "outputs": "Responses",
+        "confirmed": "Reviewed",
+        "incorrect": "Incorrect",
+        "rate": "Incorrect rate"
+      },
+      "feedback": {
+        "detection": "{entity} detections: {count, number}",
+        "correct": "Correct",
+        "incorrect": "Incorrect",
+        "stale": "Your review changed elsewhere. Check the latest decision and try again.",
+        "failed": "Could not save your review. Try again."
       },
       "onDetection": "When personal data is detected",
       "action": {
@@ -6205,7 +6235,7 @@
         "kr_model": "Installation-local Korean model"
       },
       "prohibitOriginal": "Prohibit storage of original content",
-      "prohibitOriginalHint": "Select Enforce as the web chat protection mode to enable this option.",
+      "prohibitOriginalHint": "Select Enforce under input checks to enable this option.",
       "publish": "Apply saved settings",
       "save": "Save chat protection settings",
       "saved": "Chat protection settings saved.",
@@ -6215,7 +6245,7 @@
       "surface": {
         "web_ingress": "Standard web chat text input storage",
         "web_output": "Standard web chat text output and replay",
-        "other_web": "Other web surfaces",
+        "other_web": "Schedules, workflows, webhooks, and messages from other agents",
         "room_ingress": "Room input storage",
         "room_output": "Room output and replay for each member",
         "slack_dm": "Slack direct messages",
@@ -8595,29 +8625,29 @@
   },
   "sharedConversation": {
     "brand": "Moldy",
-    "headerCta": "Header CTA",
-    "eyebrow": "Eyebrow",
-    "history": "History",
-    "empty": "No items yet.",
+    "headerCta": "Create your own agent →",
+    "eyebrow": "Shared conversation",
+    "history": "Conversation history",
+    "empty": "No messages in this conversation yet.",
     "titleFallback": "Untitled conversation",
     "readingTime": {
-      "underOneMinute": "Under One Minute",
+      "underOneMinute": "Less than a minute to read",
       "minutes": "About {minutes} min read"
     },
     "footer": {
-      "title": "Footer",
+      "title": "Create your own AI agent",
       "description": "Build and share no-code agents with tools and skills in Moldy.",
-      "cta": "CTA",
-      "messageCount": "{count} messages",
-      "madeWith": "Made With"
+      "cta": "Get started with Moldy →",
+      "messageCount": "{count, plural, one {# message} other {# messages}}",
+      "madeWith": "Shared with Moldy"
     },
     "error": {
       "unavailable": "Could not load the shared conversation",
       "tryLater": "Check your connection and try again.",
       "retry": "Try again",
-      "title": "Error",
+      "title": "Shared conversation not found",
       "description": "The link may have expired or sharing may have been disabled. Ask the author for a new link.",
-      "home": "Home"
+      "home": "Back to home"
     }
   },
   "appSettings": {
@@ -9656,6 +9686,12 @@
         "label": "Use past conversations",
         "failed": "Could not save the setting."
       },
+      "gateReview": {
+        "title": "Review personal data detections",
+        "description": "You can mark detections in your own messages as correct or incorrect. Company admins see only counts and rates.",
+        "label": "Participate in reviews",
+        "failed": "Could not save your review preference. Try again."
+      },
       "conversationMessages": {
         "title": "Requests from other conversations",
         "description": "Let my conversations receive requests an agent sends from another conversation of mine. When off, my conversations take no such requests.",
@@ -9742,6 +9778,8 @@
       "title": "My Activity Log",
       "description": "Review changes, executions, failures, and denials tied to your account.",
       "adminTitle": "All Activity",
+      "downloadAgentRegister": "Download agent register (CSV)",
+      "agentRegisterFailed": "Could not download the agent register. Please try again.",
       "companyTitle": "Company audit log",
       "companyDescription": "Review activity and policy changes across this company.",
       "companyDenied": "Only company administrators and auditors can view the company audit log.",
@@ -10111,6 +10149,16 @@
     }
   },
   "credentials": {
+    "staleVersion": "This credential changed while you were editing it. Review the latest changes before saving again.",
+    "expiry": {
+      "label": "Key expiration date (optional)",
+      "none": "No expiration",
+      "help": "Leave blank for no expiration. Reminders start 30 days before expiry. The key works through the end of this date in UTC.",
+      "clear": "Clear date",
+      "save": "Save expiration date",
+      "saved": "Key expiration date saved",
+      "failed": "Could not save the expiration date"
+    },
     "personalAccount": {
       "badge": "Personal account",
       "hint": "Personal account credentials can't be shared with others or transferred to another owner."
@@ -10273,6 +10321,129 @@
     }
   },
   "usage": {
+    "activity": {
+      "title": "Usage for {org}",
+      "range": "Organization activity from {from} to {to}. Change the date range above.",
+      "tabs": {
+        "calls": "Model calls",
+        "attempts": "Attempts",
+        "tools": "Tools",
+        "approvals": "Approvals"
+      },
+      "error": "Could not load organization usage.",
+      "retry": "Retry",
+      "empty": "No activity to show for this period.",
+      "group": "Group calls by",
+      "groupBy": {
+        "purpose": "By purpose",
+        "model": "By model",
+        "day": "By day"
+      },
+      "total": "Organization total",
+      "note": "Private chats and room routing only contribute to the organization total. Costs from some features and from earlier versions have no recorded purpose. They appear as “No recorded purpose” and are not included in the call count. Calls without a known cost are shown separately from free calls.",
+      "unknown": "Unknown",
+      "unlisted": "Model unavailable",
+      "allErrors": "All attempts",
+      "more": "Load more",
+      "seconds": "{value, number} s",
+      "tier": "Tier {tier}",
+      "column": {
+        "purpose": "Purpose",
+        "model": "Model",
+        "day": "Date",
+        "calls": "Calls",
+        "sends": "Attempts",
+        "failed": "Failed sends",
+        "cost": "Known cost",
+        "unknownCost": "Unpriced calls",
+        "cached": "Cached tokens read",
+        "median": "Median latency",
+        "p95": "p95 latency",
+        "transport": "Transport",
+        "status": "Status",
+        "error": "Error type",
+        "http": "HTTP status",
+        "request": "Provider request ID",
+        "firstToken": "Time to first token",
+        "source": "Cost source",
+        "run": "Run ID",
+        "tool": "Tool",
+        "success": "Succeeded",
+        "refused": "Refused",
+        "unknown": "Unknown outcome",
+        "tier": "Risk tier",
+        "asked": "Requests",
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "rate": "Rejection rate",
+        "expired": "Expired",
+        "decision": "Median response time"
+      },
+      "purpose": {
+        "chat": "Chat",
+        "memory": "Memory",
+        "followup": "Follow-up",
+        "model_routing": "Model selection",
+        "memory_index": "Memory indexing",
+        "memory_search": "Memory search",
+        "image_description": "Image description",
+        "workflow_node": "Workflow step",
+        "workflow_edit": "Workflow editing",
+        "moderation": "Moderation",
+        "assistant": "Assistant",
+        "builder": "Agent builder",
+        "skill_builder": "Skill builder",
+        "skill_eval": "Skill evaluation",
+        "skill_eval_paid": "Paid skill evaluation",
+        "chat_lease": "Authorized chat",
+        "chat_refusal_retry": "Retry after refusal",
+        "trigger": "Trigger",
+        "api": "API",
+        "middleware": "Middleware",
+        "model_test": "Model test",
+        "list_models": "Model listing",
+        "credential_test": "Credential test",
+        "health_check": "Health check",
+        "unlisted": "No recorded purpose"
+      },
+      "errors": {
+        "connect": "Connection",
+        "server": "Provider server",
+        "timeout": "Timeout",
+        "rate_limit": "Rate limit",
+        "quota": "Quota",
+        "auth": "Authentication",
+        "model_gone": "Model unavailable",
+        "context": "Context length",
+        "bad_request": "Invalid request",
+        "refusal": "Refusal",
+        "partial": "Partial response",
+        "budget": "Budget",
+        "denied": "Permission denied",
+        "gateway": "Gateway",
+        "cancelled": "Canceled"
+      },
+      "status": {
+        "success": "Succeeded",
+        "failed": "Failed",
+        "cancelled": "Canceled",
+        "running": "In progress",
+        "unknown": "Unknown",
+        "completed": "Succeeded",
+        "canceled": "Canceled",
+        "conflict": "Unknown"
+      },
+      "transport": {
+        "direct": "Direct",
+        "agentgateway": "Gateway"
+      },
+      "source": {
+        "provider": "Provider",
+        "catalog": "Catalog",
+        "estimate": "Estimated",
+        "unknown": "Unknown"
+      }
+    },
     "memberBudget": {
       "lessThanCent": "Less than $0.01",
       "panelTitle": "Context and usage limits",
@@ -10446,6 +10617,8 @@
       "grantReceivedHidden": "Something was shared with you, but you can't open it right now",
       "triggerBlocked": "The {trigger} schedule stopped ({reason})",
       "credentialBalance": "The model provider account linked to {target} has insufficient credit. Check its billing settings.",
+      "credentialUnavailable": "The expiration date for this key is no longer available.",
+      "credentialExpiry": "{target} can be used through {date}. Replace it before it expires.",
       "ownerNeeded": "Someone asked you to reconnect {target}",
       "delegationBroken": "A connection of {target} broke ({reason})",
       "ownershipNew": "You are now the owner of {target}",

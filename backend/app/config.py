@@ -134,12 +134,12 @@ class Settings(AuthzSettings):
 
     mcp_connection_timeout: int = 10
     mcp_call_timeout: int = 60
-    tool_call_names_stored: bool = True
     mcp_read_only_trusted_origins: frozenset[HttpOrigin] = frozenset()
     tool_call_timeout: int = 30
     mcp_health_check_interval_minutes: int | None = None
 
     data_root: str = "./data"
+    audit_archive_dir: str = ""
     spend_journal_replica_dir: str = ""
 
     skill_storage_dir: str = "./data/skills"
@@ -175,7 +175,8 @@ class Settings(AuthzSettings):
     guardrail_pii_model_url: str = ""
     guardrail_pii_model_api_key: str = ""
     guardrail_pii_model_timeout_seconds: float = 15.0
-    guardrail_default_template: str = ""
+    guardrail_default_template: str = "kr-minimum"
+    conversation_gate_new_company_mode: Literal["off", "observe", "enforce"] = "observe"
     conversation_gate_ag_ui_max_bytes: int | None = Field(default=None, ge=1)
     conversation_gate_web_enabled: bool = True
     conversation_gate_web_default_enabled: bool = False
@@ -281,19 +282,10 @@ class Settings(AuthzSettings):
 
     mcp_runtime_url: str = ""
     mcp_runtime_token_secret: str = ""
-    connection_profiles_enabled: bool = True
     mcp_gateway_enabled: bool = True
     tool_search_enabled: bool = True
-    tool_gateway_executors: str = "mcp,http,builtin,workflow"
 
-    llm_route_health_enabled: bool = True
     llm_gateway_transport: Literal["direct", "agentgateway"] = "direct"
-    llm_gateway_callers: str = (
-        "followup,private_chat,room_router,memory,workflow_node,workflow_edit,model_routing,"
-        "memory_search,memory_index,image_description,moderation,model_test,list_models,"
-        "credential_test,health_check,builder,skill_builder,assistant,skill_eval,chat,trigger,"
-        "api,middleware,chat_refusal_retry,chat_lease,tool_description"
-    )
     llm_gateway_reserve: Literal["observe", "enforce"] = "enforce"
     llm_agentgateway_url: str = ""
     llm_authz_token_secret: str = ""
@@ -301,7 +293,6 @@ class Settings(AuthzSettings):
     llm_authz_host: str = "127.0.0.1"
     llm_authz_port: int = 8097
 
-    approval_grants_enforced: bool = True
     approval_ttl_minutes: int = Field(default=24 * 60, ge=5)
     approval_expiring_notice_minutes: int = Field(default=60, ge=1)
     trigger_min_interval_minutes: int = Field(default=15, ge=1)
@@ -409,8 +400,6 @@ class Settings(AuthzSettings):
     chat_archive_writes_enabled: bool = True
     child_tasks_enabled: bool = True
     prepared_run_lease_enabled: bool = True
-    prepared_mcp_discovery_server_timeout_seconds: float = 3.0
-    prepared_mcp_discovery_total_timeout_seconds: float = 5.0
     mcp_oauth_client_metadata_base_url: str = ""
     mcp_oauth_client_deployment: str = "default"
 
@@ -541,6 +530,7 @@ class Settings(AuthzSettings):
 
 _LANE_PATH_DEFAULTS: Final[dict[str, str]] = {
     "data_root": "backend/data",
+    "audit_archive_dir": "backend/data/audit-archive",
     "spend_journal_replica_dir": "backend/spend-replica",
     "skill_storage_dir": "backend/data/skills",
     "k_skill_sync_dir": "backend/data/upstreams/k-skill",
@@ -573,6 +563,8 @@ def _load_settings() -> Settings:
         raise RuntimeError("MOLDY_TEST_RUN_ROOT must be absolute")
     resolved_root = run_root.resolve()
     for field_name, relative_default in _LANE_PATH_DEFAULTS.items():
+        if field_name == "audit_archive_dir" and not configured.audit_archive_dir:
+            continue
         raw_value = (
             getattr(configured, field_name)
             if field_name in configured.model_fields_set

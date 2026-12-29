@@ -861,7 +861,6 @@ async def system_model_call(
     from app.llm_gateway.contracts import CallSpec
     from app.llm_gateway.credentials import (
         auxiliary_chat,
-        gateway_enabled,
         system_catalog_model,
         system_route,
     )
@@ -869,8 +868,7 @@ async def system_model_call(
 
     async with platform_session("system_llm.resolve", maker=async_session) as db:
         resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
-        enabled = gateway_enabled("memory", resolved.provider)
-        catalog = await system_catalog_model(db, context.tenant_id, resolved) if enabled else None
+        catalog = await system_catalog_model(db, context.tenant_id, resolved)
         route = system_route(resolved, catalog)
     spec = CallSpec(
         "memory",
@@ -882,7 +880,7 @@ async def system_model_call(
     )
 
     async def call(system: str, user: str) -> tuple[str, int, int]:
-        async with auxiliary_chat(spec, route, enabled=enabled) as model:
+        async with auxiliary_chat(spec, route) as model:
             reply = await model.ainvoke([SystemMessage(content=system), HumanMessage(content=user)])
         usage = getattr(reply, "usage_metadata", None) or {}
         content = reply.content if isinstance(reply.content, str) else json.dumps(reply.content)
@@ -893,7 +891,7 @@ async def system_model_call(
         )
 
     call.model_name = resolved.model_name
-    call.gateway_booked = enabled
+    call.gateway_booked = resolved.provider != "e2e_scripted"
     return call
 
 

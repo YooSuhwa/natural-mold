@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from langchain_core.messages import BaseMessage, HumanMessage, convert_to_messages
 from langgraph.types import Overwrite
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.guardrails.actions import Decision
-from app.guardrails.detectors import mask_secret_spans
+from app.guardrails.detectors import mask_secret_spans, secret_argument, secret_field
 from app.guardrails.events import EventLog, RunScope, parse_uuid
 from app.guardrails.history import current_inputs, message_texts, rebuild
 from app.guardrails.rules import RuleSet, Stage
@@ -39,6 +40,47 @@ def checkpoint_refusal(
     return list(dict.fromkeys(ids)), tuple(decisions)
 
 
+def _blocking_stage(rules: RuleSet) -> Stage | None:
+    stages: tuple[Stage, ...] = ("input", "llm_send")
+    for stage in stages:
+        rule = rules.rule_for("SECRET", "common", stage)
+        if rule and rule.action == "block":
+            return stage
+    return None
+
+
+async def require_unattended_input(
+    db: AsyncSession, tenant_id: UUID, recipients: set[UUID | None], value: object
+) -> None:
+    """Reject before acknowledging an asynchronous API request or webhook."""
+    from app.exceptions import AppError
+    from app.guardrails.policy import resolve
+
+    pending: list[tuple[tuple[object, ...], object]] = [((), value)]
+    while pending:
+        path, item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(((*path, key), part) for key, part in item.items())
+        elif isinstance(item, list):
+            pending.extend((path, part) for part in item)
+        elif isinstance(item, str):
+            if secret_argument(path, item) or mask_secret_spans(item) != item:
+                break
+        elif (
+            isinstance(item, int | float)
+            and not isinstance(item, bool)
+            and any(secret_field(key) for key in path)
+            and (item >= 1000 or secret_field(path[-1]))
+        ):
+            break
+    else:
+        return
+    for agent_id in recipients:
+        rules = await resolve(db, tenant_id, agent_id, "standard")
+        if rules and _blocking_stage(rules) is not None:
+            raise AppError("guardrail_blocked", "가드레일 정책에 따라 실행을 멈췄습니다.", 422)
+
+
 async def protect_checkpoint_input(cfg: AgentConfig, payload: Any, run_id: str | None) -> Any:
     """Keep graph IDs, prior branch history and reducer operations intact.
 
@@ -56,12 +98,8 @@ async def protect_checkpoint_input(cfg: AgentConfig, payload: Any, run_id: str |
     rules = effective_rules(cfg)
     if rules is None:
         return payload
-    stages: tuple[Stage, ...] = ("input", "llm_send")
-    for stage in stages:
-        rule = rules.rule_for("SECRET", "common", stage)
-        if rule and rule.action == "block":
-            break
-    else:
+    stage = _blocking_stage(rules)
+    if stage is None:
         return payload
     start = len(messages) - 1 if isinstance(channel, Overwrite) else 0
     updated = list(messages)

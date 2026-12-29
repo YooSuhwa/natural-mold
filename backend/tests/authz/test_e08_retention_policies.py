@@ -102,6 +102,28 @@ async def test_out_of_range_periods_are_422(client: AsyncClient) -> None:
         assert response.status_code == 422, field
 
 
+async def test_audit_and_conversation_retention_limits_are_independent(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_company_admin(db)
+    for days in (89, 3651):
+        response = await _put(client, {**APPROVAL, "audit_retention_days": days}, POLICIES)
+        assert response.status_code == 422
+    assert (await client.get(POLICIES)).json()["audit_retention_days"] == 365
+    updated = await _put(client, {**APPROVAL, "audit_retention_days": 3650}, POLICIES)
+    assert updated.status_code == 200, updated.text
+    assert (await client.get(RETENTION)).json()["conversation_days"] is None
+    for days in (29, 3651):
+        invalid = await _put(client, {**DEFAULTS, "conversation_days": days})
+        assert invalid.status_code == 422
+    saved = await _put(client, {**DEFAULTS, "conversation_days": 3650, "confirm": True})
+    assert saved.status_code == 200, saved.text
+    assert (await client.get(RETENTION)).json()["conversation_days"] == 3650
+    legacy = await _put(client, {**APPROVAL}, POLICIES)
+    assert legacy.status_code == 200, legacy.text
+    assert (await client.get(POLICIES)).json()["audit_retention_days"] == 3650
+
+
 async def test_company_audit_retention_shortening_needs_confirmation(
     client: AsyncClient, db: AsyncSession
 ) -> None:

@@ -102,6 +102,23 @@ describe('ScheduleRunList', () => {
     expect(screen.getByText(en)).toBeInTheDocument()
   })
 
+  it('points at the prompt when the policy refused it', () => {
+    const refused = {
+      reasonCode: 'guardrail_blocked',
+      error: '보호 정책에 따라 처리할 수 없습니다.',
+    }
+    const korean = render(<TriggerFailure {...refused} />)
+    expect(screen.getByText(/프롬프트에서 개인정보나 비밀번호를 빼 주세요/)).toBeInTheDocument()
+    korean.unmount()
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <TriggerFailure {...refused} />
+      </NextIntlClientProvider>,
+    )
+    expect(screen.getByText(/from the schedule's prompt/)).toBeInTheDocument()
+  })
+
   it('shows no failure text for a run that worked', () => {
     render(list({ status: 'success', error_message: null }))
     expect(screen.getByText('성공')).toBeInTheDocument()

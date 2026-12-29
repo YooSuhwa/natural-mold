@@ -20,8 +20,10 @@ from app.authz.error_codes import authorization_error
 from app.authz.resource_lifecycle import on_resource_created, on_resource_deleted
 from app.credentials import tenant_encryption
 from app.credentials.allowed_hosts import default_allowed_hosts
+from app.credentials.expiry_notices import remind_if_due
+from app.credentials.mutation_scope import accept_credential_version
 from app.credentials.registry import registry
-from app.credentials.service import write_audit_log
+from app.credentials.service import key_expiry, write_audit_log
 from app.exceptions import AppError
 from app.llm_gateway.registry import require_unused
 from app.models.credential import Credential
@@ -52,6 +54,7 @@ def credential_view(credential: Credential, tenant: Tenant) -> TenantCredentialV
         name=credential.name,
         field_keys=tuple(credential.field_keys or ()),
         status=credential.status,
+        expires_on=credential.expires_on,
         allowed_org_ids=sorted(designated),
         created_at=credential.created_at,
         updated_at=credential.updated_at,
@@ -77,7 +80,10 @@ async def list_company_credentials(
 
 async def _company_credential(db: AsyncSession, tenant: Tenant, credential_id: UUID) -> Credential:
     found = await db.scalar(
-        _company_rows(tenant.id).where(Credential.id == credential_id).with_for_update()
+        _company_rows(tenant.id)
+        .where(Credential.id == credential_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if found is None:
         raise authorization_error("not_found")
@@ -142,6 +148,7 @@ async def create_company_credential(
         tenant_id=tenant.id,
         scope="tenant",
         definition_key=payload.definition_key,
+        expires_on=key_expiry(payload.definition_key, payload.expires_on),
         allowed_hosts=default_allowed_hosts(payload.definition_key),
         name=payload.name,
         is_shared=False,
@@ -157,11 +164,15 @@ async def create_company_credential(
         actor_user_id=mutation.actor.id,
         action="create",
         source=_SOURCE,
-        metadata={"definition_key": credential.definition_key},
+        metadata={
+            "definition_key": credential.definition_key,
+            "expires_on": credential.expires_on.isoformat() if credential.expires_on else None,
+        },
     )
     created = await on_resource_created(mutation.db, credential, mode=mutation.authz.mode)
     tenant.settings = with_designation(tenant.settings, CREDENTIAL_ORGS_KEY, credential.id, orgs)
     await _audit(mutation, tenant, credential, audit_actions.TENANT_CREDENTIAL_CREATE, orgs)
+    await remind_if_due(mutation.db, credential)
     view = credential_view(credential, tenant)
     await commit_company_change(mutation, tenant, "credential", credential.id, created)
     await request_checks_after_change(mutation.db, tenant_id=tenant.id, credential_id=credential.id)
@@ -173,14 +184,20 @@ async def update_company_credential(
     tenant_id: UUID,
     credential_id: UUID,
     payload: TenantCredentialUpdate,
+    *,
+    if_match: str | None,
 ) -> TenantCredentialView:
     tenant = (await lock_for_write(mutation, tenant_id)).tenant
     credential = await _company_credential(mutation.db, tenant, credential_id)
+    accept_credential_version(credential, if_match)
+    before = credential.expires_on.isoformat() if credential.expires_on else None
     if payload.status == "disabled":
         _require_unused(tenant, credential)
     if credential.definition_key == "tavily" and payload.data is not None:
         _check_key(payload.data)
     changed = sorted(payload.model_fields_set)
+    if "expires_on" in payload.model_fields_set:
+        credential.expires_on = key_expiry(credential.definition_key, payload.expires_on)
     if payload.name is not None:
         credential.name = payload.name
     if payload.status is not None:
@@ -202,10 +219,22 @@ async def update_company_credential(
         actor_user_id=mutation.actor.id,
         action="update",
         source=_SOURCE,
-        metadata={"changed_fields": changed},
+        metadata={
+            "changed_fields": changed,
+            "expires_on_before": before,
+            "expires_on": credential.expires_on.isoformat() if credential.expires_on else None,
+        },
     )
-    await _audit(mutation, tenant, credential, audit_actions.TENANT_CREDENTIAL_UPDATE, orgs)
+    await _audit(
+        mutation,
+        tenant,
+        credential,
+        audit_actions.TENANT_CREDENTIAL_UPDATE,
+        orgs,
+        expires_on_before=before,
+    )
     await mutation.db.flush()
+    await remind_if_due(mutation.db, credential)
     view = credential_view(credential, tenant)
     await commit_company_change(mutation, tenant, "credential", credential.id)
     await request_checks_after_change(mutation.db, tenant_id=tenant.id, credential_id=credential.id)
@@ -235,10 +264,14 @@ async def _audit(
     credential: Credential,
     action: str,
     orgs: list[UUID] | None,
+    *,
+    expires_on_before: str | None = None,
 ) -> None:
     metadata = {
         "definition_key": credential.definition_key,
         "allowed_org_ids": None if orgs is None else [str(org) for org in orgs],
+        "expires_on_before": expires_on_before,
+        "expires_on": credential.expires_on.isoformat() if credential.expires_on else None,
     }
     target = ("credential", credential.id, credential.name)
     await record(mutation, tenant, action, target, metadata)

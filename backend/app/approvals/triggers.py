@@ -11,8 +11,9 @@ its invoke returns with the graph paused on an approval:
    ``failed``; an expired request is ``failed`` with ``approval_expired``). A resumed run that
    stops for another approval keeps the schedule run waiting.
 4. ``abandon``: a request retired without a decision (an emergency stop, arguments that
-   changed) resumes nothing; once no request of the schedule run is pending, it ends
-   ``failed`` with the retirement reason instead of blocking the schedule forever.
+   changed) or expired when the run could not go on resumes nothing; once no request of the
+   schedule run is pending, it ends ``failed`` with that reason instead of blocking the
+   schedule forever.
 """
 
 from __future__ import annotations
@@ -105,7 +106,7 @@ async def settle(run_id: uuid.UUID, status: str, context: OrgContext) -> None:
 
 
 async def abandon(tenant: TenantScoped, request_ids: Iterable[uuid.UUID]) -> None:
-    """End the waiting schedule runs whose requests were all retired without a decision."""
+    """End the waiting schedule runs whose requests all ended and resumed nothing."""
     async with tenant_session(tenant, maker=async_session) as db:
         rows = list(
             (
@@ -113,7 +114,7 @@ async def abandon(tenant: TenantScoped, request_ids: Iterable[uuid.UUID]) -> Non
                     select(ApprovalRequest).where(
                         ApprovalRequest.id.in_(list(request_ids)),
                         ApprovalRequest.trigger_run_id.is_not(None),
-                        ApprovalRequest.status == "canceled",
+                        ApprovalRequest.status.in_(("canceled", "expired")),
                     )
                 )
             ).scalars()
@@ -130,7 +131,7 @@ async def abandon(tenant: TenantScoped, request_ids: Iterable[uuid.UUID]) -> Non
                 trigger_run,
                 row.conversation_id,
                 outcome="failed",
-                error=f"approval {reason}",
+                error=reason if row.status == "expired" else f"approval {reason}",
                 reason_code=reason,
             )
 

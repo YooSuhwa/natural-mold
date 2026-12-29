@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.guarded_arguments import argument_proof, reapproval_args
 from app.approvals.service import digest
-from app.config import settings
 from app.models.approval_grant import ApprovalGrant
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
@@ -151,7 +150,7 @@ async def authorize(
     if grant is None:
         if target.connection_changed(ctx):
             return Authorization(target, reask="account_changed")
-        if policy.requires_approval and settings.approval_grants_enforced:
+        if policy.requires_approval:
             return Authorization(target, reask="approval_required")
     elif grant.status not in {"approved", "edited"}:
         return Authorization(target, refusal="approval_unavailable")
@@ -162,7 +161,7 @@ async def authorize(
             "account_changed" if target.connection_changed(ctx) else _changed(grant, target, hashed)
         )
     if preview:
-        return Authorization(target, reask=reason if settings.approval_grants_enforced else None)
+        return Authorization(target, reask=reason)
     if reason and grant is not None:
         await db.execute(
             update(ApprovalGrant)
@@ -172,9 +171,7 @@ async def authorize(
             )
             .values(status="invalidated", invalid_reason=reason)
         )
-        if settings.approval_grants_enforced:
-            return Authorization(target, reask=reason)
-        grant = None
+        return Authorization(target, reask=reason)
     if max_calls_per_minute is not None and not await reserve_window(
         db, run.tenant_id, run.user_id, tool.resource_key, max_calls_per_minute
     ):
@@ -191,7 +188,7 @@ async def authorize(
         args_digest=hashed,
         target=target,
     )
-    if not used and settings.approval_grants_enforced:
+    if not used:
         return Authorization(target, refusal="approval_unavailable")
     return Authorization(target, used)
 

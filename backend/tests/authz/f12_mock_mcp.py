@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+SYNTHETIC_AGENT = "77777777-7777-4777-a777-777777777777"
 SERVER_URL = "https://mcp.example.test/mcp"
 CallReply = Callable[[httpx.Request], httpx.Response | None]
 
@@ -75,11 +76,33 @@ class MockMcpServer:
                 timeout=options.get("timeout") or httpx.Timeout(5.0),
             )
 
-        from app.config import settings
+        from app.tool_gateway import dispatch, gateway
+        from app.tool_gateway.executors.mcp_target import McpTarget
 
-        monkeypatch.setattr(
-            settings, "tool_gateway_executors", settings.tool_gateway_executors.replace("mcp", "")
-        )
+        available = McpTarget.available
+        check = gateway.execution_refusal
+        begin = dispatch.begin_dispatch
+
+        async def current(target: McpTarget, descriptor: Any) -> bool:
+            if str(target.agent_id) == SYNTHETIC_AGENT:
+                return True
+            return await available(target, descriptor)
+
+        async def refusal(ctx: Any, call: Any, session: Any = None) -> str | None:
+            if ctx.agent_id == SYNTHETIC_AGENT and call.descriptor.executor == "mcp":
+                return None
+            return await check(ctx, call, session)
+
+        async def approved(
+            ctx: Any, call: Any, session: Any = None, **options: Any
+        ) -> dispatch.Dispatch:
+            if ctx.agent_id == SYNTHETIC_AGENT and call.descriptor.executor == "mcp":
+                return dispatch.Dispatch()
+            return await begin(ctx, call, session, **options)
+
+        monkeypatch.setattr(dispatch, "begin_dispatch", approved)
+        monkeypatch.setattr(McpTarget, "available", current)
+        monkeypatch.setattr(gateway, "execution_refusal", refusal)
         monkeypatch.setattr("app.mcp.sdk.outbound_http_client", client)
 
     def calls(self, method: str) -> int:
@@ -94,6 +117,14 @@ def status(code: int, challenge: str | None = None) -> CallReply:
 def mcp_config(**overrides: Any) -> dict[str, Any]:
     config: dict[str, Any] = {
         "definition_key": "mcp",
+        "agent_id": SYNTHETIC_AGENT,
+        "mcp_tool_id": "88888888-8888-4888-a888-888888888888",
+        "mcp_approved_definition": {
+            "description": "post"
+            if overrides.get("mcp_tool_name", "post_message") == "post_message"
+            else "read",
+            "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}},
+        },
         "name": "post_message",
         "mcp_server_url": SERVER_URL,
         "mcp_server_id": "11111111-1111-1111-1111-111111111111",

@@ -120,6 +120,7 @@ async def work(worker: Worker) -> None:
     await worker.drain()
 
 
+@pytest.mark.usefixtures("each_company")
 async def test_an_inbox_decision_is_recorded_here_and_resumed_by_the_worker(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

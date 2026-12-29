@@ -303,8 +303,11 @@ async def test_an_emergency_stop_ends_the_waiting_api_run(client, db, monkeypatc
     assert "emergency_stop" in done["error"]["message"]
 
 
+@pytest.mark.parametrize(
+    ("ended", "reason"), [("canceled", "arguments_changed"), ("expired", "approval_expired")]
+)
 async def test_a_request_with_another_pending_one_keeps_the_run_waiting(
-    client, db, monkeypatch
+    client, db, monkeypatch, ended: str, reason: str
 ) -> None:
     body, _headers, _seen = await _wait(client, db, monkeypatch)
     first = await _request()
@@ -319,7 +322,7 @@ async def test_a_request_with_another_pending_one_keeps_the_run_waiting(
         )
         row = await check.get(ApprovalRequest, first.id)
         assert row is not None
-        row.status, row.reason = "canceled", "arguments_changed"
+        row.status, row.reason = ended, reason
         await check.commit()
 
     await api_runs.abandon(CONTEXT, [first.id])

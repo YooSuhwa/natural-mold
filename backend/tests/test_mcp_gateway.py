@@ -137,7 +137,7 @@ def test_off_means_a_direct_transport(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_an_agent_connection_may_call_only_the_tools_the_run_selected() -> None:
-    from app.agent_runtime.mcp_tool_loader import _plan_mcp_servers, server_transport
+    from app.tool_gateway.executors.mcp_connection import connection_for, server_transport
 
     user = str(uuid.uuid4())
     configs = [
@@ -149,13 +149,13 @@ def test_an_agent_connection_may_call_only_the_tools_the_run_selected() -> None:
         }
         for name in ("send", "search")
     ]
-    [config] = _plan_mcp_servers(configs).servers.values()
-    built = server_transport(config)
-    relay_auth = built.auth
-    claims, upstream = _open(relay_auth._relay.token())
-
-    assert upstream["tools"] == ["search", "send"]
-    assert claims["sub"] == user
+    for selected in configs:
+        name = selected["mcp_tool_name"]
+        config = connection_for(selected, tools=[name])
+        built = server_transport(config)
+        claims, upstream = _open(built.auth._relay.token())
+        assert upstream["tools"] == [name]
+        assert claims["sub"] == user
 
 
 async def test_oauth_metadata_of_an_mcp_server_is_read_through_the_gateway(

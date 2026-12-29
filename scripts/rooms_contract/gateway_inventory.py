@@ -29,6 +29,13 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_run_queue_persistence:enqueue_input_with_result",
     },
     "GateScope": {
+        "agent_api/run_acceptance:create_run_row",
+        "agent_runtime/trigger_execution_claim:claim_trigger_run",
+        "services/conversation_run_steer_rollover:queue_at_end",
+        "services/independent_jobs:persist_authorized_job",
+        "team/access:screen_message",
+        "workflows/agent_step:prepare",
+        "workflows/runner:_checked_inputs",
         "conversation_gate/web_changes:CheckedChange.verify",
         "conversation_gate/web_changes:_inspect",
         "conversation_gate/web_changes:prepare_change",
@@ -38,8 +45,10 @@ EXPECTED: dict[str, set[str]] = {
         "services/agent_execution_acceptance:_preview_value",
     },
     "product_path_integrated": {
+        "conversation_gate/ingress:admit_input",
         "conversation_gate/ingress:_compatibility_available",
         "conversation_gate/policy:GatePolicy.path_status",
+        "conversation_gate/policy:new_company_gate_settings",
         "conversation_gate/room_text:room_text_commands_available",
         "services/conversation_gate_admin:update",
         "services/conversation_gate_preview:preview",
@@ -57,9 +66,11 @@ EXPECTED: dict[str, set[str]] = {
     },
     "validate_proof": {
         "conversation_gate/ingress:require_admitted",
+        "conversation_gate/observations:record_input",
         "guardrails/pinning:pin_admission_guardrails",
     },
     "recheck_web_versions": {
+        "conversation_runs/inbox:_post_agent_input",
         "services/conversation_run_queue_persistence:enqueue_input_with_result",
     },
     "require_gate_capable_workers": {
@@ -360,6 +371,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_result_release_access:authorize_room_publish",
     },
     "read_room_publication_policy": {
+        "security/ag_ui_delivery_envelope:_delivery_policy",
         "agent_runtime/room_peer_tool:peer_targets",
         "agent_runtime/room_peer_tool:RoomPeerTool.for_config.ask",
         "agent_runtime/room_news_access:_candidate",

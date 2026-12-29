@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.protocol_usage_normalization import MAX_STORED_TOKENS, storable_cost
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command
+from app.models.execution_contract import ExecutionRequest
 from app.models.model import Model
 from app.models.room_router_call import RoomRouterCall
 from app.models.room_work import RoomRequest
@@ -95,7 +96,6 @@ async def settle_room_router_call(
     call_id: UUID,
     prompt_tokens: int | None,
     completion_tokens: int | None,
-    gateway_booked: bool = False,
 ) -> bool:
     """Settle an incurred call in the caller's transaction, even after membership changes."""
     measured = (
@@ -120,7 +120,17 @@ async def settle_room_router_call(
     )
     if charge is None:
         return False
-    if gateway_booked or not measured or prompt_tokens is None or completion_tokens is None:
+    if not measured or prompt_tokens is None or completion_tokens is None:
+        return True
+    gateway_call = await db.scalar(
+        select(ExecutionRequest.request_id).where(
+            ExecutionRequest.request_id == call_id,
+            ExecutionRequest.tenant_id == context.tenant_id,
+            ExecutionRequest.org_id == context.org_id,
+            ExecutionRequest.source_kind == "llm_call",
+        )
+    )
+    if gateway_call is not None:
         return True
     price = None
     if (charge.input_rate is not None or charge.output_rate is not None) and (

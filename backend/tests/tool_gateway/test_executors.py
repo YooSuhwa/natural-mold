@@ -383,7 +383,7 @@ async def test_page_text_does_not_control_the_execution_outcome(
 
 
 @pytest.mark.parametrize("kind", ["http", "builtin", "workflow"])
-async def test_each_executor_can_be_rolled_back_separately(
+async def test_retired_executor_setting_cannot_restore_direct_execution(
     monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     from app.config import settings
@@ -402,10 +402,11 @@ async def test_each_executor_can_be_rolled_back_separately(
         }
 
     assert all(isinstance(tool, GatewayTool) for tool in tools().values())
-    other = set(settings.tool_gateway_executors.split(",")) - {kind}
-    monkeypatch.setattr(settings, "tool_gateway_executors", ",".join(sorted(other)))
+    monkeypatch.setenv("TOOL_GATEWAY_EXECUTORS", kind)
+    assert not hasattr(type(settings)(), "tool_gateway_executors")
     for key, selected in tools().items():
-        assert selected and isinstance(selected, GatewayTool) == (key != kind)
+        assert isinstance(selected, GatewayTool)
+        assert selected.descriptor.executor == key
 
 
 async def test_trial_recovers_only_after_the_policy_can_be_checked(

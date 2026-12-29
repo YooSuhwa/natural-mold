@@ -6,9 +6,11 @@ import pytest
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.config import settings
+from app.llm_gateway import adapters
 from app.skills.intake import agent_transport
 from app.skills.intake.agent_messages import request_body
 from app.skills.intake.agent_transport import PreparationError, prepare_call
+from tests.skill_intake.send_paths import unrecorded_guard
 from tests.skill_intake.test_agent_caller import SLOT
 from tests.skill_intake.test_agent_caller import job as job
 from tests.skill_intake.test_agent_charges import ORIGIN, ROUTE
@@ -93,12 +95,12 @@ async def test_changed_inclusive_fee_ceiling_prevents_grant_and_http(monkeypatch
     def unexpected(**_):
         pytest.fail("수수료 포함 상한이 바뀌었는데 HTTP 전송을 시작했습니다.")
 
-    monkeypatch.setattr(agent_transport, "outbound_http_client", unexpected)
+    monkeypatch.setattr(adapters, "outbound_http_client", unexpected)
     monkeypatch.setattr(settings, "skill_agent_evaluation_litellm_call_max_usd", amount)
     with pytest.raises(PreparationError, match="evaluation_changed"):
         prepare(route)
     with pytest.raises(PreparationError, match="evaluation_changed"):
-        await pending.send(api_key="synthetic", timeout_seconds=30)
+        await pending.send(unrecorded_guard(route))
 
 
 def test_grade_and_inherited_execution_fee_have_independent_contracts(monkeypatch):
@@ -215,7 +217,7 @@ async def test_unquoted_direct_charge_stays_pending_even_with_a_readable_answer(
         transport = httpx.MockTransport(lambda _: httpx.Response(200, json=data | extra))
         return httpx.AsyncClient(transport=transport)
 
-    monkeypatch.setattr(agent_transport, "outbound_http_client", client)
-    reply = await prepare(route).send(api_key="synthetic", timeout_seconds=30)
+    monkeypatch.setattr(adapters, "outbound_http_client", client)
+    reply = await prepare(route).send(unrecorded_guard(route))
     assert reply.reason_code == "provider_unknown"
     assert reply.cost_usd is None and reply.message is None
