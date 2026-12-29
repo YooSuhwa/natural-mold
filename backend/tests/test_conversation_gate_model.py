@@ -454,6 +454,59 @@ async def test_web_attachment_content_and_name_are_masked_before_model_and_stora
 
 
 @pytest.mark.parametrize("action", ["redact", "block"])
+async def test_an_image_reaches_every_model_call_of_a_protected_run(
+    tmp_path: Any, action: Any
+) -> None:
+    from PIL import Image
+
+    from app.agent_runtime.attachment_inputs import (
+        ATTACHMENT_REFS_KEY,
+        AttachmentFile,
+        AttachmentInputMiddleware,
+        AttachmentInputs,
+        attachment_ref,
+    )
+
+    @tool
+    async def look_up() -> str:
+        """Look up a public fact."""
+        return "public fact"
+
+    path = tmp_path / "pic.png"
+    Image.new("RGB", (5, 5)).save(path)
+    file = AttachmentFile(str(uuid4()), "pic.png", "image/png", path)
+    ref = attachment_ref(
+        attachment_id=file.id, filename=file.filename, mime_type=file.mime_type, form="image"
+    )
+    model = _RecordingModel(
+        responses=[
+            AIMessage(content="", tool_calls=[{"name": "look_up", "id": "look-up", "args": {}}]),
+            AIMessage(content="done"),
+            AIMessage(content="again"),
+        ]
+    )
+    graph = _build_agent(
+        model,
+        [look_up],
+        "System",
+        middleware=[AttachmentInputMiddleware(AttachmentInputs({file.id: file}, True))],
+        conversation_gate=replace(POLICY, surface="web_chat", action=action),
+        checkpointer=InMemorySaver(),
+    )
+    config = _config()
+    first = HumanMessage(id="first", content="read", additional_kwargs={ATTACHMENT_REFS_KEY: [ref]})
+    state = await graph.ainvoke({"messages": [first]}, config, durability="sync")
+    assert state["messages"][-1].content == "done"
+    follow = HumanMessage(id="follow", content="continue")
+    state = await graph.ainvoke({"messages": [follow]}, config, durability="sync")
+    assert state["messages"][-1].content == "again"
+    assert model.seen
+    for messages in model.seen:
+        asked = next(m for m in messages if isinstance(m, HumanMessage))
+        assert "image" in [block["type"] for block in asked.content if isinstance(block, dict)]
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
 async def test_a_searched_tool_runs_in_a_protected_conversation(action: Any) -> None:
     from app.agent_runtime.runtime.middleware_slots import place_tool_search
     from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
