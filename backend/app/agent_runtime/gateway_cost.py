@@ -3,12 +3,13 @@
 Headers are read here and never copied into chat traces.
 """
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Final
 
 import httpx
 import openai
@@ -18,11 +19,24 @@ from langchain_openai import ChatOpenAI
 from pydantic import Field
 
 from app.agent_runtime.tool_choice import OptionalToolChoice
+from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
+
+_FALLBACKS: Final = re.compile(r"[1-9][0-9]{0,2}")
+_MODEL_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,99}")
+_ADDRESS: Final = re.compile(
+    r"://|(?:^|[/@])(?:(?:[\w-]+\.)+[A-Za-z]{2,}|\d+(?:\.\d+){3}|[\w-]+(?=:\d{2,5}(?:/|$)))"
+    r"(?::\d+)?(?:/|$)"
+)
+_RANDOM_KEY: Final = re.compile(r"[A-Za-z0-9]{20}|AIza[\w-]{35}")
 
 
 @dataclass
 class GatewayReceipt:
+    """``answered_by`` is the model that replaced the one asked for, if its name can be kept."""
+
     cost: Decimal | None = None
+    fell_back: bool = False
+    answered_by: str | None = None
 
 
 _current: ContextVar[GatewayReceipt | None] = ContextVar("gateway_receipt", default=None)
@@ -44,6 +58,25 @@ async def observe_gateway_cost(response: httpx.Response) -> None:
         return
     value = response.headers.get("x-litellm-response-cost")
     receipt.cost = _price(value)
+    if _FALLBACKS.fullmatch(response.headers.get("x-litellm-attempted-fallbacks", "")):
+        receipt.fell_back = True
+        receipt.answered_by = _model_name(response)
+
+
+def _model_name(response: httpx.Response) -> str | None:
+    """The header is the gateway's own text, so a name that could hide an address or a key is not
+    kept."""
+    name = response.headers.get("x-litellm-model-group", "")
+    key = response.request.headers.get("authorization", "").rpartition(" ")[2]
+    if (
+        not _MODEL_NAME.fullmatch(name)
+        or _ADDRESS.search(name)
+        or _RANDOM_KEY.search(name)
+        or any(pattern.search(name.encode()) for pattern in SECRET_CONTENT_PATTERNS)
+        or (key and key in name)
+    ):
+        return None
+    return name
 
 
 def _price(value: object) -> Decimal | None:

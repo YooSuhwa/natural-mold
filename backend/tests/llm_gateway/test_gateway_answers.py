@@ -1,20 +1,24 @@
-"""A gateway may answer with a stored answer."""
+"""A gateway may answer with a stored answer or with another model."""
 
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
 import httpx
 import pytest
 
+from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.chat_recovery.fence import claim_run_owner, run_fence_scope
+from app.llm_gateway.contracts import Route, Usage
 from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_fork_branch import FORK_SELECTION_KEY
 from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
-from tests.llm_gateway.fakes import ANSWERS, frame
+from tests.llm_gateway.fakes import ANSWERS, Notes, frame, model
 
 GATEWAY = "https://gateway.example.test/v1"
 OPENAI = "https://api.openai.com/v1"
@@ -137,3 +141,130 @@ async def test_the_field_is_added_to_what_the_request_already_carries(
                 again = [await ask(), await ask(extra_body=kept)]
     assert again == [body | {"cache": {"no-cache": True}} for body in plain]
     assert plain[0]["output_config"] and plain[1]["metadata"] == kept["metadata"]
+
+
+KEY = "gateway-key-4821"
+
+
+async def _answered_by(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    headers: dict[str, str],
+    *,
+    ending: str,
+) -> tuple[Usage | None, str]:
+    """The usage on record and the log after a gateway answered with these headers."""
+
+    def respond(_: httpx.Request) -> httpx.Response:
+        if ending == "whole":
+            return httpx.Response(200, headers=headers, json=ANSWERS["openai"]("답"))
+        usage = {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14}
+        billed = frame() | {"choices": [], "usage": usage}
+        if ending == "stream":
+            return _stream(frame("답"), billed, headers=headers)
+        broken = {"error": {"message": "overloaded", "code": 503}}
+        return _stream(frame("답"), billed, broken, headers=headers)
+
+    notes = Notes()
+    target = Route("openai_compatible", ASKED, KEY, GATEWAY)
+    with (
+        caplog.at_level(logging.INFO),
+        one_wire_for_both_paths(monkeypatch, respond),
+        pytest.raises(PartialModelStreamError) if ending == "cut" else nullcontext(),
+    ):
+        chat = model(ledger=notes, route_=target)
+        if ending == "whole":
+            await chat.ainvoke("오늘 할 일은?")
+        else:
+            async for _ in chat.astream("오늘 할 일은?"):
+                pass
+    return notes.closed[-1].usage, caplog.text
+
+
+every_ending = pytest.mark.parametrize("ending", ["whole", "stream", "cut"])
+
+
+@every_ending
+async def test_the_model_that_answered_instead_is_on_record(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, ending: str
+) -> None:
+    headers = {
+        "x-litellm-attempted-fallbacks": "2",
+        "x-litellm-model-group": "vertex/gemini-3.8-flash",
+    }
+    usage, log = await _answered_by(monkeypatch, caplog, headers, ending=ending)
+    assert usage and usage.response_model == "vertex/gemini-3.8-flash"
+    assert "answered with another model" in log and "model=vertex/gemini-3.8-flash" in log
+
+
+@every_ending
+@pytest.mark.parametrize("tried", [None, "0", "many", "-1", "1" * 400])
+async def test_an_answer_of_the_model_that_was_asked_is_not_a_replacement(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    ending: str,
+    tried: str | None,
+) -> None:
+    headers = {"x-litellm-model-group": "other-model"}
+    if tried is not None:
+        headers["x-litellm-attempted-fallbacks"] = tried
+    usage, log = await _answered_by(monkeypatch, caplog, headers, ending=ending)
+    assert usage and usage.response_model != "other-model"
+    assert "another model" not in log
+
+
+@every_ending
+@pytest.mark.parametrize(
+    "name",
+    [
+        "https://internal.example.test/v1",
+        "internal.example.test",
+        "model@internal.example.test",
+        "openai/internal.example.test:4000/gpt",
+        "10.1.2.3",
+        "10.1.2.3:4000",
+        "gateway:4000",
+        "sk-proj-Ab3dE6gH9-K2mN5pQ8rS1t-4vW7xY0z",
+        f"AIza{'b7Q_-' * 7}",
+        f"AKIA{'2B3C' * 4}",
+        f"model-{KEY}",
+        "model name with spaces",
+        "m" * 101,
+        "",
+    ],
+)
+async def test_an_address_or_a_key_in_the_name_is_not_kept(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, ending: str, name: str
+) -> None:
+    headers = {"x-litellm-attempted-fallbacks": "1", "x-litellm-model-group": name}
+    usage, log = await _answered_by(monkeypatch, caplog, headers, ending=ending)
+    assert "answered with another model" in log and "model=unreadable" in log
+    assert usage and (not name or (usage.response_model != name and name not in log))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "gemini-3.8-flash",
+        "claude-sonnet-5-5",
+        "bedrock/us.anthropic.claude-sonnet-5-5-v1:0",
+        "ollama/llama3.3:70b",
+        "openai/gpt-6.3-astra",
+        "models/gemini-2.5-pro@20260801",
+    ],
+)
+async def test_an_ordinary_model_name_is_kept(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    headers = {"x-litellm-attempted-fallbacks": "1", "x-litellm-model-group": name}
+    usage, _ = await _answered_by(monkeypatch, caplog, headers, ending="stream")
+    assert usage and usage.response_model == name
+
+
+async def test_the_record_keeps_the_usage_of_the_answer(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    plain, _ = await _answered_by(monkeypatch, caplog, {}, ending="stream")
+    headers = {"x-litellm-attempted-fallbacks": "1", "x-litellm-model-group": "other-model"}
+    replaced, _ = await _answered_by(monkeypatch, caplog, headers, ending="stream")
+    assert plain and replaced == replace(plain, response_model="other-model")

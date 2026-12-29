@@ -23,7 +23,7 @@ from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.errors import NodeCancelledError
 
-from app.agent_runtime.gateway_cost import capture_gateway_cost
+from app.agent_runtime.gateway_cost import GatewayReceipt, capture_gateway_cost
 from app.agent_runtime.lease_bound_model import LeaseSendGuard, _aclose
 from app.agent_runtime.runtime.model_refusal import refusal_in_message, resending_refused_request
 from app.agent_runtime.stream_retry_authority import current_model_attempt
@@ -105,6 +105,22 @@ def usage_of(message: Any) -> Usage | None:
         None if cost is None else Decimal(cost) / 10**8,
         (getattr(message, "response_metadata", None) or {}).get("model_name"),
     )
+
+
+def _answered_by(usage: Usage | None, receipt: GatewayReceipt) -> Usage | None:
+    """Record the model that a gateway put in place of the one that was asked."""
+    if usage is None or receipt.answered_by is None:
+        return usage
+    return replace(usage, response_model=receipt.answered_by)
+
+
+def _note_fallback(receipt: GatewayReceipt, ticket: Ticket) -> None:
+    if receipt.fell_back:
+        logger.warning(
+            "A gateway answered with another model attempt_id=%s model=%s",
+            ticket.attempt_id,
+            receipt.answered_by or "unreadable",
+        )
 
 
 def _result_usage(result: Any) -> Usage | None:
@@ -409,6 +425,7 @@ class GatewayGuard(LeaseSendGuard):
                     if wait is None:
                         raise
                 else:
+                    _note_fallback(receipt, ticket)
                     if _reported_refusal(result) is not None:
                         outcome = _refusal(started)
                     else:
@@ -418,7 +435,9 @@ class GatewayGuard(LeaseSendGuard):
                             usage is None or usage.provider_cost is None
                         ):
                             usage = replace(usage or Usage(), provider_cost=receipt.cost)
-                        outcome = Outcome("success", usage, latency_ms=latency)
+                        outcome = Outcome(
+                            "success", _answered_by(usage, receipt), latency_ms=latency
+                        )
                     await self._close(record, ticket, outcome)
                     return result
                 finally:
@@ -445,13 +464,14 @@ class GatewayGuard(LeaseSendGuard):
                 async with self._admitted(record, wait, endpoint) as (ticket, carried):
                     origin = endpoint.origin()
                     started = monotonic()
-                    chunk, broken = await self._first(chunks, carried)
+                    chunk, broken, receipt = await self._first(chunks, carried)
             except BaseException:
                 await _aclose(chunks)
                 raise
             try:
                 if broken is not None:
                     raise broken
+                _note_fallback(receipt, ticket)
                 while chunk is not _END:
                     if refused is None:
                         refused = _reported_refusal(chunk)
@@ -489,6 +509,7 @@ class GatewayGuard(LeaseSendGuard):
                         raise
                 else:
                     outcome = self._cut(record, error, merged, characters, first_token, started)
+                    outcome = replace(outcome, usage=_answered_by(outcome.usage, receipt))
                     await self._close(record, ticket, outcome)
                     await self._record_health(record, failure)
                     if failure.kind is LLMErrorKind.CANCELLED:
@@ -500,7 +521,7 @@ class GatewayGuard(LeaseSendGuard):
                 else:
                     outcome = Outcome(
                         "success",
-                        usage_of(merged),
+                        _answered_by(usage_of(merged), receipt),
                         first_token_ms=first_token,
                         latency_ms=round((monotonic() - started) * 1000),
                     )
@@ -512,15 +533,19 @@ class GatewayGuard(LeaseSendGuard):
     @staticmethod
     async def _first(
         chunks: AsyncIterator[Any], carried: SendPass | None
-    ) -> tuple[Any, BaseException | None]:
-        """The request leaves with the first read, so the permission and the token cover it."""
+    ) -> tuple[Any, BaseException | None, GatewayReceipt]:
+        """The request leaves with the first read, so the permission and the token cover it.
+
+        A stream's headers leave before its cost is known, so only the model is read from them.
+        """
         previous = SEND_PASS.set(carried)
-        try:
-            return await anext(chunks, _END), None
-        except (Exception, asyncio.CancelledError) as error:
-            return _END, error
-        finally:
-            SEND_PASS.reset(previous)
+        with capture_gateway_cost() as receipt:
+            try:
+                return await anext(chunks, _END), None, receipt
+            except (Exception, asyncio.CancelledError) as error:
+                return _END, error, receipt
+            finally:
+                SEND_PASS.reset(previous)
 
     @staticmethod
     def _cut(
