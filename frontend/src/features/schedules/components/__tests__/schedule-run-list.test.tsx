@@ -72,6 +72,7 @@ describe('ScheduleRunList', () => {
 
   it.each([
     ['call_limit_reached', /한도를 늘리거나 예약 작업을 줄여/, /Raise the limit/],
+    ['repeated_steps', /같은 작업을 되풀이하고 결과가 바뀌지 않아/, /repeating the same step/],
     ['team_wait_skipped', /하위 에이전트의 결과를 기다리지 않아/, /did not wait/],
     ['approval_canceled', /승인 요청이 취소되어/, /approval request was canceled/],
     ['run_canceled', /실행이 취소되어/, /run was canceled/],
@@ -123,6 +124,36 @@ describe('ScheduleRunList', () => {
     render(list({ status: 'success', error_message: null }))
     expect(screen.getByText('성공')).toBeInTheDocument()
     expect(screen.queryByText(/못했어요/)).toBeNull()
+  })
+
+  it.each([
+    [
+      'scheduled',
+      '멈출 조건이 충족됐다고 판단했어요. 부산 창고 재고가 132개로 확인됐습니다.',
+      'The agent found the stop condition met. 부산 창고 재고가 132개로 확인됐습니다.',
+    ],
+    [
+      'run_now',
+      '멈출 조건이 충족됐다고 판단했어요. 직접 실행한 것이라 예약은 계속돼요. 부산 창고 재고가 132개로 확인됐습니다.',
+      'The agent found the stop condition met. You ran this yourself, so the schedule keeps running. 부산 창고 재고가 132개로 확인됐습니다.',
+    ],
+  ] as const)('shows why a %s run judged the stop condition met', (source, ko, en) => {
+    const run = {
+      source,
+      status: 'success',
+      error_message: null,
+      stop_reason: '부산 창고 재고가 132개로 확인됐습니다.',
+    } as const
+    const korean = render(list(run))
+    expect(screen.getByText(ko)).toBeInTheDocument()
+    korean.unmount()
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        {list(run)}
+      </NextIntlClientProvider>,
+    )
+    expect(screen.getByText(en)).toBeInTheDocument()
   })
 
   it('keeps the stop reason of a blocked schedule', () => {

@@ -131,12 +131,12 @@ describe('SubAgentToolCard', () => {
     expect(screen.queryByText('tools:exec-1')).not.toBeInTheDocument()
   })
 
-  it('keeps subagent errors inside the expanded card', async () => {
+  it('keeps a subagent failure inside its card, in words', async () => {
     mocks.useSubagentSnapshot.mockReturnValue({
       ...researcherSnapshot,
       status: 'error',
       outcome: 'failed',
-      error: '검색 도구 실패',
+      error: 'Subagent failed.',
       completedAt: new Date('2026-06-13T00:01:00Z'),
     })
 
@@ -144,7 +144,8 @@ describe('SubAgentToolCard', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /researcher/ }))
 
-    expect(screen.getByText('검색 도구 실패')).toBeInTheDocument()
+    expect(screen.getAllByText('맡은 일을 끝내지 못했어요.')).toHaveLength(1)
+    expect(document.body).not.toHaveTextContent('Subagent failed.')
     expect(screen.queryByText('문제가 발생했습니다')).not.toBeInTheDocument()
   })
 })

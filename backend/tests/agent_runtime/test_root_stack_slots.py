@@ -33,6 +33,7 @@ HEAD = [
     "TodoListMiddleware",
 ]
 TAIL = [
+    "ChildFailureResult",
     "AnthropicPromptCachingMiddleware",
     "BedrockPromptCachingMiddleware",
     "FireworksPromptCachingMiddleware",

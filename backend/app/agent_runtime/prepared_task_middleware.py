@@ -36,6 +36,7 @@ from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 from pydantic import ValidationError
 
+from app.agent_runtime.child_trace import in_child_span
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.prepared_child_launch import ChildLaunchReservation
 from app.agent_runtime.prepared_child_stack import prepared_child_spec
@@ -218,13 +219,14 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
         )
 
         async def launch(_request: ToolCallRequest) -> ToolResult:
-            return await run_prepared_child(
+            child_run = run_prepared_child(
                 reservation,
                 runnable,
                 child_input,
                 invocation_id=invocation_id,
                 projector=self._projector,
             )
+            return await in_child_span(child.child_id, invocation_id, child_run)
 
         async def execute(admitted: ToolCallRequest) -> ToolResult:
             if reservation.room_work:

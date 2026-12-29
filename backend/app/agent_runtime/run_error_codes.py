@@ -26,6 +26,7 @@ from langgraph.errors import GraphRecursionError
 from app.agent_runtime.runtime.model_refusal import RUN_ERROR_CODE as REFUSAL_RUN_ERROR_CODE
 from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
+from app.agent_runtime.runtime.repeated_steps import RepeatedStepsError
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.conversation_gate.decisions import GateRejected
 from app.exceptions import ConflictError, RoomBudgetExceeded
@@ -109,6 +110,7 @@ _PROTECTED_RUN_CODES = (
         REFUSAL_RUN_ERROR_CODE,
         PartialModelStreamError.code,
         OutputLimitError.code,
+        RepeatedStepsError.code,
         CALL_LIMIT_REACHED,
         "moldy_input_limit_missing",
         "moldy_input_limit_exceeded",
@@ -327,7 +329,10 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     if classify_refusal(error) is not None:
         return REFUSAL_RUN_ERROR_CODE
     for item in _chain(error):
-        if isinstance(item, PartialModelStreamError | TeamWaitSkippedError | OutputLimitError):
+        if isinstance(
+            item,
+            PartialModelStreamError | TeamWaitSkippedError | OutputLimitError | RepeatedStepsError,
+        ):
             return item.code
         if isinstance(item, CALL_LIMIT_ERRORS):
             return CALL_LIMIT_REACHED

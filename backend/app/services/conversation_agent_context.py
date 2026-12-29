@@ -427,6 +427,10 @@ async def resolve_agent_context(
     if not room:
         cfg.workflow_tools = await specs_for_agent(db, context, agent.id)
         cfg.run_path = run_path
+    if run_path == "trigger":
+        from app.agent_runtime.schedule_stop import waiting_stop
+
+        cfg.schedule_stop = await waiting_stop(db, conversation_id)
     cfg.past_conversations = (
         conv.source == "ui"
         and runtime_policy.effective.past_conversations

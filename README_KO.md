@@ -146,6 +146,8 @@ docker compose up -d --build
   요청을 받으려면 사용자가 직접 수신을 켜야 합니다.
 - **공유 링크와 추적.** 읽기 전용 `/shared/<id>` 페이지, 대화별 추적(trace) 화면,
   메시지별 토큰 사용량(TTFT, 초당 토큰 포함), 선택적 LangSmith·Langfuse 전송.
+  MLflow, Phoenix처럼 OpenTelemetry GenAI 추적을 읽는 서비스 한 곳에도 같은 기록을 보낼 수
+  있습니다. 채팅 내용은 어디에도 보내지 않습니다.
 - **MCP Apps.** MCP 서버가 제공하는 UI 리소스를 채팅 안에 그립니다.
 
 ### 에이전트 만들기
@@ -600,6 +602,11 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `DB_RLS_ENABLED` | `false` | 회사 단위 RLS. 운영 가이드의 DB 역할 분리 뒤에만 켭니다. |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | 모든 프론트엔드 origin을 넣습니다. |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8001` | 프론트엔드. 빌드할 때 번들에 들어갑니다. |
+| `LANGSMITH_TRACING` | `false` | `true`이면 에이전트 실행을 LangSmith에 기록합니다. 실행 순서, 걸린 시간, 토큰 수, 도구 이름을 보내고 채팅 내용은 보내지 않습니다. |
+| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT` | 빈 값, `moldy`, 빈 값 | LangSmith 키와 프로젝트입니다. 미국 밖의 리전이나 자체 설치를 쓰면 `LANGSMITH_ENDPOINT`에 그 주소를 적습니다. |
+| `LANGSMITH_CAPTURE_INPUT_OUTPUT` | `false` | `true`이면 예약, Agent API, 워크플로 실행의 입력과 출력도 LangSmith에 보냅니다. 채팅 내용은 `true`여도 보내지 않습니다. 보호 규칙이 적용된 에이전트의 실행도 보내지 않으며, 기본 템플릿 `kr-minimum`도 보호 규칙입니다. `DEPLOYMENT_MODE=multi_tenant`에서는 적용되지 않습니다. |
+| `TRACE_OTLP_ENDPOINT` | 빈 값 | Langfuse로 보내는 실행 기록을 OpenTelemetry GenAI 이름으로 바꿔 한 곳에 더 보냅니다. `http://localhost:6006/v1/traces`처럼 `/v1/traces`까지 적습니다. 입력과 출력은 보내지 않습니다. LangSmith 주소를 적으면 `LANGSMITH_TRACING`을 꺼야 같은 실행이 두 번 기록되지 않습니다. 기록 비율은 `LANGFUSE_SAMPLE_RATE`를 따릅니다. |
+| `TRACE_OTLP_HEADERS` | 빈 값 | `x-mlflow-experiment-id=1`처럼 `이름=값`으로 적고 여러 개면 쉼표로 나눕니다. 값에 든 쉼표는 `%2C`로 적습니다. |
 | `CHAT_RUN_RECOVERY_ENABLED` | `true` | 등록된 채팅의 소유 API가 heartbeat를 보내지 않으면 다른 API가 같은 런을 이어받습니다. `false`로 두면 새 채팅 등록을 멈추고, 소유자를 잃은 기존 런은 일반 스위프에서 종료합니다. |
 | `CHAT_RUN_EXECUTION` | `worker` | 새 채팅·트리거·Agent API 실행은 해당 유형의 런 워커가 맡습니다. 해당 워커가 없거나 `api`로 설정하면 요청을 받은 프로세스가 직접 실행합니다. 부모 에이전트가 시작한 백그라운드 작업을 실행하거나 재개하려면 설정과 관계없이 호환 런 워커가 필요합니다. |
 | `CONVERSATION_GOALS_ENABLED` | `true` | 완료 조건이 있는 목표의 운영자 비상 정지. 사용 여부는 기능 설정 `chat.goals`(회사, 조직 순)로 정합니다. 목표가 혼자 갈 수 있는 범위도 같은 화면에서 정합니다: `chat.goals.max_followups`(기본 3), `chat.goals.max_no_progress`(기본 3), `chat.goals.max_cost_usd`(후속 실행 추정 비용, 기본 20). 조직은 회사 상한 안에서 고릅니다. 에이전트 편집자는 그 에이전트 대화에서 목표를 끌 수 있습니다(실행 정책 `goals.enabled`). |

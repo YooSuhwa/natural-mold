@@ -68,6 +68,36 @@ describe('SubagentCard', () => {
     })
   })
 
+  it.each([
+    ['failed', '맡은 일을 끝내지 못했어요.', 'Subagent failed.'],
+    ['cancelled', '작업이 취소됐어요.', 'Subagent cancelled.'],
+  ] as const)(
+    'tells a %s subagent apart in words, not in a protocol message',
+    (outcome, line, raw) => {
+      mocks.useSubagentSnapshot.mockReturnValue({
+        ...researcherSnapshot,
+        status: 'error',
+        outcome,
+        output: undefined,
+        error: raw,
+        subagentRunId: 'child-run-1',
+        parentMessageId: 'message-1',
+        transcript: [{ id: 't-1', text: '공개 자료를 찾는 중입니다.' }],
+        tools: [],
+      })
+      mocks.useSubagentInlinePolicy.mockReturnValue({
+        defaultExpanded: true,
+        canRenderInlineDetails: true,
+        overflowedLiveDetails: false,
+      })
+      renderCard()
+
+      expect(screen.getAllByText(line)).toHaveLength(1)
+      expect(screen.getByText('공개 자료를 찾는 중입니다.')).toBeInTheDocument()
+      expect(document.body).not.toHaveTextContent(raw)
+    },
+  )
+
   it('keeps scoped root-transcript details unmounted while a completed card is collapsed', () => {
     renderCard()
 

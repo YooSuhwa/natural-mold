@@ -38,6 +38,7 @@ from app.agent_runtime.runtime.model_refusal import (
     RefusalRetry,
     retry_from_settings,
 )
+from app.agent_runtime.runtime.repeated_steps import RepeatedStepsGuard
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
 from app.agent_runtime.runtime.stream_guard import PartialStreamMiddleware
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
@@ -601,6 +602,11 @@ async def prepare_runtime_components_impl(
 
             if peer := RoomPeerTool.for_config(cfg):
                 langchain_tools.append(peer)
+    if cfg.schedule_stop is not None:
+        from app.agent_runtime import schedule_stop
+
+        langchain_tools.append(schedule_stop.tool(cfg.schedule_stop, cfg.org_context))
+        system_prompt = f"{system_prompt}\n\n{schedule_stop.prompt(cfg.schedule_stop)}"
     langchain_tools.extend(free_substitutes(held, langchain_tools))
     if not is_trigger_mode and not cfg.room_execution:
         from app.team.offers import background_replies, offer_tools
@@ -640,6 +646,7 @@ async def prepare_runtime_components_impl(
 
     if installed is None:
         installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
+    middleware.insert(0, RepeatedStepsGuard())
     middleware = with_connection_guard(
         middleware, cfg, langchain_tools, mode=mode, installed=installed
     )

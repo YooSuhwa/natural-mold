@@ -603,6 +603,7 @@ async def test_trigger_mutations_write_audit_without_input_message(
     assert "new secret scheduled instruction" not in metadata_text
 
 
+@pytest.mark.usefixtures("share_saver")
 @pytest.mark.asyncio
 async def test_conversation_and_share_mutations_write_audit(
     client,

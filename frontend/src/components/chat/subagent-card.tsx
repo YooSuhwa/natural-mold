@@ -1,7 +1,7 @@
 'use client'
 
 import type { AgUiSubagentSnapshot } from '@/lib/ag-ui/chat-history-children'
-import { AgUiSubagentDetails } from './ag-ui-subagent-details'
+import { AgUiSubagentDetails, childFailure } from './ag-ui-subagent-details'
 import { PanelRightOpenIcon } from 'lucide-react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
@@ -96,8 +96,12 @@ export function SubagentCard({
       : subagent
         ? SNAPSHOT_STATUS[subagent.status]
         : fallback.status
-  const outputSummary =
-    subagent?.status === 'complete' && subagent.output ? outputSummaryLine(subagent.output) : ''
+  const failure = subagent && childFailure(subagent)
+  const summary = failure
+    ? t(failure)
+    : subagent?.status === 'complete' && subagent.output
+      ? outputSummaryLine(subagent.output)
+      : ''
   const canRenderScopedDetails =
     subagent !== null && !subagent.childTaskId && inlinePolicy.canRenderInlineDetails
   const openRail = () =>
@@ -120,11 +124,13 @@ export function SubagentCard({
       status={status}
       title={agentName}
       titleClassName="shrink-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere]"
-      meta={<SubagentHeaderMeta input={input || t('invocation')} summary={outputSummary} />}
+      meta={<SubagentHeaderMeta input={input || t('invocation')} summary={summary} />}
       defaultExpanded={canRenderScopedDetails ? inlinePolicy.defaultExpanded : false}
       onClick={canRenderScopedDetails ? undefined : openRail}
       renderBody={
-        canRenderScopedDetails ? () => <AgUiSubagentDetails child={subagent} /> : undefined
+        canRenderScopedDetails
+          ? () => <AgUiSubagentDetails child={subagent} showFailure={false} />
+          : undefined
       }
       trailing={
         <button

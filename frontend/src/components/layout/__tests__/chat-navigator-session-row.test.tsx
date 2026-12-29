@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatNavigatorSessionRow } from '../chat-navigator-session-row'
 import type { ConversationRowActions } from '@/components/chat/use-conversation-row-actions'
 import type { Conversation } from '@/lib/types'
@@ -37,6 +37,7 @@ function makeConversation(overrides: Partial<Conversation> = {}): Conversation {
     unread_count: 0,
     last_activity_source: 'user',
     active_run: null,
+    last_activity_at: '2026-07-04T06:00:00Z',
     updated_at: '2026-07-04T06:00:00Z',
     created_at: '2026-07-04T06:00:00Z',
     ...overrides,
@@ -72,5 +73,24 @@ describe('ChatNavigatorSessionRow — 스케줄 활동 배지', () => {
       makeConversation({ is_pinned: true, last_activity_source: 'schedule' }),
     )
     expect(container.querySelector('[data-moldy-schedule-activity]')).toBeNull()
+  })
+})
+
+describe('ChatNavigatorSessionRow — 시각', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('이름을 바꾸거나 고정한 시각이 아니라 마지막 활동 시각을 보여준다', () => {
+    vi.useFakeTimers({ now: new Date('2026-07-04T06:00:00Z'), toFake: ['Date'] })
+    const { container } = renderRow(
+      makeConversation({
+        last_activity_at: '2026-07-01T06:00:00Z',
+        updated_at: '2026-07-04T05:59:00Z',
+      }),
+    )
+
+    expect(container).toHaveTextContent('3일')
+    expect(container).not.toHaveTextContent('1분')
   })
 })

@@ -51,6 +51,7 @@ const FAILURE_CODES = [
   'model_refused',
   'output_truncated',
   'call_limit_reached',
+  'repeated_steps',
   'team_wait_skipped',
   'moldy_input_limit_missing',
   'moldy_input_limit_exceeded',

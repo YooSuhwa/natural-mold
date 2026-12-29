@@ -16,6 +16,8 @@ from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.conftest import TestSession
 from tests.test_share_artifacts_router import _create_artifact
 
+pytestmark = pytest.mark.usefixtures("share_saver")
+
 MARKER = "shared@example.invalid"
 
 

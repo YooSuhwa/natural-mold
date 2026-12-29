@@ -112,6 +112,7 @@ def public_error_text(error: BaseException) -> str | None:
     from app.agent_runtime.moldy_budget import MainInputLimitExceeded, MainInputLimitMissing
     from app.agent_runtime.run_error_codes import CALL_LIMIT_ERRORS
     from app.agent_runtime.runtime.model_response_content import OutputLimitError
+    from app.agent_runtime.runtime.repeated_steps import RepeatedStepsError
     from app.agent_runtime.stream_retry_policy import PartialModelStreamError
     from app.team.split_wait import TeamWaitSkippedError
 
@@ -128,6 +129,7 @@ def public_error_text(error: BaseException) -> str | None:
             MainInputLimitMissing,
             OutputLimitError,
             PartialModelStreamError,
+            RepeatedStepsError,
             TeamWaitSkippedError,
         ),
     ):

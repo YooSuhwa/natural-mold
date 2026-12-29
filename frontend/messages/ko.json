@@ -1790,7 +1790,7 @@
       "sort": {
         "recent": "최근 사용",
         "created": "생성순",
-        "updated": "업데이트순"
+        "updated": "최근 활동순"
       },
       "session": {
         "fallbackTitle": "새 대화",
@@ -1974,6 +1974,7 @@
       "llm_credential_required": "모델 인증 필요",
       "model_refused": "모델 응답 거부",
       "output_truncated": "모델 출력 한도 초과",
+      "repeated_steps": "같은 작업 되풀이",
       "runtime_error": "실행 오류",
       "worker_lost": "작업 연결 끊김",
       "stream_error": "응답 전송 오류",
@@ -2102,6 +2103,7 @@
         "model_refused": "모델 제공사의 정책에 따라 답변하지 않았어요. 요청 내용을 바꿔 주세요.",
         "output_truncated": "모델의 출력 한도에 걸려 답변을 끝내지 못했어요. 요청을 나누거나 더 짧은 답을 요청해 주세요.",
         "call_limit_reached": "에이전트에 정해 둔 호출 한도에 도달해 멈췄어요. 에이전트 설정에서 한도를 늘리거나 예약 작업을 줄여 주세요.",
+        "repeated_steps": "같은 작업을 되풀이하고 결과가 바뀌지 않아 멈췄어요. 예약 작업을 더 구체적으로 적거나 나눠 주세요.",
         "team_wait_skipped": "모델이 하위 에이전트의 결과를 기다리지 않아 실행을 멈췄어요. 다시 실행해 주세요.",
         "moldy_input_limit_missing": "모델의 입력 한도를 확인할 수 없어요. 모델 설정을 확인해 주세요.",
         "moldy_input_limit_exceeded": "모델의 입력 한도를 넘었어요. 요청 범위를 줄이거나 입력 한도가 더 큰 모델을 선택해 주세요.",
@@ -3074,6 +3076,7 @@
         "scheduledAt": "실행 시각",
         "cron": "Cron 표현식",
         "prompt": "프롬프트 (선택)",
+        "stopCondition": "멈출 조건 (선택)",
         "maxRuns": "최대 실행",
         "autoPause": "실패 후 정지",
         "endAt": "종료 시각",
@@ -3090,6 +3093,7 @@
         "name": "예: 매일 아침 뉴스 요약",
         "cron": "0 9 * * mon-fri",
         "prompt": "실행할 때마다 전달할 요청을 적어 주세요.",
+        "stopCondition": "예: 부산 창고 재고가 100개 이상이 되면",
         "conversationId": "기존 대화 ID",
         "conversation": "대화 선택"
       },
@@ -3114,6 +3118,13 @@
       "confirmDay": "기존 예약의 실행 요일을 변경합니다.",
       "defaultMessage": "예약한 작업을 실행해 주세요.",
       "promptDefault": "비워 두면 “예약한 작업을 실행해 주세요.”를 보내요.",
+      "stopCondition": {
+        "hint": "실행할 때마다 에이전트가 판단해요. 조건이 이루어지면 그 실행을 마친 뒤 예약을 일시정지해요. 확인하지 못했거나 애매하면 예약을 계속해요. {max}자까지 쓸 수 있어요.",
+        "value": "멈출 조건: {condition}",
+        "met": "멈출 조건이 충족돼 일시정지했어요. {reason}",
+        "judged": "멈출 조건이 충족됐다고 판단했어요. {reason}",
+        "judgedManual": "멈출 조건이 충족됐다고 판단했어요. 직접 실행한 것이라 예약은 계속돼요. {reason}"
+      },
       "create": "예약 실행 생성",
       "update": "예약 실행 수정",
       "cancel": "취소",
@@ -3470,7 +3481,9 @@
     "copyLink": "링크 복사",
     "copy": "복사",
     "copied": "복사됨",
-    "sharedHint": "링크를 받은 사람은 로그인 없이 이 대화의 메시지를 볼 수 있어요. 새 메시지나 편집이 일어나도 공개된 스냅샷은 유지됩니다.",
+    "sharedHint": "{date}까지의 대화를 공개하고 있어요. 링크를 받은 사람은 로그인 없이 볼 수 있어요. 그 뒤에 쓴 메시지와 바꾼 이름은 보이지 않아요.",
+    "conversationChanged": "공유한 뒤에 바뀐 내용이 있어요.",
+    "update": "지금 내용으로 업데이트",
     "privateHint": "아직 비공개 대화입니다. 공유 링크를 만들면 누구나 읽기 전용으로 접근할 수 있어요.",
     "revoke": "공유 해제",
     "create": "공유 링크 만들기",
@@ -3479,6 +3492,8 @@
       "copyFailed": "복사에 실패했습니다.",
       "created": "공유 링크가 생성됐습니다.",
       "createFailed": "공유 링크 생성 실패",
+      "updated": "공유한 내용을 지금 대화로 업데이트했어요.",
+      "updateFailed": "공유한 내용을 업데이트하지 못했어요.",
       "revoked": "공유를 해제했습니다.",
       "revokeFailed": "공유 해제 실패"
     },
@@ -4233,6 +4248,7 @@
         "team_wait_skipped": "모델이 하위 에이전트의 결과를 기다리지 않아 실행을 멈췄어요. 다시 시도해 주세요.",
         "output_truncated": "모델의 출력 한도에 걸려 답변을 끝내지 못했어요. 더 짧게 답해 달라고 하거나 요청을 나눠서 다시 보내 주세요.",
         "call_limit_reached": "에이전트에 정해 둔 호출 한도에 도달해 실행을 멈췄어요. 에이전트 설정에서 한도를 늘리거나 요청을 나눠서 보내 주세요.",
+        "repeated_steps": "같은 작업을 되풀이하고 결과가 바뀌지 않아 실행을 멈췄어요. 요청을 더 구체적으로 적거나 나눠서 다시 보내 주세요.",
         "provider_disconnected": "모델 서버와의 연결이 끊겼어요. 잠시 후 다시 시도해 주세요.",
         "provider_failed": "모델이 요청을 처리하지 못했어요. 모델 설정, API 키, 사용량 한도를 확인한 뒤 다시 시도해 주세요.",
         "provider_temporarily_unavailable": "일시적인 장애로 모델을 사용할 수 없어요. 잠시 뒤 다시 시도해 주세요.",
@@ -4635,7 +4651,9 @@
         "openDetails": "하위 에이전트 세부 정보 열기",
         "messageCount": "메시지 {count}개",
         "toolCount": "도구 {count}개",
-        "waiting": "하위 에이전트 출력이 도착하면 여기에 표시됩니다."
+        "waiting": "하위 에이전트 출력이 도착하면 여기에 표시됩니다.",
+        "failed": "맡은 일을 끝내지 못했어요.",
+        "cancelled": "작업이 취소됐어요."
       }
     },
     "builderApproval": {
@@ -5430,6 +5448,10 @@
           "name": "자료 검색",
           "description": "조사에 필요한 웹 자료를 찾아요."
         },
+        "stop_this_schedule": {
+          "name": "예약 멈추기",
+          "description": "멈출 조건이 충족되면 이번 실행이 끝난 뒤 예약을 일시정지해요."
+        },
         "tavily_search": {
           "name": "Tavily 검색",
           "description": "Tavily로 웹 문서를 찾아요."
@@ -5556,6 +5578,7 @@
         "arguments": "도구 입력",
         "subject": "메일 제목",
         "query": "검색어",
+        "reason": "근거",
         "change": "변경",
         "order": "정렬",
         "page": "쪽",
@@ -8625,6 +8648,7 @@
   },
   "sharedConversation": {
     "brand": "Moldy",
+    "sharedAt": "{date}에 공유한 대화",
     "headerCta": "나만의 에이전트 만들기 →",
     "eyebrow": "공유된 대화",
     "history": "대화 기록",

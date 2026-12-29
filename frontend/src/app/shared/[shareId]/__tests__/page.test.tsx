@@ -169,6 +169,18 @@ describe('공유 대화의 영어 안내', () => {
   })
 })
 
+describe('public shared conversation', () => {
+  it('tells the reader when the conversation was shared', async () => {
+    await openShare({
+      conversation_created_at: '2026-12-01T00:00:00Z',
+      shared_at: '2026-12-29T06:10:00Z',
+      messages: [message('u-1', 'user', '창고별 재고를 표로 정리해 줘')],
+    })
+
+    expect(screen.getByText('2026년 12월 29일 오후 3:10에 공유한 대화')).toBeVisible()
+  })
+})
+
 describe('public shared record of a request stopped for a connection', () => {
   it('shows the sharedRecord line when the only request is held for a connection', async () => {
     const fetchSpy = await openShare({ connection_stop_notice: true, connection_stopped: true })

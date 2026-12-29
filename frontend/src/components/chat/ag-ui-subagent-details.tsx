@@ -11,7 +11,17 @@ export function childDisplayStatus(child: AgUiSubagentSnapshot) {
   return child.outcome === 'interrupted' ? 'awaiting_approval' : child.outcome
 }
 
-export function AgUiSubagentDetails({ child }: { readonly child: AgUiSubagentSnapshot }) {
+export function childFailure(child: AgUiSubagentSnapshot): 'failed' | 'cancelled' | null {
+  return child.outcome === 'failed' || child.outcome === 'cancelled' ? child.outcome : null
+}
+
+export function AgUiSubagentDetails({
+  child,
+  showFailure = true,
+}: {
+  readonly child: AgUiSubagentSnapshot
+  readonly showFailure?: boolean
+}) {
   const t = useTranslations('chat.toolUi.subAgent')
   const cards = useMemo(
     () =>
@@ -21,13 +31,14 @@ export function AgUiSubagentDetails({ child }: { readonly child: AgUiSubagentSna
       }) ?? [],
     [child.dataCards],
   )
+  const failure = childFailure(child)
   const hasDetails =
     child.transcript.length > 0 ||
     child.tools.length > 0 ||
     cards.length > 0 ||
     Boolean(child.todos?.length) ||
     child.output ||
-    child.error
+    failure
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -35,7 +46,7 @@ export function AgUiSubagentDetails({ child }: { readonly child: AgUiSubagentSna
         <span aria-hidden>·</span>
         <span>{t('toolCount', { count: child.tools.length })}</span>
       </div>
-      {child.error && <p className="text-xs text-status-danger">{child.error}</p>}
+      {showFailure && failure && <p className="text-xs text-status-danger">{t(failure)}</p>}
       {child.transcript.map((message) => (
         <p key={message.id} className="whitespace-pre-wrap break-words text-xs leading-relaxed">
           {message.text}

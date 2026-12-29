@@ -23,6 +23,7 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
     last_read_at: overrides.last_read_at ?? null,
     last_unread_at: overrides.last_unread_at ?? null,
     last_activity_source: overrides.last_activity_source ?? 'user',
+    last_activity_at: overrides.last_activity_at ?? '2026-01-01T00:00:00Z',
     created_at: overrides.created_at ?? '2026-01-01T00:00:00Z',
     updated_at: overrides.updated_at ?? '2026-01-01T00:00:00Z',
     ...overrides,

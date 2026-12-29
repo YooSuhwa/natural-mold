@@ -162,3 +162,15 @@ it('등록한 사용자 도구에 설명이 없다고 오인하지 않고, 확�
     t('builtins.unknown.name'),
   )
 })
+
+it.each([
+  ['ko', ko, '예약 멈추기', '근거'],
+  ['en', en, 'Pause this schedule', 'Reason'],
+] as const)('names the schedule stop call in %s', (locale, messages, name, reason) => {
+  const translate = createTranslator({ locale, messages, namespace: 'tool.catalog' })
+  const t = (key: string) => translate(key as Parameters<typeof translate>[0])
+  expect(describeTool('stop_this_schedule', t).display_name).toBe(name)
+  expect(publicArguments('stop_this_schedule', { reason: '재고 132개' }, t)).toMatchObject([
+    { field: 'reason', label: reason, value: '재고 132개', editable: false },
+  ])
+})

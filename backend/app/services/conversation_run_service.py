@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
@@ -244,6 +245,7 @@ async def latest_run_for_conversation(
     conversation_id: uuid.UUID,
     context: OrgContext,
     readable_run_ids: set[uuid.UUID] | None = None,
+    until: datetime | None = None,
 ) -> ConversationRun | None:
     """최신 run을 상태와 무관하게 1건 반환.
 
@@ -259,6 +261,8 @@ async def latest_run_for_conversation(
     )
     if readable_run_ids is not None:
         query = query.where(ConversationRun.id.in_(readable_run_ids))
+    if until is not None:
+        query = query.where(ConversationRun.created_at <= until)
     return await db.scalar(query.order_by(ConversationRun.created_at.desc()).limit(1))
 
 

@@ -44,7 +44,8 @@ async def test_issued_share_survives_delegation_loss_until_owner_revokes_it(
     node = MessageTreeNode(AIMessage(id=message_id, content="Published result"), None, "cp")
     tree = AsyncMock(return_value=MessageTree([node], message_id, "cp"))
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: object())
-    monkeypatch.setattr("app.services.thread_branch_service.build_message_tree", tree)
+    monkeypatch.setattr("app.services.share_snapshot.build_message_tree", tree)
+    monkeypatch.setattr("app.services.share_snapshot.build_snapshot_tree", tree)
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "store"))
     _, artifact_id = await _create_artifact_for_conversation(
         tmp_path,
@@ -64,7 +65,8 @@ async def test_issued_share_survives_delegation_loss_until_owner_revokes_it(
     assert await load_private_conversation(db, parent.conversation_id, published.context) is None
     for suffix in ("", "/messages"):
         assert (await raw_client.get(url + suffix)).json()["messages"][0]["id"] == message_id
-    assert tree.await_count == 2
+    pin, public_shapes = 1, 2
+    assert tree.await_count == pin + public_shapes
 
     if revocation == "parent_deleted":
         await db.execute(delete(Conversation).where(Conversation.id == parent.conversation_id))
@@ -92,7 +94,7 @@ async def test_issued_share_survives_delegation_loss_until_owner_revokes_it(
         artifacts = (await raw_client.get(url + "/artifacts")).json()
         assert [artifact["id"] for artifact in artifacts] == [artifact_id]
         assert (await raw_client.get(artifacts[0]["download_url"])).content == b"Published bytes"
-        assert tree.await_count == (4 if cold else 2)
+        assert tree.await_count == (5 if cold else 3)
 
     org = await db.get(Organization, context.org_id)
     assert org is not None

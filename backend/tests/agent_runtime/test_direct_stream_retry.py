@@ -625,6 +625,11 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs(
     graph, history, config = await _prepare_agent(
         cfg, messages_history=[{"role": "user", "content": "Count"}]
     )
+    if in_child:
+        frames = [frame async for frame in _messages(graph, history, config)]
+        assert _text(frames)[-1] == "Counted"
+        assert ["tool" in seen for seen in roles] == [False] * (len(roles) - 1) + [True]
+        return
     with pytest.raises(OutputLimitError):
         async for _ in _messages(graph, history, config):
             pass
@@ -698,14 +703,12 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
         async for frame in _messages(graph, history, config):
             events.append(frame)
 
-    with pytest.raises(
-        PartialModelStreamError if failure in {"partial", "held"} else openai.APIError
-    ):
-        await consume()
+    await consume()
     assert effects == [7]
     child_sends = 3 if failure == "exhausted" else 2
-    assert gateway.models == ["gpt-4o-mini", *(["child-effect"] * child_sends)]
-    assert "".join(_text(events)).strip() == (CHILD_ANSWER if failure == "partial" else "")
+    assert gateway.models == ["gpt-4o-mini", *(["child-effect"] * child_sends), "gpt-4o-mini"]
+    kept = CHILD_ANSWER if failure == "partial" else ""
+    assert "".join(_text(events)).split() == f"{kept} Parent done".split()
 
 
 async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_output_limit(
@@ -766,9 +769,8 @@ async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_ou
     graph, history, config = await _prepare_agent(
         cfg, messages_history=[{"role": "user", "content": "Record one item"}]
     )
-    with pytest.raises(OutputLimitError):
-        async for _ in _messages(graph, history, config):
-            pass
+    events = [frame async for frame in _messages(graph, history, config)]
+    assert "".join(_text(events)).endswith("Parent done")
     assert effects == [7]
 
 

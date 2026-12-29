@@ -247,7 +247,7 @@ def _guard_implicit_child_retries(
     name = GENERAL_PURPOSE_SUBAGENT["name"]
     if any(child.get("name") == name for child in supplied or ()):
         return normalized
-    retries: list[AgentMiddleware] = []
+    retries = [mw for mw in root_middleware if mw.name == "RepeatedStepsGuard"]
     for mw in root_middleware:
         if isinstance(mw, RouteFallbackMiddleware):
             retries.append(RouteFallbackMiddleware(fallbacks=[], limits=mw.limits))
@@ -698,7 +698,9 @@ def build_agent_impl(
             }
             for spec in compatible_subagents
         ]
-    compatible_middleware = [*compatible_middleware, InterruptedCalls()]
+    from app.agent_runtime.child_failures import ChildFailureResult
+
+    compatible_middleware = [*compatible_middleware, InterruptedCalls(), ChildFailureResult()]
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,
