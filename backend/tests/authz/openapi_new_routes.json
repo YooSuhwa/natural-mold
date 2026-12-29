@@ -11920,6 +11920,48 @@
         "tags": [
           "shares"
         ]
+      },
+      "put": {
+        "description": "Publish the conversation as it is now under the existing link.",
+        "operationId": "update_share_api_conversations__conversation_id__share_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Share",
+        "tags": [
+          "shares"
+        ]
       }
     },
     "/api/conversations/{conversation_id}/side-chats": {
@@ -82426,9 +82468,19 @@
           "title": "Created At",
           "type": "string"
         },
+        "has_unpublished_changes": {
+          "default": false,
+          "title": "Has Unpublished Changes",
+          "type": "boolean"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
+          "type": "string"
+        },
+        "published_at": {
+          "format": "date-time",
+          "title": "Published At",
           "type": "string"
         },
         "revoked_at": {
@@ -82452,7 +82504,8 @@
         "id",
         "share_token",
         "conversation_id",
-        "created_at"
+        "created_at",
+        "published_at"
       ],
       "title": "ShareLinkResponse",
       "type": "object"

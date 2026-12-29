@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
+from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -274,6 +275,7 @@ async def test_room_file_rechecks_a_pinned_version_and_previously_redeemed_publi
 
     conversation = await db.get(Conversation, hidden.conversation_id)
     assert conversation
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", InMemorySaver)
     link = await share_service.create_or_get_active_share(db, conversation, context)
     share = await share_service.load_share_with_conversation_and_agent(db, link.share_token)
     assert share and isinstance(share.context, PublishedConversationContext)

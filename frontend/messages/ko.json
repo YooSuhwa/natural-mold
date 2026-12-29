@@ -3470,7 +3470,9 @@
     "copyLink": "링크 복사",
     "copy": "복사",
     "copied": "복사됨",
-    "sharedHint": "링크를 받은 사람은 로그인 없이 이 대화의 메시지를 볼 수 있어요. 새 메시지나 편집이 일어나도 공개된 스냅샷은 유지됩니다.",
+    "sharedHint": "{date}까지의 대화를 공개하고 있어요. 링크를 받은 사람은 로그인 없이 볼 수 있어요. 그 뒤에 쓴 메시지와 바꾼 이름은 보이지 않아요.",
+    "conversationChanged": "공유한 뒤에 바뀐 내용이 있어요.",
+    "update": "지금 내용으로 업데이트",
     "privateHint": "아직 비공개 대화입니다. 공유 링크를 만들면 누구나 읽기 전용으로 접근할 수 있어요.",
     "revoke": "공유 해제",
     "create": "공유 링크 만들기",
@@ -3479,6 +3481,8 @@
       "copyFailed": "복사에 실패했습니다.",
       "created": "공유 링크가 생성됐습니다.",
       "createFailed": "공유 링크 생성 실패",
+      "updated": "공유한 내용을 지금 대화로 업데이트했어요.",
+      "updateFailed": "공유한 내용을 업데이트하지 못했어요.",
       "revoked": "공유를 해제했습니다.",
       "revokeFailed": "공유 해제 실패"
     },
@@ -8625,6 +8629,7 @@
   },
   "sharedConversation": {
     "brand": "Moldy",
+    "sharedAt": "{date}에 공유한 대화",
     "headerCta": "나만의 에이전트 만들기 →",
     "eyebrow": "공유된 대화",
     "history": "대화 기록",

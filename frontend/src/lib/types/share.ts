@@ -39,7 +39,9 @@ export interface ShareLink {
   share_token: string
   conversation_id: string
   created_at: string
+  published_at: string
   revoked_at: string | null
+  has_unpublished_changes: boolean
 }
 
 export interface SharedAgentBrief {

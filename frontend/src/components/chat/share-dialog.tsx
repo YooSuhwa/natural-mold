@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CheckIcon, CopyIcon, GlobeIcon, Trash2Icon } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { CheckIcon, CopyIcon, GlobeIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
+import { useLocale, useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
 import { useApiErrorMessage } from '@/components/shared/api-error-state'
@@ -11,7 +11,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ApiError } from '@/lib/api/client'
 import { useActiveOrganization, useOrganizationInfo } from '@/lib/hooks/use-organizations'
-import { useActiveShare, useCreateShare, useRevokeShare } from '@/lib/hooks/use-share'
+import {
+  useActiveShare,
+  useCreateShare,
+  useRevokeShare,
+  useUpdateShare,
+} from '@/lib/hooks/use-share'
+import { cn } from '@/lib/utils'
+import { formatSessionTime } from '@/lib/utils/format-relative-time'
 
 interface ShareDialogProps {
   open: boolean
@@ -40,10 +47,12 @@ export function ShareDialog({ open, onOpenChange, conversationId }: ShareDialogP
 
 function ShareDialogBody({ conversationId }: { conversationId: string }) {
   const t = useTranslations('share')
+  const locale = useLocale()
   const active = useActiveShare(conversationId)
   const { isLoading, isFetching, isError } = active
   const link = isError || isFetching ? null : active.data
   const create = useCreateShare(conversationId)
+  const update = useUpdateShare(conversationId)
   const revoke = useRevokeShare(conversationId)
   const errorMessage = useApiErrorMessage()
   const { activeOrganization } = useActiveOrganization()
@@ -80,16 +89,28 @@ function ShareDialogBody({ conversationId }: { conversationId: string }) {
     }
   }
 
+  function shareErrorMessage(error: unknown, fallback: string) {
+    return error instanceof ApiError && error.code === 'PUBLIC_SHARE_LINKS_DISABLED'
+      ? t('publicLinksDisabled')
+      : errorMessage(error, fallback)
+  }
+
   async function handleCreate() {
     try {
       await create.mutateAsync()
       toast.success(t('toast.created'))
     } catch (e) {
-      toast.error(
-        e instanceof ApiError && e.code === 'PUBLIC_SHARE_LINKS_DISABLED'
-          ? t('publicLinksDisabled')
-          : errorMessage(e, t('toast.createFailed')),
-      )
+      toast.error(shareErrorMessage(e, t('toast.createFailed')))
+    }
+  }
+
+  async function handleUpdate() {
+    try {
+      await update.mutateAsync()
+      toast.success(t('toast.updated'))
+    } catch (e) {
+      toast.error(shareErrorMessage(e, t('toast.updateFailed')))
+      if (e instanceof ApiError && e.status === 404) void active.refetch()
     }
   }
 
@@ -130,7 +151,22 @@ function ShareDialogBody({ conversationId }: { conversationId: string }) {
                 )}
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">{t('sharedHint')}</p>
+            {publicLinksOff ? (
+              <p role="note" className="text-sm text-muted-foreground">
+                {t('publicLinksDisabled')}
+              </p>
+            ) : link.has_unpublished_changes ? (
+              <div className="moldy-status-surface moldy-status-info moldy-status-card flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm break-keep">{t('conversationChanged')}</p>
+                <Button size="sm" onClick={handleUpdate} disabled={update.isPending}>
+                  <RefreshCwIcon className={cn('size-3.5', update.isPending && 'animate-spin')} />
+                  {t('update')}
+                </Button>
+              </div>
+            ) : null}
+            <p className="text-xs break-keep text-muted-foreground">
+              {t('sharedHint', { date: formatSessionTime(link.published_at, locale).long })}
+            </p>
           </div>
         ) : (
           <div className="space-y-3">

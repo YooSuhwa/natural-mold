@@ -106,6 +106,7 @@ async def test_public_share_creation_respects_the_org_policy(client: AsyncClient
     )
 
 
+@pytest.mark.usefixtures("share_saver")
 async def test_public_share_reads_stop_when_the_org_disables_links(client: AsyncClient, db) -> None:
     conversation = await _conversation(db)
     token = (await client.post(f"/api/conversations/{conversation}/share")).json()["share_token"]

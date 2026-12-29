@@ -31,6 +31,14 @@ export function useCreateShare(conversationId: string) {
   })
 }
 
+export function useUpdateShare(conversationId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => sharesApi.update(conversationId),
+    onSuccess: (link) => qc.setQueryData(shareKeys.active(conversationId), link),
+  })
+}
+
 export function useRevokeShare(conversationId: string) {
   const qc = useQueryClient()
   return useMutation({

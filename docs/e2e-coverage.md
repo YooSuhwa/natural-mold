@@ -610,7 +610,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 
 **Done (real E2E, green):** auth (login/signup/logout) · conversational builder
 (scripted System LLM) · agent-settings (system prompt + attach tool/skill/sub-agent) ·
-agent-triggers (interval) · share-link (publish + logged-out read-only + revoke)
+agent-triggers (interval) · share-link (publish + logged-out read-only + update + revoke)
 · marketplace (catalog + install) · **agent-api (deploy + issue key + revoke)** ·
 **memory-controls (record CRUD + write-policy)** · **audit-trail (agent.create
 surfaces)** · **operator-screens (System LLM render + system-credential

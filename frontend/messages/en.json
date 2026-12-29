@@ -3470,7 +3470,9 @@
     "copyLink": "Copy link",
     "copy": "Copy",
     "copied": "Copied",
-    "sharedHint": "Anyone with the link can read this conversation without signing in. The published snapshot stays fixed even if new messages or edits are added later.",
+    "sharedHint": "This link shows the conversation as of {date}. Anyone with the link can read it without signing in. Messages and title changes made after that aren't included.",
+    "conversationChanged": "The conversation has changed since you shared it.",
+    "update": "Update to current version",
     "privateHint": "This conversation is still private. Create a share link to let anyone view it read-only.",
     "revoke": "Disable sharing",
     "create": "Create share link",
@@ -3479,6 +3481,8 @@
       "copyFailed": "Failed to copy the link.",
       "created": "Share link created.",
       "createFailed": "Failed to create the share link.",
+      "updated": "The link now shows the current conversation.",
+      "updateFailed": "Couldn't update the shared conversation.",
       "revoked": "Sharing disabled.",
       "revokeFailed": "Failed to disable sharing."
     },
@@ -8625,6 +8629,7 @@
   },
   "sharedConversation": {
     "brand": "Moldy",
+    "sharedAt": "Shared on {date}",
     "headerCta": "Create your own agent →",
     "eyebrow": "Shared conversation",
     "history": "Conversation history",

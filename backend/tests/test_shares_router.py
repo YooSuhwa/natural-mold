@@ -22,6 +22,8 @@ from app.schemas.conversation import MessageResponse
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
+pytestmark = pytest.mark.usefixtures("share_saver")
+
 
 async def _seed_conversation(*, owner_id: uuid.UUID = TEST_USER_ID) -> uuid.UUID:
     """Seed a User + Model + Agent + Conversation owned by ``owner_id``."""
@@ -185,6 +187,7 @@ async def test_public_share_view_includes_persisted_traces(client: AsyncClient):
     async with TestSession() as db:
         await trace_storage.record_turn(db, conversation_id=conv_id, events=events)
         await db.commit()
+    assert (await client.put(f"/api/conversations/{conv_id}/share")).status_code == 200
 
     with patch(
         "app.routers.shares.chat_service.list_messages_from_checkpointer",
@@ -237,6 +240,7 @@ async def test_public_share_view_includes_protocol_traces(client: AsyncClient):
             status="completed",
         )
         await db.commit()
+    assert (await client.put(f"/api/conversations/{conv_id}/share")).status_code == 200
 
     with patch(
         "app.routers.shares.chat_service.list_messages_from_checkpointer",
@@ -299,6 +303,7 @@ async def test_public_share_projects_legacy_offload_traces_without_mutating_stor
     async with TestSession() as db:
         await trace_storage.record_turn(db, conversation_id=conv_id, events=events)
         await db.commit()
+    assert (await client.put(f"/api/conversations/{conv_id}/share")).status_code == 200
 
     with (
         patch(
@@ -382,6 +387,7 @@ async def test_public_share_view_hides_traces_outside_shared_snapshot(client: As
         await trace_storage.record_turn(db, conversation_id=conv_id, events=visible_events)
         await trace_storage.record_turn(db, conversation_id=conv_id, events=hidden_events)
         await db.commit()
+    assert (await client.put(f"/api/conversations/{conv_id}/share")).status_code == 200
 
     with patch(
         "app.routers.shares.chat_service.list_messages_from_checkpointer",

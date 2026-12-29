@@ -25,6 +25,8 @@ from tests.conftest import (
 )
 from tests.shared_app import SharedApp
 
+pytestmark = pytest.mark.usefixtures("share_saver")
+
 
 async def _seed_conversation() -> uuid.UUID:
     async with TestSession() as db:
