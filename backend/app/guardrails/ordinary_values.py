@@ -121,7 +121,7 @@ _LEADS_TO_VALUE: Final = re.compile(
 )
 _NAMES_USE: Final = re.compile(
     rf"(?:\A|[\s(\[,/|]){_USE}(?:용|은|는)?[)\]]?(?:[ \t]*[:=|])?\s*\Z"
-    rf"|(?:\A|[\s|]){_USE}[ \t]{_PLACE_OF_USE}[ \t]*[:=|]\s*\Z"
+    rf"|(?:\A|[\s(\[|]){_USE}[ \t]{_PLACE_OF_USE}[ \t]*[:=|]\s*\Z"
 )
 _SETS_APART: Final = (":", "=", "|", "(", "-")
 _ITEM_NAME = r"[^\W\d_][^:|\r\n]{0,20}"
@@ -157,7 +157,7 @@ _FOR_USE: Final = re.compile(
 )
 _OWN_ITEM: Final = re.compile(r"([ \t]*)(?:[*•·-]|\d{1,2}[.)])[ \t]+")
 _ITEM_BELOW: Final = re.compile(rf"(?:[ \t]*\r?\n){{1,2}}{_OWN_ITEM.pattern}")
-_FENCE_BELOW: Final = re.compile(r"(?:[ \t]*\r?\n){1,2}[ \t]*```[\w-]*[ \t]*(?=\r?\n)")
+FENCE_BELOW: Final = re.compile(r"(?:[ \t]*\r?\n){1,2}[ \t]*```[\w-]*[ \t]*(?=\r?\n)")
 _EXAMPLE: Final = re.compile(r"(?:예시?|보기)[ \t]*[):]\s*\Z|(?i:e\.g\.),?\s*\Z")
 _HOST = r"[A-Za-z][\w./-]*"
 _COMMAND = (
@@ -193,22 +193,31 @@ _HELD_BELOW_IN_ENGLISH = (
     r"(?:passwords?|passphrases?|secrets?|tokens?|keys?|values?|credentials?|strings?|ones?|lists?"
     r"|tables?|details?|info(?:rmation)?)"
 )
+_SEE_LIST = r"(?<![가-힣])(?:아래|다음|하단|하기|표|목록|리스트)[를을]?[ \t]+참[고조]"
 _POINTS_BELOW: Final = re.compile(
-    r"(?:아래|다음)(?:(?:와|과|에|로|의|처럼|대로)(?![가-힣])|[ \t]*(?:같|[.:→]|\Z)"
-    r"|[ \t]+(?:참[고조]|확인|기재|첨부|공유(?!기))"
+    r"(?:아래|다음|하단|하기)(?:(?:와|과|에|로|의|처럼|대로)(?![가-힣])|[ \t]*(?:같|[.:→]|\Z)"
+    r"|[ \t]+(?:확인|기재|첨부|공유(?!기))"
     rf"|[ \t]+(?:(?!\S*[은는이가도만][ \t])\S+[ \t]+){{0,3}}?{_HELD_BELOW})"
-    rf"|[가-힣]별(?:로)?(?![가-힣])|{_HELD_BELOW}(?:입니다|이에요|예요)?[ \t]*[.:]?\Z"
+    rf"|{_SEE_LIST}|[가-힣]별(?:로)?(?![가-힣])"
+    rf"|{_HELD_BELOW}(?:입니다|이에요|예요)?[ \t]*[.:]?\Z"
     r"|(?i:\bas follows\b|\bfollowing[ \t]*(?:[.:]|\Z)|\bper[- ][a-z]+\b"
     r"|\b(?:following|(?:here|these) (?:are|is))[ \t]+(?:[a-z]+[ \t]+){0,2}?"
     rf"{_HELD_BELOW_IN_ENGLISH}\b"
     r"|(?:\A|[^\w\s]|\b(?:see|as|is|are|it|shown|listed|given|found|written"
     rf"|{_HELD_BELOW_IN_ENGLISH}))[ \t]*\bbelow\b)"
 )
-_HEADS_LIST: Final = re.compile(
-    r"[(\[]?(?:(?:서버|지점|부서|계정|사용자|시스템|환경|서비스|장비|기기|사이트|팀|층|회사|고객사?|업체|매장"
+_THING_LISTED = (
+    r"(?:서버|지점|부서|계정|사용자|시스템|환경|서비스|장비|기기|사이트|팀|층|회사|고객사?|업체|매장"
     r"|본부|지역|프로젝트|제품|앱|용도|유형|종류|그룹|권한|역할|노드|호스트|담당자?|직원|개인|기관|호실|회선"
-    r"|채널|모델|항목|단계)별(?:로)?|(?i:(?:see |listed )?below|as follows|per[- ][a-z]+))"
-    r"[)\]]?[.:]?(?=[ \t]*\r?\n)"
+    r"|채널|모델|항목|단계)"
+)
+_LIST_BELOW = rf"{_BELOW}[ \t]*(?:[*•·-][ \t]|\d{{1,2}}[.)][ \t]|\|)"
+_HEADS_LIST: Final = re.compile(
+    rf"[(\[]?(?:(?:{_THING_LISTED}별(?:로)?|(?:아래|다음|하단|하기)(?:에|로|와|과)?|표|[가-힣]{{1,3}}값"
+    r"|(?i:(?:see |listed )?below|(?:the )?following|as follows|per[- ][a-z]+))"
+    r"(?:[ \t]+[가-힣]{1,5})?[)\]]?[ \t]*[.:↓-]?(?=[ \t]*\r?\n)"
+    r"|(?P<unlisted>[가-힣]{1,6}별(?:로)?|목록|리스트)"
+    rf"(?:[ \t]+[가-힣]{{1,5}})?[)\]]?[ \t]*[.:↓-]?(?={_LIST_BELOW}))"
 )
 _LISTS_NAMES: Final = re.compile(
     r"(?:계정|사용자|대상자?|서버|장비|기기|직원|시스템)[ \t]*(?:목록|리스트|현황|명단)"
@@ -259,6 +268,7 @@ _STATES = (
     r"|방식|경우|대/소문자|목록|현황|정리|접속|정보|다름|상이"
 )
 _STATED: Final = re.compile(rf"{_STATES}|누락|오류|일치")
+_SENDS_TO_LIST: Final = re.compile(rf"[^\r\n]*{_SEE_LIST}[가-힣]*(?:[ \t]+[가-힣]+)?\.?")
 _LONGEST_LEAD: Final = 40
 _AROUND: Final = "*()[]{}<>.:"
 _NUMBER_GIVEN: Final = re.compile(r"(?!0\d{8}|(?:19|20)\d\d[01]\d[0-3]\d\Z)\d{6,12}")
@@ -322,7 +332,13 @@ _CLOSED: Final = re.compile(r"[)\]}>\"'`,;:.!?/|]*(?:[)\]}]\.[A-Za-z_$]\S*|[-=]>
 _LIST: Final = re.compile(rf"\[\s*(?:{_QUOTED})(?:\s*,\s*(?:{_QUOTED}))*\s*,?\s*\]")
 _NOTHING: Final = re.compile(r"(?:\\[nrt]|[*• \\-])*")
 _BLOCK: Final = re.compile(r"[|>][+-]?")
-_MASKED_BELOW: Final = re.compile(rf"{_BELOW}[^\r\n]{{0,300}}?{_HIDDEN}")
+_SERVICE_KEY = (
+    r"(?<![A-Za-z\d_])(?:sk-[A-Za-z\d_-]{20}|sk_live_[A-Za-z\d]{20}|gh[opsu]_[A-Za-z\d]{30}"
+    r"|glpat-[A-Za-z\d_-]{10}|xox[abprs]-[A-Za-z\d-]{10}|ya29\.[A-Za-z\d_-]{10}"
+    r"|tvly-[A-Za-z\d-]{24}|AIza[A-Za-z\d_-]{35}|(?:AKIA|ASIA)[A-Z\d]{16}"
+    r"|\d{6,12}:[A-Za-z\d_-]{30})"
+)
+_MASKED_BELOW: Final = re.compile(rf"{_BELOW}[^\r\n]{{0,300}}?(?:{_HIDDEN}|{_SERVICE_KEY})")
 _BETWEEN_STRINGS: Final = re.compile(r"[\s\\,()\[\]{}]*")
 _ESCAPED_QUOTE: Final = re.compile(r"\\[\"'](?![\s,;)\]}\"']|\Z)(?:[^\"'\\\r\n]|\\.)*")
 _BRACES: Final = re.compile(r"\{(?:[^{}]|\{[^{}]*\})*\}")
@@ -442,7 +458,7 @@ _NOTE_END: Final = re.compile(
     r"[\n`→]|['’](?=[가-힣])|[ \t]\|(?=\s|\Z)|[\"'](?=\s*(?:[,}\]):]|\Z))"
 )
 _NOTE_WORD: Final = re.compile(
-    r"[\"'“”‘’(\[]*(?:(?:변경|재설정|초기화|확인|참고|문의|동일|별도|필수|선택|생략"
+    r"[\"'“”‘’(\[]*(?:(?:변경|재설정|초기화|확인|참[고조]|문의|동일|별도|필수|선택|생략"
     r"|발급|입력|공유|요청|불?일치|누락|오류|만료)"
     r"(?:함|됨|중|완료|필요|예정|요망|불가|가능|하세요|바랍니다|했습니다|합니다|됩니다|했어요|해요)?"
     r"|없음|없어요|없습니다|있음|있습니다|비공개|미정|미설정|개수)[\"'“”‘’)\].,!~…]*"
@@ -450,7 +466,7 @@ _NOTE_WORD: Final = re.compile(
     r"\S*[?？][\"'”’)\]]*"
 )
 _NOTE_TERMS = (
-    r"변경|바꾸|재설정|초기화|설정|확인|참고|문의|규정|정책|규칙|기준|등록|방법|사용자|관리자|담당자?"
+    r"변경|바꾸|재설정|초기화|설정|확인|참[고조]|문의|규정|정책|규칙|기준|등록|방법|사용자|관리자|담당자?"
     r"|안내|비밀번호|패스워드|암호|영문|숫자|문자|대문자|소문자|대소문자|특수문자|특수기호|필수|선택"
     r"|비공개|미정|동일|별도|생략|발급|입력|공유|요청|필요|저장|발송|전송|링크|개수|유효|만료|기간"
     r"|분실|유출|노출|암호화|해시|검증|검사|길이|복잡도|갱신|폐기|교체|표시|숨김|이상|이하|이내|조합"
@@ -873,17 +889,25 @@ def is_value(word: str, *, given: bool, new: bool = False) -> bool:
     return looks_secret(word, given=given, new=new) or bool(number)
 
 
-def below_label(text: str, start: int, label: str, *, explained: bool | None = None) -> list[Span]:
+def below_label(
+    text: str,
+    start: int,
+    label: str,
+    *,
+    explained: bool | None = None,
+    accounts: bool = False,
+) -> list[Span]:
     """The value on the line below a label that ends at ``start``, or the values listed there.
 
-    Below a label that was ``explained``, a name and a number are one only after an arrow or such.
+    Below a label that was ``explained``, a name and a number are one only after an arrow or such,
+    and so they are in a list of ``accounts``.
     None is for a label with nothing by it: it needs no explaining, unless it is left blank in a
     form that goes on with other fields. A line with a label of its own goes on for that one.
     """
     values: list[Span] = []
     explained = _blank_in_form(text, start) if explained is None else explained
     for _ in range(_MOST_ITEMS):
-        found = _on_line_below(text, start, label, explained)
+        found = _on_line_below(text, start, label, explained, accounts)
         values += found
         passed = None if found else _MASKED_BELOW.match(text, start) or other_item(text, start)
         if not found and not passed:
@@ -915,16 +939,20 @@ def goes_on_past(line: str) -> bool:
     return not line.strip() or line.lstrip().startswith("```") or other_item(line) is not None
 
 
-def _on_line_below(text: str, start: int, label: str, explained: bool) -> list[Span]:
+def _on_line_below(
+    text: str, start: int, label: str, explained: bool, accounts: bool
+) -> list[Span]:
     line = _LINE_BELOW.match(text, start)
     if line is None or _PROMPT.match(text, line.end()):
         return []
     alone = _ON_ITS_OWN_LINE.match(text, start)
     if alone and not (alone["item"] and (explained or other_item(text, start))):
-        given = chosen_by_people(label) and not explained and not alone["item"]
+        given = chosen_by_people(label) and not (explained or accounts or alone["item"])
         if is_value(alone["value"], given=given):
             return [_value_in(alone, alone.end("value"), "value")]
-    return _keys_on_line(text, line.end(), label, below=True, explained=explained)
+    return _keys_on_line(
+        text, line.end(), label, below=True, explained=explained, accounts=accounts
+    )
 
 
 def _value_in(found: re.Match[str], end: int, group: int | str = 1) -> Span:
@@ -949,26 +977,27 @@ def _below_line(
 ) -> list[Span]:
     """The values below the line of a label. One that has its own value may still head a list.
 
-    What the line says of that list is read from ``shown``, past a value that is hidden. Below
-    ``변경 대상 계정 목록`` a name and a number are an account, whatever the label asks for. The
-    first few labels of a line read that list for the rest.
+    A value that ends where ``shown`` starts says nothing of that list. It is read hidden, as the
+    next check reads it. Below ``변경 대상 계정 목록`` a name and a number are an account, whatever
+    the label asks for. The first few labels of a line read that list for the rest.
     """
     end = text.find("\n", start, start + _LONGEST_NOTE)
     line = text[max(0, start - _LONGEST_NOTE) : max(end, 0)].rpartition("\n")[2]
     valued = valued or any(mask in line for mask in MASKED_VALUES)
-    fence = _FENCE_BELOW.match(text, end) if end >= 0 else None
+    fence = FENCE_BELOW.match(text, end) if end >= 0 else None
     if end < 0 or (valued and not _NEXT_ITEM.match(text, fence.end() if fence else end)):
         return []
     before = text[max(0, start - _LONGEST_NOTE) : start].rpartition("\n")[2]
     kinds = [chosen_by_people(name[0]) for name in _NEXT_LABEL.finditer(before)]
     if kinds.count(chosen_by_people(label)) > _MOST_LABELS:
         return []
-    line = line if shown is None else text[shown:end]
+    if shown is not None:
+        line = f"{''.join(before.rpartition(label)[:2])}: [비밀값]{text[shown:end]}"
     leads_below = _POINTS_BELOW.search(line) or _RENEWED.search(line)
     hidden = valued or shown is not None
     by_use = (hidden or _MAY_LIST_BY_USE.search(line)) and _LISTED_BY_USE.match(text, end)
-    label = "" if _LISTS_NAMES.search(line.rpartition(label)[2]) else label
-    return below_label(text, end, label, explained=not (leads_below or by_use))
+    accounts = _LISTS_NAMES.search(line.rpartition(label)[2]) is not None
+    return below_label(text, end, label, explained=not (leads_below or by_use), accounts=accounts)
 
 
 def in_open_quote(text: str, start: int, label: str) -> list[Span]:
@@ -1003,6 +1032,7 @@ def _keys_on_line(
     flagged: bool = False,
     below: bool = False,
     explained: bool = False,
+    accounts: bool = False,
     stated: bool = False,
 ) -> list[Span]:
     """``비밀번호: 아래와 같이 변경 → …`` explains first and gives the value later on.
@@ -1037,7 +1067,7 @@ def _keys_on_line(
         starts = _AT_START.fullmatch(lead) is not None
         by_use = _NAMES_USE.search(lead) is not None
         told = renewed or _LEADS_TO_VALUE.search(lead) is not None
-        told = told or (by_use and not (below and explained))
+        told = told or (by_use and not (below and (explained or accounts)))
         if below:
             item = not explained and _ITEM.fullmatch(lead) and not _OTHER_THING.search(lead)
             setting = "=" in name and _names_credential(name.partition("=")[0])
@@ -1053,7 +1083,7 @@ def _keys_on_line(
         named = named or _LEADS_TO_NUMBER.search(lead) is not None
         about = named or _ABOUT_ITS_FORM.search(text, near, at) is not None
         chosen = chosen_by_people(label) or (stated and name.isalnum())
-        given = chosen and (told or (starts and not explained)) and last and not about
+        given = chosen and (told or (starts and not (explained or accounts))) and last and not about
         new = given and renewed and handed
         return (new and spelled) or is_value(value, given=given, new=new)
 
@@ -1081,6 +1111,9 @@ def _spans_at(text: str, start: int, label: str, *, code: bool) -> list[Span] | 
     the list below, ``비밀번호: 지점별``, is no value itself.
     """
     heading = _HEADS_LIST.match(text, start)
+    if heading and heading["unlisted"]:
+        past = heading.end()
+        heading = None if other_item(text, past) or _blank_in_form(text, past) else heading
     if heading:
         return _keys_on_line(text, heading.end(), label)
     prefix = _PREFIX.match(text, start)
@@ -1099,6 +1132,7 @@ def _spans_at(text: str, start: int, label: str, *, code: bool) -> list[Span] | 
     goes_on = stop is not None and stop[0] not in "\"'"
     explains = _korean_note(note)
     stated = explains and _STATED.search(note) is not None
+    stated = stated or _SENDS_TO_LIST.fullmatch(note) is not None
     if _rule(note) or _sentence(note):
         return _keys_on_line(text, stop.start(), label, stated=stated) if stop and goes_on else []
     expression = _expression(text, start)

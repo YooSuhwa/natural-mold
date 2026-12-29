@@ -34,6 +34,7 @@ from ko_pii.dictionaries.titles import is_title
 
 from app.guardrails.escaped_text import texts_after, texts_in_json, unescaped
 from app.guardrails.ordinary_values import (
+    FENCE_BELOW,
     LABEL_NAMES,
     MASKED_VALUES,
     Span,
@@ -130,6 +131,7 @@ _SPACED_WORD = re.compile(rf"[^{_SPACES}]+")
 _LONGEST_NUMBERS = 128
 _LONGEST_LABEL = 64
 _LONGEST_NOTE = 300
+_LONGEST_NAME = 60
 _DEEPEST_JSON = 4
 _WORD = "".join(map(chr, (*range(0x21, 0x7F), *range(0xFF10, 0xFF1A))))
 _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
@@ -758,6 +760,8 @@ def end_of_stream(text: str, longest: int) -> str:
         cut = reading.find("\n", bisect_left(places, since))
         if end < 0 or cut < 0 or not _all_masked(reading[end + 1 :]):
             continue
+        if fence := FENCE_BELOW.match(reading, end):
+            end, cut = fence.end(), max(cut, fence.end())
         line = reading.rfind("\n", max(0, label.start() - _LONGEST_NOTE), label.start()) + 1
         return text[places[line] : places[end]] + text[places[cut] :]
     return text[since:]
@@ -803,7 +807,8 @@ def open_end(text: str, longest: int) -> int | None:
     """Where the word starts that a stream stops in, or the field that word may be the value of:
     ``password: Sec`` of ``SecretStr``. None when the word is too long to wait for its end.
 
-    A field that began more than ``longest`` before the word has shown enough to be judged.
+    A field that began more than ``longest`` before the word has shown enough to be judged. A line
+    that has just begun has not: ``- web02:`` may be the name of the value that comes next.
     """
     readings = [(reading, places, last_word_start(reading)) for reading, places in _readings(text)]
     words = [places[word] for reading, places, word in readings if len(reading) - word <= longest]
@@ -812,6 +817,8 @@ def open_end(text: str, longest: int) -> int | None:
     start = min(words)
     for reading, places, _ in readings:
         end = bisect_left(places, min(words))
+        if begun := reading.rfind("\n", max(0, end - _LONGEST_NAME), end) + 1:
+            start, end = min(start, places[begun]), begun
         for pattern in (_OPEN_FIELD, _OPEN_PLACEHOLDER):
             if opened := pattern.search(reading, max(0, end - longest), end):
                 start = min(start, places[opened.start()])

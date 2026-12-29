@@ -116,7 +116,7 @@ class StreamRedactor:
             self._held[key] = held
             return ""
         if not (by_word or names_secret(before)):
-            before = ""
+            before = line if names_secret(held.partition("\n")[0]) else ""
         applied, begin = await self._judge(before, held.removesuffix(unfinished), stage)
         if applied.blocked:
             return self._block(key, applied, stage)
@@ -133,6 +133,10 @@ class StreamRedactor:
     async def _judge(self, before: str, text: str, stage: Stage) -> tuple[Applied, int]:
         """``text`` as it reads after what is on the screen, and where it begins in the result."""
         [applied] = await self.guard.check([before + text], stage)
+        if not applied.text.startswith(before):
+            [again] = await self.guard.check([before], stage)
+            before = again.text
+            [applied] = await self.guard.check([before + text], stage)
         blocked = [d.start for d in applied.decisions if d.action == "block"]
         if not applied.text.startswith(before) or any(at < len(before) for at in blocked):
             before = ""
