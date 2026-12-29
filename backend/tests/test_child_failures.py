@@ -23,7 +23,7 @@ from app.chat_recovery.receipts import ToolRecoveryBlocked
 from app.models.conversation import Conversation
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun
-from app.services.ag_ui_journal import read_journal_page
+from app.services.ag_ui_journal import JournalEntry, read_journal_page
 from tests.authz import prepared_entry_testkit as ekit
 from tests.authz import prepared_materialization_testkit as kit
 from tests.conftest import TestSession
@@ -57,15 +57,23 @@ class Seen:
 
 
 async def _frames(run_id: Any) -> list[str]:
-    """What the screen is told about the subagents."""
+    """What the screen is told about the subagents, read in short pages."""
+    entries: list[JournalEntry] = []
+    more = True
     async with TestSession() as db:
         run = await db.get_one(ConversationRun, run_id)
         chat = await db.get_one(Conversation, run.conversation_id)
-        page = await read_journal_page(db, conversation=chat, physical_run_id=run.id, after=0)
+        while more:
+            page = await read_journal_page(
+                db, conversation=chat, physical_run_id=run.id, after=len(entries), limit=8
+            )
+            assert page.entries and not page.gap
+            entries += page.entries
+            more = page.has_more
     projector = AgUiV1Projector(
         thread_id=str(run.conversation_id), run_id=str(run.id), defer_terminal=True
     )
-    frames = [f for entry in page.entries for e in entry.events for f in projector.project(e)]
+    frames = [f for entry in entries for e in entry.events for f in projector.project(e)]
     frames += projector.finish(run.status, error_code=run.error_code)
     return [f.type.value for f in frames if f.type.value.startswith("SUBAGENT_")]
 
