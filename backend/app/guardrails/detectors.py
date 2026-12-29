@@ -80,7 +80,8 @@ _AWS_KEY = re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])
 _PROVIDER_KEY = re.compile(
     r"(?<![A-Za-z0-9_-])(?:AIza[A-Za-z0-9_-]{35}|tvly-[A-Za-z0-9-]{24,})(?![A-Za-z0-9_-])", re.ASCII
 )
-_SECRET_PATTERNS += (_AWS_KEY, _PROVIDER_KEY)
+_CUT_OFF_LOGIN = re.compile(r"(?i:[a-z][a-z\d+.-]{0,31})://[^\s:/@]{0,64}:[^\s/@]{256,}\Z")
+_SECRET_PATTERNS += (_AWS_KEY, _PROVIDER_KEY, _CUT_OFF_LOGIN)
 _SECRET_KEY = re.compile(r"password|passwd|비밀번호|패스워드|api[ _-]?(?:key|키)", re.IGNORECASE)
 _SETTING = r"AWS_SECRET_ACCESS_KEY|GOOGLE_APPLICATION_CREDENTIALS"
 _SETTING_NAME = re.compile(rf"(?:{_SETTING})\s*[:=]")

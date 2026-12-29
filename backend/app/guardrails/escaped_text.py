@@ -16,7 +16,7 @@ _STRING: Final = re.compile(r'"([^"\\]*(?:\\.[^"\\]*)*)"(\s*:)?', re.DOTALL)
 _PART: Final = {
     quote: re.compile(
         _STRING.pattern.replace('"', quote)
-        + rf"|(?<=[:\s,\[])(-?\d[\d.eE+-]*)|[\[\]{{}}]|{quote}.*",
+        + rf"|(?<=[:\s,\[])(-?\d[\d.eE+-]*)|[\[\]{{}}]|{quote}(?:([!-~]{{256,}})\Z|.*)",
         re.DOTALL,
     )
     for quote in "\"'"
@@ -75,7 +75,7 @@ def texts_after(text: str, start: int, end: int) -> Iterator[tuple[int, int, str
 
     With each comes how it would follow the label: in quotes for a ``"value"`` or the next one in a
     list, as it is for the next text in a row of texts, on a new line for one in the next cell of a
-    table. None if only its looks tell.
+    table. None if only its looks tell. A long word that the text stops in may be one as well.
     """
     quote = text[end]
     own = _KEY[quote].search(text, max(0, start - _LONGEST_KEY), start)

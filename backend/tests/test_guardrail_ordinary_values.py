@@ -914,8 +914,20 @@ async def test_no_part_of_a_long_key_is_streamed(
         ('API_KEY="', 640, '"\n'),
         ("API 키: hunter2 " + "설명을 적습니다 " * 30, 240, " 입니다.\n"),
         ("API 키: hunter2 " + "설명을 적습니다 " * 30, 400, " 입니다.\n"),
+        ('{"label": "API 키:", "value": "', 940, '"}\n'),
+        ('[{"type": "text", "text": "API 키: "}, {"type": "text", "text": "', 940, '"}]\n'),
+        ("DATABASE_URL=postgresql://app:", 940, "@db.example.com/app\n"),
     ],
-    ids=["JSON", "longer JSON", "setting", "after a note", "longer after a note"],
+    ids=[
+        "JSON",
+        "longer JSON",
+        "setting",
+        "after a note",
+        "longer after a note",
+        "beside its label",
+        "row of texts",
+        "login",
+    ],
 )
 async def test_no_part_of_a_key_far_from_its_label_or_closing_quote_is_streamed(
     seed: int, before: str, length: int, after: str
