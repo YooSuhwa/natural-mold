@@ -19,6 +19,9 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from fastapi import HTTPException, Request
+from langchain_anthropic.data._profiles import _PROFILES as ANTHROPIC_PROFILES
+from langchain_google_genai.data._profiles import _PROFILES as GOOGLE_PROFILES
+from langchain_openai.data._profiles import _PROFILES as OPENAI_PROFILES
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -230,6 +233,9 @@ async def create_model(db: AsyncSession, *, data: ModelCreate) -> Model:
         )
     check_kind(data.kind, data.embedding_dimensions, is_default=data.is_default)
 
+    context_window = data.context_window
+    if context_window is None and data.kind == "chat":
+        context_window = known_input_limit(data.provider, data.model_name)
     model = Model(
         provider=data.provider,
         model_name=data.model_name,
@@ -244,7 +250,7 @@ async def create_model(db: AsyncSession, *, data: ModelCreate) -> Model:
         cost_per_cache_read_token=data.cost_per_cache_read_token,
         cost_per_cache_write_token=data.cost_per_cache_write_token,
         retires_on=data.retires_on,
-        context_window=data.context_window,
+        context_window=context_window,
         max_output_tokens=data.max_output_tokens,
         input_modalities=data.input_modalities,
         output_modalities=data.output_modalities,
@@ -333,8 +339,27 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     return sorted(updated.keys())
 
 
+_LIBRARY_PROFILES = {
+    "anthropic": ANTHROPIC_PROFILES,
+    "openai": OPENAI_PROFILES,
+    "google": GOOGLE_PROFILES,
+    "google_genai": GOOGLE_PROFILES,
+}
+
+
+def known_input_limit(provider: str, model_name: str) -> int | None:
+    """The lowest input limit on record for this exact name, or None when none is recorded."""
+    own = _LIBRARY_PROFILES.get(provider)
+    stated = [
+        profiles.get(model_name, {}).get("max_input_tokens")
+        for profiles in ([own] if own else _LIBRARY_PROFILES.values())
+    ]
+    stated.append(enrich_model(f"{provider}/{model_name}").get("context_window"))
+    return min((limit for limit in stated if isinstance(limit, int) and limit > 0), default=None)
+
+
 async def fill_catalog_facts(db: AsyncSession) -> int:
-    """Give registered models the cache prices and last day they lack; keep what is set."""
+    """Give registered models the cache prices, last day and input limit they lack."""
     changed = 0
     for model in await db.scalars(select(Model).where(Model.kind == "chat")):
         found = enrich_model(f"{model.provider}/{model.model_name}")
@@ -345,6 +370,8 @@ async def fill_catalog_facts(db: AsyncSession) -> int:
         }
         if day := found.get("retires_on"):
             facts["retires_on"] = date.fromisoformat(day)
+        if limit := known_input_limit(model.provider, model.model_name):
+            facts["context_window"] = limit
         missing = {name: value for name, value in facts.items() if getattr(model, name) is None}
         for name, value in missing.items():
             setattr(model, name, value)
