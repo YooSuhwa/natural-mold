@@ -6,6 +6,7 @@ import hashlib
 import json
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
@@ -17,7 +18,7 @@ from app.guardrails.actions import Applied
 from app.guardrails.checkpoint_input import require_unattended_input
 from app.guardrails.detectors import argument_findings, detect, mask_secret_spans
 from app.guardrails.policy import resolve
-from app.guardrails.rules import BUILTIN_TEMPLATES, RuleSet, Stage
+from app.guardrails.rules import BUILTIN_TEMPLATES, Rule, RuleSet, Stage
 from app.guardrails.stream import BURST, LOOKBACK, StreamRedactor
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.test_guardrail_middleware import _model, _run, _stored
@@ -872,10 +873,12 @@ async def test_the_default_policy_leaves_code_in_the_question_tool_result_and_an
     assert messages[-1].content == CODE
 
 
-async def _shown(text: str, seed: int, stage: Stage = "output") -> str:
+async def _shown(
+    text: str, seed: int, stage: Stage = "output", rules: RuleSet = BUILTIN_TEMPLATES["kr-minimum"]
+) -> str:
     from app.guardrails.middleware import Guard, _StreamGuard
 
-    redactor = StreamRedactor(_StreamGuard(Guard(BUILTIN_TEMPLATES["kr-minimum"], None)))
+    redactor = StreamRedactor(_StreamGuard(Guard(rules, None)))
     shown, position = "", 0
     while position < len(text):
         size = 1 + (position * 7 + seed) % 12
@@ -997,6 +1000,24 @@ async def test_no_part_of_a_long_passphrase_in_json_is_streamed(
     for seed in range(4):
         shown = await _shown("설정 예시입니다.\n" + answer + "\n" + "끝. " * 200, seed, stage)
         assert "비밀값" in shown and not any(word in shown for word in words)
+
+
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("names_too", [False, True], ids=["keys", "keys and names"])
+async def test_no_value_of_a_list_longer_than_the_window_is_streamed(
+    names_too: bool, seed: int
+) -> None:
+    rules = BUILTIN_TEMPLATES["kr-minimum"]
+    if names_too:
+        people = Rule("people", ("kr",), frozenset({"output"}), "warn", frozenset({"PERSON"}))
+        rules = replace(rules, rules=(*rules.rules, people))
+    values = [f"Xk{n}!{hashlib.shake_256(bytes([n])).hexdigest(14)}" for n in range(18)]
+    rows = [f"- {('운영', '개발', '검증')[n % 3]} 서버: {value}" for n, value in enumerate(values)]
+    answer = (
+        "담당자 김민준 과장에게 전달합니다.\n비밀번호:\n" + "\n".join(rows) + "\n" + "끝. " * 90
+    )
+    shown = await _shown(answer, seed, rules=rules)
+    assert mask_secret_spans(answer).startswith(shown) and shown.count("[비밀값]") == len(values)
 
 
 @pytest.mark.parametrize("stage", ["output", "tool_args"])

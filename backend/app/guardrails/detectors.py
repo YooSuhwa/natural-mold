@@ -732,6 +732,11 @@ def argument_findings(path: tuple[object, ...], text: str, found: list[Finding])
     return found
 
 
+def names_secret(text: str) -> bool:
+    """Whether a text holds the label of a password or a key, which may come later on."""
+    return any(_LABEL.search(reading) for reading, _ in _readings(text))
+
+
 def last_word_start(text: str) -> int:
     """A word is a run of the characters that keys and addresses are made of."""
     return len(text.rstrip(_WORD))
