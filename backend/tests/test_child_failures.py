@@ -6,7 +6,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
+import httpx2
 import openai
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
@@ -29,9 +29,9 @@ from tests.authz import prepared_materialization_testkit as kit
 from tests.conftest import TestSession
 from tests.feature_setting_helpers import enable_child_instructions
 
-REQUEST = httpx.Request("POST", "https://api.example.test/v1/chat")
+REQUEST = httpx2.Request("POST", "https://api.example.test/v1/chat")
 SERVER = openai.InternalServerError(
-    "secret detail", response=httpx.Response(500, request=REQUEST), body=None
+    "secret detail", response=httpx2.Response(500, request=REQUEST), body=None
 )
 TIMEOUT = openai.APITimeoutError(request=REQUEST)
 SAME = [
@@ -171,7 +171,7 @@ async def test_a_finished_sibling_keeps_its_result(
         DispatchDeniedError("tenant_suspended"),
         ToolRecoveryBlocked("recovery_effect_unconfirmed"),
         asyncio.CancelledError(),
-        openai.AuthenticationError("no", response=httpx.Response(401, request=REQUEST), body=None),
+        openai.AuthenticationError("no", response=httpx2.Response(401, request=REQUEST), body=None),
     ],
     ids=["bug", "suspended", "unknown-write", "stopped", "sign-in"],
 )

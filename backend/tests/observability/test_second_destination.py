@@ -7,7 +7,7 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import UUID
 
-import httpx
+import httpx2
 import openai
 import pytest
 from langchain_core.messages import AIMessage
@@ -149,9 +149,9 @@ async def _delegate(db, tmp_path, monkeypatch, failing: str | None):
 
     async def answer(self, messages, stop=None, run_manager=None, **kwargs):
         if self._tag == broken:
-            request = httpx.Request("POST", "https://api.example.test")
+            request = httpx2.Request("POST", "https://api.example.test")
             raise openai.InternalServerError(
-                QUESTION, response=httpx.Response(500, request=request), body=None
+                QUESTION, response=httpx2.Response(500, request=request), body=None
             )
         return await original(self, messages, stop, run_manager, **kwargs)
 

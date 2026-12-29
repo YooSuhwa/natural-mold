@@ -2,7 +2,7 @@
 
 from typing import Any
 
-import httpx
+import httpx2
 import openai
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -30,7 +30,7 @@ class Breaking(ScriptedModel):
 
     def _generate(self, *args: Any, **kwargs: Any) -> Any:
         if self.i >= len(self.responses) - 1:
-            raise openai.APITimeoutError(request=httpx.Request("POST", "https://api.example.test"))
+            raise openai.APITimeoutError(request=httpx2.Request("POST", "https://api.example.test"))
         return super()._generate(*args, **kwargs)
 
 
