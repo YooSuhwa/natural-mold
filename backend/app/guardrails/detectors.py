@@ -35,6 +35,7 @@ from ko_pii.dictionaries.titles import is_title
 from app.guardrails.escaped_text import texts_after, texts_in_json, unescaped
 from app.guardrails.ordinary_values import (
     LABEL_NAMES,
+    SETTING_NAMES,
     Span,
     assigned_spans,
     below_label,
@@ -85,14 +86,13 @@ _PROVIDER_KEY = re.compile(
 _CUT_OFF_LOGIN = re.compile(r"(?i:[a-z][a-z\d+.-]{0,31})://[^\s:/@]{0,64}:[^\s/@]{256,}\Z")
 _SECRET_PATTERNS += (_AWS_KEY, _PROVIDER_KEY, _CUT_OFF_LOGIN)
 _SECRET_KEY = re.compile(LABEL_NAMES, re.IGNORECASE)
-_SETTING = r"AWS_SECRET_ACCESS_KEY|GOOGLE_APPLICATION_CREDENTIALS"
-_SETTING_NAME = re.compile(rf"(?:{_SETTING})\s*[:=]")
+_SETTING_NAME = re.compile(rf"(?:{SETTING_NAMES})\s*[:=]")
 _NO_VALUE = re.compile(r"[ \t]*(?:\"\"|''|[,;}]|\r?\n|[\"']\[비밀값\])")
 _AWS_KEY_BELOW = re.compile(
     r"AWS_SECRET_ACCESS_KEY[\"']?[ \t]*[:=][ \t]*\r?\n\s*([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])",
     re.IGNORECASE,
 )
-_NAME = rf"(?:{_SECRET_KEY.pattern}|{_SETTING})"
+_NAME = rf"(?:{_SECRET_KEY.pattern}|{SETTING_NAMES})"
 _FIELD = rf"(?<![\w?&#]){_NAME}"
 _CUT_OFF = r"\Z(?<=[^\"'\r\n]{256})"
 _BULLET = r"(?:(?:[-\\]++[ \t]++)++(?=[^\s/|]))?"
@@ -767,11 +767,15 @@ def end_of_stream(text: str, longest: int) -> tuple[str, bool]:
 def _open_list(text: str) -> list[Span] | None:
     """What to read the list below the last label on with, if it goes on.
 
-    That begins with the line above the label, which tells whether they are both in a form.
+    That begins with the line above the label, which tells whether they are both in a form. The
+    name of a setting may be an item of that list: ``- AWS_SECRET_ACCESS_KEY: …``.
     """
-    *_, label = (None, *_LABEL.finditer(text))
-    lines = open_list(text, label.end(), label[0]) if label else None
-    if label is None or lines is None:
+    labels = [*_LABEL.finditer(text)]
+    named = [label for label in labels if _SECRET_KEY.match(label[0])]
+    for label in dict.fromkeys((*named[-1:], *labels[-1:])):
+        if lines := open_list(text, label.end(), label[0]):
+            break
+    else:
         return None
     line = text.rfind("\n", max(0, label.start() - _LONGEST_NOTE), label.start()) + 1
     above = text.rfind("\n", max(0, line - _LONGEST_NOTE), max(0, line - 1)) + 1

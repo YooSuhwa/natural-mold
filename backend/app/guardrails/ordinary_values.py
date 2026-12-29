@@ -17,9 +17,12 @@ MASKED_VALUES: Final = frozenset({"[비밀값]", "<redacted>"})
 _HIDDEN = r"(?:\[비밀값\]|<redacted>)"
 _MASKED: Final = re.compile(rf"[`*(]*{_HIDDEN}[`*)}}\]]*")
 LABEL_NAMES: Final = r"password|passwd|비밀번호|패스워드|api[ _-]?(?:key|키)"
-_NEXT_LABEL: Final = re.compile(rf"(?<![\w?&#])(?i:{LABEL_NAMES})[\"']?[ \t]*[:=]")
+SETTING_NAMES: Final = r"AWS_SECRET_ACCESS_KEY|GOOGLE_APPLICATION_CREDENTIALS"
+_NEXT_LABEL: Final = re.compile(rf"(?<![\w?&#])(?i:{LABEL_NAMES}|{SETTING_NAMES})[\"']?[ \t]*[:=]")
+_SETTING: Final = re.compile(SETTING_NAMES, re.IGNORECASE)
 _LONGEST_CALL: Final = 1_000
 _LONGEST_NOTE: Final = 300
+_LONGEST_HEAD: Final = 60
 
 _CREDENTIAL_WORD: Final = re.compile(
     r"(?i:pass(?:word|wd|phrase|code)?|pwd|pw|secrets?|tokens?|credentials?|(?:api)?key)"
@@ -104,6 +107,7 @@ _ON_ITS_OWN_LINE: Final = re.compile(
 )
 _BELOW = r"(?:[ \t]*\r?\n){1,2}(?:[ \t]*```[\w-]*[ \t]*\r?\n)?"
 _LINE_BELOW: Final = re.compile(rf"{_BELOW}[ \t]*(?=\S)")
+_HOST_WORD = r"(?:web|was|api|app|db|srv|server|host|node|vm|k8s|prod|prd|stg|dev|qa)"
 _USE = r"(?:운영|개발|검증|시험|테스트|스테이징|임시|신규|새|기본|초기|공용)"
 _PLACE_OF_USE = r"(?:서버|환경|계정|DB|콘솔|시스템|관리자|사용자)"
 _STARTS_ITEM = (
@@ -113,7 +117,7 @@ _STARTS_ITEM = (
 _NEXT_ITEM: Final = re.compile(rf"(?:[ \t]*\r?\n){{1,2}}{_STARTS_ITEM}")
 _ANY_ITEM: Final = re.compile(rf"{_BELOW}{_STARTS_ITEM}")
 _TABLE_HEAD: Final = re.compile(
-    rf"{_BELOW}[ \t]*\|(?P<heads>[^\r\n]*)\r?\n[ \t]*\|[ \t:|-]+(?=\r?\n|\Z)"
+    rf"{_BELOW}[ \t]*\|(?P<heads>[^\r\n]*)\r?\n[ \t]*\|(?=[ \t:|]*-)[ \t:|-]++(?=\r?\n)"
 )
 _ROW_BELOW: Final = re.compile(rf"{_BELOW}[ \t]*\|")
 _IN_ROW: Final = re.compile(r"\s*+\|?(?:(?P<cell>[^|\r\n]+)\|)*[ \t]*[\"'`*]*")
@@ -142,14 +146,16 @@ _ITEM_LEAD: Final = re.compile(
     r"(?:\([^()\r\n]{1,60}\)[ \t]*)?(?P<apart>[:=(/–-]?)[ \t]*[\"'`*]*"
 )
 _HEADING = (
-    rf"[ \t]*(?:[^\w\s|-]+[ \t]*)?(?P<heading>{_ITEM_NAME})[ \t]*[^\w\s|:.]*(?<![다요])[ \t]*"
+    rf"[ \t]*+(?:[^\w\s|-]++[ \t]*+)?(?P<heading>{_ITEM_NAME})"
+    r"[ \t]*+[^\w\s|:.]*+(?<![다요])[ \t]*+"
 )
 _HEADS_MORE: Final = re.compile(rf"{_BELOW}{_HEADING}(?={_NEXT_ITEM.pattern})")
-_MAY_HEAD_MORE: Final = re.compile(rf"(?:[ \t]*\r?\n){{1,2}}{_HEADING}\r?")
+_MAY_HEAD_MORE: Final = re.compile(rf"(?:[ \t]*\r?\n){{1,2}}{_HEADING}(?:\r?\n[ \t]*)?\r?")
 _NEXT_LINE: Final = re.compile(r"[ \t]*\r?\n[ \t]*\S")
 _NAMED_BELOW: Final = re.compile(rf"{_BELOW}[ \t]*{_ITEM_NAME}[ \t]*[:=]")
 _FORM_LINE: Final = re.compile(
-    rf"(?P<indent>[ \t]*)(?P<mark>(?:[*•·-]|\d{{1,2}}[.)])[ \t]+)?{_ITEM_NAME}[ \t]*[:=][ \t]*\S"
+    rf"(?P<indent>[ \t]*)(?P<mark>(?:[*•·-]|\d{{1,2}}[.)])[ \t]+)?{_ITEM_NAME}[ \t]*"
+    r"[:=](?!//)[ \t]*\S"
 )
 _ENDS_LINE: Final = re.compile(r"[\"'`*)\]]*[ \t]*(?:\([^()\r\n]{0,60}\)[ \t]*)?(?:\r?\n|\Z)")
 _OTHER_THING: Final = re.compile(
@@ -160,25 +166,41 @@ _OTHER_THING: Final = re.compile(
     r"|project|org(?:anization)?|device))[ \t]*[:|][\s|]*\Z"
 )
 _KNOWN_BY_CODE: Final = re.compile(
-    r"(?:시리얼|일련|단축키|(?<!비밀)번호|(?<![A-Za-z])ID|S/N|MAC|IMEI|SSID|UUID|모델명?|기종|펌웨어|BIOS"
-    r"|이름|버전|태그|워크스페이스|채널|버킷|송장|위치|커밋|해시|체크섬|빌드|이미지"
-    r"|(?:제품|자산|상품|부서|거래처)[ \t]?코드"
+    r"(?:시리얼|일련|단축키|(?<!비밀)번호|(?<![A-Za-z])ID|S/N|MAC|IMEI|SSID|UUID"
+    r"|모델명?|기종|규격|사양|품[명목]|펌웨어|BIOS"
+    r"|이름|버전|태그|워크스페이스|채널|버킷|송장|(?<!스)위치|커밋|해시|체크섬|빌드|이미지"
+    r"|(?:제품|자산|상품|부서|지점|거래처)[ \t]?코드"
     r"|(?i:serial|mac|uuid|imei|ssid|firmware|workspace|channel|commit|digest|checksum|build|image"
     r"|(?<![a-z])(?:id|no|number)))"
     r"(?:[ \t]?(?:번호|주소|넘버|명|(?i:no\.?|number|address)))?[ \t]*[:|=][\s|]*\Z"
 )
 _OF_ANOTHER: Final = re.compile(
     r"(?:(?!관리|방문)[가-힣]{2}자|담당|문의처?|연락처|계정|아이디|부서|소속|[사학]번|서버|호스트|기기|장비"
-    r"|기종|모델|티켓|봇|역할|권한"
+    r"|기종|모델|티켓|봇|역할|권한|계정[ \t]?과목"
+    r"|(?<![^\W_])(?<![^\W_][ \t])(?:[제상]품|주문|교재|과정|과목|자료|책임|검토|승인|납기"
+    r"|주최|주관|진행|장소|안건)"
     r"|(?i:owner|user(?:name)?|account|host(?:name)?|server|model|ticket|role|bot|[a-z]+ by))"
     r"(?:[ \t]?(?:명|이름|주소|번호))?[ \t]*[:|=][\s|]*\Z"
 )
+_HAS_A_CODE: Final = re.compile(r"(?:[제상]품|주문|교재|과정|과목|자료|문서)[ \t]*:?[ \t]*\Z")
+_CODE: Final = re.compile(
+    r"(?=.{4,14}\Z)(?!.*20[0-3]\d(?!-\d))[A-Z]{1,5}-?\d{2,6}[A-Z]{0,4}(?:-[A-Z\d]{1,6})*"
+)
 _NAMES_PLACE: Final = re.compile(
-    r"(?:이?메일|[^\s:|]+[ \t]+(?:서버|장비|기기|노드|클러스터|부서|권한|역할|봇"
+    r"(?:이?메일|(?:대여|반납)[ \t]+PC"
+    r"|[^\s:|]+[ \t]+(?:서버|장비|기기|노드|클러스터|부서|권한|역할|봇"
     r"|(?i:server|node|cluster)))[ \t]*"
 )
 _NAMES_NO_PLACE: Final = re.compile(
-    r"(?:대상|접속|요청|신청|배포|적용|해당|작업|연결|원본|이전|담당|점검|관련|신규|기존|교체)[ \t]"
+    r"(?:대상|접속|요청|신청|배포|적용|해당|작업|연결|원본|이전|담당|점검|관련|신규|기존|교체|대여"
+    r"|반납)[ \t]"
+)
+_ADMINS: Final = re.compile(
+    r"(?:(?:최고|슈퍼|시스템)?[ \t]?관리자|운영자|마스터|(?i:admin(?:istrator)?|root|master))"
+)
+_USERS: Final = re.compile(
+    r"(?:(?:일반|공용|외부)[ \t]?)?(?:사용자|이용자|접속자|작업자|개발자)|(?:일반|공용)[ \t]?계정"
+    r"|(?i:(?:(?:normal|regular|standard|read-only)[ \t])?user)"
 )
 _NAMED: Final = re.compile(
     r"(?:[,/|(→]|\.(?=\s)|\s-\s)\s*[^\W\d_][^,;/|:=(→]{0,20}[ \t]*[:|=][\s|]*\Z"
@@ -234,11 +256,17 @@ _SEE_LIST = (
     r"(?:아래|다음|하단|하기|(?<![가-힣])표|목록|리스트)(?:[ \t]+(?:항목|사항))?"
     r"[를을]?[ \t]+참[고조]"
 )
+_IN_RULE = r"(?:포함|넣|섞|필[요수]|조합|혼[합용]|이상(?![ \t]*[없무]))"
+_DONE = r"(?:[했었았였됐꿨졌눴렸냈뒀](?:습니다|어요)|드립니다|드려요|완료)"
+_EACH = (
+    rf"각각(?:(?![^,.(\r\n]{{0,12}}{_IN_RULE})"
+    rf"|(?=(?:(?!정책|규[칙정]|기준|조건)[^\r\n]){{0,60}}?{_DONE}))"
+)
 _POINTS_BELOW: Final = re.compile(
     r"(?:아래|다음|하단|하기)(?:(?:와|과|에서?|로|의|처럼|대로)(?![가-힣])"
     r"|[ \t]*(?:같|[.:→↓]|\)?\Z)|[ \t]+(?:확인|기재|첨부|공유(?!기))"
     rf"|[ \t]+(?:(?!\S*[은는이가도만][ \t])\S+[ \t]+){{0,3}}?{_HELD_BELOW})"
-    rf"|{_SEE_LIST}|[가-힣]별(?:로)?(?![가-힣])|(?:{_THING_LISTED})마다(?![가-힣])|각각|각기|제각각"
+    rf"|{_SEE_LIST}|[가-힣]별(?:로)?(?![가-힣])|(?:{_THING_LISTED})마다(?![가-힣])|{_EACH}|각기|제각각"
     rf"|{_HELD_BELOW}(?:입니다|이에요|예요)?\)?[ \t]*[.:↓]?\Z"
     r"|(?i:\bas follows\b|\bfollowing[ \t]*(?:[.:]|\Z)|\bper[- ][a-z]+\b"
     r"|\b(?:following|(?:here|these) (?:are|is))[ \t]+(?:[a-z]+[ \t]+){0,2}?"
@@ -260,7 +288,7 @@ _LISTS_NAMES: Final = re.compile(
     r"(?:계정|사용자|대상자?|서버|장비|기기|직원|시스템)[ \t]*(?:목록|리스트|현황|명단)"
     r"|(?:대상|요청|신청|[가-힣]자)[ \t]*(?:계정|사용자|서버|장비|기기)?[ \t]*"
     r"(?:정보|내역|현황|목록|명단)(?:입니다)?[ \t]*[.:]?[ \t]*\Z"
-    r"|대상은[ \t]"
+    r"|대상은[ \t]|(?:계정|사용자)[은는][ \t]+(?:아래|다음)[와과][ \t]*같(?!이)"
 )
 _RECORD = (
     r"(?:(?:[a-z]+[-_ ])?(?:id|uuid|commit|digest|checksum|etag|sha\d*|revision|build|image)"
@@ -282,9 +310,18 @@ _CHANGED = (
 )
 _RENEWED: Final = re.compile(rf"{_CHANGED}(?:[ \t]*[→|:>-]+|\s*[→>]+)[ \t]*(?:{_USE}[ \t]+)?\Z")
 _MAY_LIST_BY_USE: Final = re.compile(rf"(?:{_CHANGED}\.?|{_HIDDEN}[^\r\n]*)[ \t]*\Z")
+_STATES_RULE: Final = re.compile(
+    r"\d[ \t]*자|조합|혼[합용]|(?:숫자|문자|기호|영문)[^\r\n]{0,8}포함"
+)
+_ACCOUNT_BY_USE: Final = re.compile(
+    rf"(?:[ \t]*\r?\n){{1,2}}[ \t]*(?:(?:[*•·-]|\d{{1,2}}[.)])[ \t]+)?[(\[]?{_USE}[ \t]?"
+    r"(?:계정|사용자)"
+)
 _LISTED_BY_USE: Final = re.compile(
     rf"(?:[ \t]*\r?\n){{1,2}}[ \t]*(?:(?:[*•·-]|\d{{1,2}}[.)])[ \t]+)?[(\[]?{_USE}"
-    rf"(?:용|계|자|{_PLACE_OF_USE})?(?![가-힣]|[ \t]+(?:서버|장비|기기|노드)[ \t]*:[ \t]*[a-z]+\d)"
+    rf"(?:용|계|자|{_PLACE_OF_USE})?"
+    rf"(?![가-힣]|[ \t]+(?:서버|장비|기기|노드)[ \t]*:[ \t]*"
+    rf"(?:{_HOST_WORD}[a-z]*-?\d|[a-z]+-?\d{{1,2}}(?=[\s,)]|\Z)))"
 )
 _SENT_TO: Final = r"[ \t]*(?:보[내냈낼]|전달|공유|안내|발송|이동|옮)"
 _HANDED_OVER: Final = re.compile(
@@ -293,7 +330,7 @@ _HANDED_OVER: Final = re.compile(
 )
 _ABOUT_ITS_FORM: Final = re.compile(
     r"(?:방법|(?:저장|보관|관리|인증|암호화|해시|로그인|접속|연동)[ \t]?방식|알고리즘|암호화|해시"
-    r"|규격|표준|프로토콜|라이브러리|형식|위치|경로|이름|버전|대상|환경"
+    r"|규격|표준|프로토콜|라이브러리|형식|(?<!스)위치|경로|이름|버전|대상|환경"
     r"|도구|제품|모델|사양|주소|길이|기간|색|(?i:algorithm|method|format|location|name|version|type))"
     r"[을를이가은는]?[ \t]*"
     r"(?:[가-힣]{1,6}[ \t]?(?:완료|예정)?|(?i:changed|moved|switched)(?: to)?)?"
@@ -311,8 +348,18 @@ _STATES = (
 _STATED: Final = re.compile(rf"{_STATES}|누락|오류|일치")
 _SENDS_TO_LIST: Final = re.compile(rf"[^\r\n]*{_SEE_LIST}[가-힣]*(?:[ \t]+[가-힣]+)?\.?")
 _COUNTED: Final = re.compile(
-    r"(?:[금가세총잔]액|단가|가격|[합소총]계|비용|요금|예산|매출|수수료|수량|인원|용량|크기|계좌"
-    r"|[가-힣][ \t]?수|(?i:amount|total|price|cost|count|size|iterations?|rounds?))[ \t]*"
+    r"(?:(?:[금가세총잔]|청구|결제|지급|수령|환급|정산|미납|공제|할인|승인|계약|누적|이체|대출|거래|이용"
+    r"|[매출입][출금입])액|(?:단|정|원|공급|견적|할인|판매)가|(?:부가(?:가치)?|소득|주민|법인|재산)세"
+    r"|(?:배송|설치|관리|운영|유지|보수|교육|인건|재료|통신|교통|출장|광고|제작|공사)비"
+    r"|(?:수수|사용|이용|임대|임차|보험|구독)료|(?:요|잔|대|원|보증|계약|지원|상여|퇴직|적립)금"
+    r"|[합소총]계|가격|비용|예산|매출|이익|기본급|급여|상여|수당|식대|이자|수량|인원|방문객|용량|크기|계좌"
+    r"|(?:국민|퇴직|개인|기초)연금|(?:건강|고용|산재|사회|요양)보험"
+    r"|[가-힣](?:[ \t]|[가-힣]{2})수|[건횟개매점자]수"
+    r"|(?:회원|직원|고객|학생|환자|관중|관객|가구|세대|인구|좌석|계정|재고|문서|파일|댓글|세션"
+    r"|조회|노출|클릭|전환|유입|이탈|방문|접속|이용|사용|호출|요청|응답|처리|실행|반복|오류|발송|도달"
+    r"|설치|등록|가입|탈퇴|구독|신청|예약|참석|참여|응시|합격|주문|판매|반품|공유|추천|재생|시청|리뷰|투표"
+    r"|결제|입고|출고|불량|차량|배송|득표|사원|부품|객실|저장|응모|검사|통화|단어|대출)수"
+    r"|(?i:amount|total|price|cost|count|size|iterations?|rounds?))[ \t]*"
     r"(?:\([^()]*\))?\Z"
 )
 _COUNT_OR_CALL: Final = re.compile(r"\d*000|1[568]\d{6}")
@@ -336,8 +383,8 @@ _REFERENCE: Final = re.compile(
 _NUMBERED: Final = re.compile(
     r"(?:ARIA|SEED|LEA|DES|DH|ECC|CRC|PS|RFC|ISO|IEC|IEEE|NIST|FIPS|KS|CVE|CWE|TLS|SSL|WPA|PKCS"
     r"|HTTP|KB|PR|MR|TASK|CR|SR|WO|REQ|INC|CHG|BUG|CASE)(?!20[0-3]\d\Z)\d+"
-    r"|[A-Z]+\d?(?:-[A-Z\d]+)*-(?!20[0-3]\d\Z)[A-Z\d]+"
-    r"|(?=(?:[a-z]++\d?-)*(?:web|was|api|app|db|srv|server|host|node|vm|k8s|prod|prd|stg|dev|qa)\d?-)"
+    r"|[A-Z]+\d?(?:-[A-Z\d]+)*-(?!20[0-3]\d\Z)[A-Z\d]+|[A-Z]{2,5}20[0-3]\d-\d{3,5}"
+    rf"|(?=(?:[a-z]++\d?-)*{_HOST_WORD}\d?-)"
     r"(?:[a-z]++\d?-)++\d{1,2}|(?:[a-z]++\d?-){2,}+0\d"
 )
 _VERSIONED: Final = re.compile(
@@ -424,7 +471,8 @@ _STATUS: Final = re.compile(
 _SCHEMA: Final = re.compile(rf"\s*{_IN_SCHEMA}\s*(?:[(),.;]|\Z)")
 _RULE: Final = re.compile(
     r"(?i:(?:(?:string|value|field|input|data)\s+)?(?:must|should|needs?|has|have)\b"
-    r"|at\s+(?:least|most)\b|min(?:imum)?\b|max(?:imum)?\b|between\b|up\s+to\b|\d{1,3}(?:\s*[-~–]\s*\d{1,3})?\s+(?=[a-z])|\d{1,3}-(?=[a-z]))"
+    r"|at\s+(?:least|most)\b|min(?:imum)?\b|max(?:imum)?\b|between\b|up\s+to\b"
+    r"|(?:use\s+)?\d{1,3}(?:\s*[-~–]\s*\d{1,3}|\+)?\s+(?=[a-z])|\d{1,3}-(?=[a-z]))"
     r".*\b(?i:characters?|chars?|letters?|digits?|numbers?|symbols?|words?|long|length)\b.*",
     re.DOTALL,
 )
@@ -470,9 +518,14 @@ _NAMES_FIELD: Final = re.compile(
     r"(?i:(?:[a-z][a-z'’-]*\s+){1,4}(?:password|passphrase|secret|token|key)s?(?![\w-]))"
 )
 _REMARK: Final = re.compile(
-    r"(?!(?:[가-힣]|(?:대소?|소|특수)?문자|특수기호|영문|숫자)[,.;!?~…]\s)\S{2,}(?<=[,.;!?~…])\s|\S+\s+\("
+    r"(?!(?:[가-힣]|(?:대소?|소|특수)?문자|특수기호|영문|숫자|\d{1,3}(?:[~-]\d{1,3})?자리?)[,.;!?~…]\s)\S{2,}(?<=[,.;!?~…])\s|\S+\s+\("
 )
 _ASIDE: Final = re.compile(r"[ \t]+(?:\(|\[비밀값\])")
+_JOINS_KINDS: Final = re.compile(
+    r"(?<=[문어글자호대소벳리)])[ \t]?[/·+&][ \t]?"
+    r"(?=(?:영문|영어|한글|숫자|(?:대소?|소|특수)?문자|(?:특수)?기호))"
+    r"|(?<=[자호])[ \t]?\([^\w()\r\n]{1,40}(?:등[ \t]?)?\)"
+)
 _TONE: Final = re.compile(r"(?<=[가-힣.!?~])[ㅋㅎㅠㅜ]+")
 _TELLS_VALUE: Final = re.compile(
     r"(?:\b(?:to|is|was|as|be|called|it['’]s)\s+|[,:;(–—]\s*)([a-z'’-]+)[.!)]*\Z"
@@ -727,7 +780,7 @@ def _sentence(text: str) -> bool:
 
     A password alone on its line, or one followed by a remark, is not.
     """
-    text = _TONE.sub("", text)
+    text = _JOINS_KINDS.sub(" ", _TONE.sub("", text))
     known = _TERM.sub("Term", _COUNT.sub("개수", _PLACE.sub("화면", text)))
     words = re.sub(r"(?<=[가-힣])\(", " (", known).split()
     if _REMARK.match(text) or not all(_PROSE_WORD.fullmatch(word) for word in words):
@@ -742,7 +795,8 @@ def _sentence(text: str) -> bool:
 
 def _korean_note(text: str) -> bool:
     """``영문과 숫자 조합`` lists what a password needs, and ``API 키`` names it once more."""
-    note = re.sub(r"(?<=[가-힣])\(", " (", _COUNT.sub("개수", text))
+    note = _COUNT.sub("개수", _JOINS_KINDS.sub(" ", text))
+    note = re.sub(r"(?<=[가-힣])\(", " (", note)
     named = not note.isascii() and _LABEL.fullmatch(note)
     return any((_NOTE_WORD.fullmatch(note), _NOTE.fullmatch(note), named))
 
@@ -946,15 +1000,17 @@ def below_label(
     *,
     explained: bool | None = None,
     accounts: bool = False,
+    form: bool = False,
 ) -> list[Span]:
     """The value on the line below a label that ends at ``start``, or the values listed there.
 
     Below a label that was ``explained``, a name and a number are one only after an arrow or such,
-    and so they are in a list of ``accounts``.
+    and so they are in a list of ``accounts`` and in a ``form`` that goes on with other fields. A
+    form may still give one for each use: ``- 운영: …``.
     None is for a label with nothing by it: it needs no explaining, unless it is left blank in a
     form that goes on with other fields. A line with a label of its own goes on for that one.
     """
-    rows = _listed(text, start, label, explained=explained, accounts=accounts)
+    rows = _listed(text, start, label, explained=explained, accounts=accounts, form=form)
     return [value for row in rows for value in row.values]
 
 
@@ -968,35 +1024,44 @@ class _Row(NamedTuple):
 
 
 def _listed(
-    text: str, start: int, label: str, *, explained: bool | None, accounts: bool = False
+    text: str,
+    start: int,
+    label: str,
+    *,
+    explained: bool | None,
+    accounts: bool = False,
+    form: bool = False,
 ) -> Iterator[_Row]:
     """The lines of the list below a label, with the values that they hold.
 
     ``- 부산: 별도 문의`` has none, and the list goes on. So does one that the label pointed at,
     ``비밀번호: 아래 참조``, past any line, but for a blank one below a mere note. One below another
     explanation ends at the first line that is not about a value or another thing.
+
+    The first row of a table can hold values too, but a word in capitals names a column there.
     """
     pointed = explained is False
     explained = _blank_in_form(text, start) if explained is None else explained
-    valued, head, heads = False, None, list[str | None]()
+    valued, head, heads = False, None, list[str]()
     for _ in range(_MOST_ITEMS):
         line, table = _LINE_BELOW.match(text, start), _TABLE_HEAD.match(text, start)
         if line is None:
             return
-        found: list[Span] = []
         if table:
             head, end = table.span(), table.end()
             heads = _heads(table["heads"])
+            found = _on_line_below(text, start, label, explained, accounts, True, pointed, ())
+            found = [span for span in found if not text[slice(*span)].isupper()]
         else:
             end = text.find("\n", line.end())
             end = end if end >= 0 else len(text)
             if head and not _ROW_BELOW.match(text, start):
                 head, heads = None, []
-            found = _on_line_below(text, start, label, explained, accounts, pointed, heads)
+            found = _on_line_below(text, start, label, explained, accounts, form, pointed, heads)
             if not (found or _in_list(text, start, explained, pointed)):
                 return
         yield _Row(start, end, found, head)
-        if end == len(text) or _NEXT_LABEL.search(text, start, end):
+        if end == len(text) or _has_a_label(text, start, end, label, pointed):
             return
         valued = valued or bool(found) or _MASKED_BELOW.match(text, start) is not None
         adjoins = _NEXT_LINE.match(text, end) is not None
@@ -1008,12 +1073,33 @@ def _listed(
         start = end
 
 
-def _heads(line: str) -> list[str | None]:
-    """The names of the columns of a table. If some hold values, those are "" and others None."""
+def _has_a_label(text: str, start: int, end: int, label: str, pointed: bool) -> bool:
+    """Whether a line of a list has a label of its own, which the rest of the list is for.
+
+    ``- AWS_SECRET_ACCESS_KEY: …`` is only one more item in a list of passwords. It is without a
+    mark too, where the label ``pointed`` below and the next line has none either.
+    """
+    marked = _ANY_ITEM.match(text, start) is not None
+    item = not _SETTING.search(label)
+    item = item and (marked or (pointed and _ITEM_BELOW.match(text, end) is None))
+    names = _NEXT_LABEL.finditer(text, start, end)
+    return any(not (item and _SETTING.match(name[0])) for name in names)
+
+
+def _heads(line: str) -> list[str]:
+    """The names of the columns of a table, with "" for those that hold the values.
+
+    Next to ``관리자`` or ``관리자 비밀번호``, ``사용자`` is another one that a password is for, not
+    the name of a person. Next to ``비밀번호`` both are names.
+    """
     cells = line.rstrip().removesuffix("|").split("|")
-    names = [cell.strip() or "-" for cell in cells]
-    holds = [_LEADS_TO_VALUE.search(f"{name}:") is not None for name in names]
-    return ["" if held else None for held in holds] if any(holds) else [*names]
+    names = [cell.strip()[-_LONGEST_HEAD:] or "-" for cell in cells]
+    holding = [name for name in names if _LEADS_TO_VALUE.search(f"{name}:")]
+    paired = holding or [name for name in names if _ADMINS.fullmatch(name)]
+    if paired and all(_ADMINS.match(name) for name in paired):
+        kinds = (_ADMINS, _USERS)
+        names = ["-" if any(kind.fullmatch(name) for kind in kinds) else name for name in names]
+    return ["" if name in holding else name for name in names]
 
 
 def _is_item(text: str, start: int) -> bool:
@@ -1045,10 +1131,11 @@ def open_list(text: str, start: int, label: str) -> list[Span] | None:
     if not text[end:last].strip():
         return [(start, end)]
     blank = _NOTHING.fullmatch(text[start:end].rstrip()) is not None
-    headed = (None, False) if blank else _headed(text, start, label)
+    headed = (None, False, False) if blank else _headed(text, start, label)
     if headed is None:
         return None
-    rows = list(_listed(text, end, label, explained=headed[0], accounts=headed[1]))
+    explained, accounts, form = headed
+    rows = [*_listed(text, end, label, explained=explained, accounts=accounts, form=form)]
     rest = text[rows[-1].end : last] if rows else text
     if not rows or (rest.strip() and _MAY_HEAD_MORE.fullmatch(rest) is None):
         return None
@@ -1081,16 +1168,17 @@ def _on_line_below(
     label: str,
     explained: bool,
     accounts: bool,
+    form: bool,
     pointed: bool,
-    heads: Sequence[str | None],
+    heads: Sequence[str],
 ) -> list[Span]:
     line = _LINE_BELOW.match(text, start)
     if line is None or _PROMPT.match(text, line.end()):
         return []
     alone = _ON_ITS_OWN_LINE.match(text, start)
-    if alone and not (alone["item"] and (explained or other_item(text, start))):
-        given = chosen_by_people(label) and not (explained or accounts or alone["item"])
-        if is_value(alone["value"], given=given):
+    if alone and not _names_another(text, alone, explained):
+        given = not (explained or accounts or form or alone["item"])
+        if is_value(alone["value"], given=given and chosen_by_people(label)):
             return [_value_in(alone, alone.end("value"), "value")]
     return _keys_on_line(
         text,
@@ -1099,9 +1187,18 @@ def _on_line_below(
         below=True,
         explained=explained,
         accounts=accounts,
+        form=form,
         pointed=pointed,
         heads=heads,
     )
+
+
+def _names_another(text: str, line: re.Match[str], explained: bool) -> bool:
+    """Whether ``- 시리얼: …``, a line that ends with one word, is not about the label above."""
+    item = line["item"]
+    if not item:
+        return False
+    return explained or other_item(text, line.start()) is not None or _is_code(line["value"], item)
 
 
 def _value_in(found: re.Match[str], end: int, group: int | str = 1) -> Span:
@@ -1133,14 +1230,15 @@ def _below_line(
     headed = _headed(text, start, label, valued=valued, shown=shown)
     if headed is None:
         return []
+    explained, accounts, form = headed
     end = text.index("\n", start)
-    return below_label(text, end, label, explained=headed[0], accounts=headed[1])
+    return below_label(text, end, label, explained=explained, accounts=accounts, form=form)
 
 
 def _headed(
     text: str, start: int, label: str, *, valued: bool = False, shown: int | None = None
-) -> tuple[bool, bool] | None:
-    """Whether the line of a label explains it, and whether the list below is one of accounts.
+) -> tuple[bool, bool, bool] | None:
+    """Whether a label is explained on its line, heads a list of accounts and stands in a form.
 
     None when that line heads no list.
     """
@@ -1158,9 +1256,11 @@ def _headed(
         line = f"{''.join(before.rpartition(label)[:2])}: [비밀값]{text[shown:end].rstrip()}"
     leads_below = _POINTS_BELOW.search(line) or _RENEWED.search(line)
     hidden = valued or shown is not None
-    by_use = (hidden or _MAY_LIST_BY_USE.search(line)) and _LISTED_BY_USE.match(text, end)
+    by_use = _LISTED_BY_USE.match(text, end) is not None
+    if not (hidden or _MAY_LIST_BY_USE.search(line)):
+        by_use = by_use and _STATES_RULE.search(line) and not _ACCOUNT_BY_USE.match(text, end)
     accounts = _LISTS_NAMES.search(line.rpartition(label)[2]) is not None
-    return not (leads_below or by_use), accounts or _in_form(text, start, end)
+    return not (leads_below or by_use), accounts, _in_form(text, start, end)
 
 
 def _in_form(text: str, start: int, end: int) -> bool:
@@ -1197,7 +1297,7 @@ def _of_other_labels(text: str, start: int, stop: int) -> list[Span]:
 
 
 def _item_name(
-    text: str, start: int, at: int, end: int, *, pointed: bool, heads: Sequence[str | None]
+    text: str, start: int, at: int, end: int, *, pointed: bool, heads: Sequence[str]
 ) -> str | None:
     """The name of the item that a word on the line of a list belongs to, "" where it has none.
 
@@ -1208,8 +1308,10 @@ def _item_name(
     lead = text[start:at] + ("(" if text.startswith("(", at) else "")
     row = _IN_ROW.fullmatch(lead) if "|" in lead else None
     if row and heads:
-        head = heads[min(lead.lstrip().removeprefix("|").count("|"), len(heads) - 1)]
-        if not head or _another(head) or _COUNTED.search(head):
+        head = _column(lead, heads)
+        if "" in heads:
+            return None if head else ""
+        if _another(head) or _COUNTED.search(head) or _HAS_A_CODE.search(head):
             return head
     if row and row["cell"]:
         return row["cell"].strip()
@@ -1219,6 +1321,47 @@ def _item_name(
     if item is None or not (item["mark"] or (pointed and item["apart"] in (":", "="))):
         return None
     return item["name"] if item["apart"] or _ENDS_LINE.match(text, end) else None
+
+
+def _column(lead: str, heads: Sequence[str]) -> str:
+    """The head of the column that follows ``lead`` in a row of a table."""
+    return heads[min(lead.lstrip().removeprefix("|").count("|"), len(heads) - 1)]
+
+
+def _beside_the_value(lead: str, word: str, heads: Sequence[str]) -> bool:
+    """Whether the head of a table tells that ``word`` is in a column of something else.
+
+    Not in ``| 초기값 | … | … |``, a row of values, nor after another word: ``| ops_admin / … |``.
+    A word like a key is another thing only in a column of codes, ``시리얼``.
+    """
+    if not heads or "|" not in lead:
+        return False
+    head, word = _column(lead, heads), word.strip(_AROUND)
+    if _is_code(word, head):
+        return True
+    if "" not in heads:
+        first = lead.lstrip().removeprefix("|").partition("|")[0].strip()
+        if _LEADS_TO_VALUE.search(f"{first}:") or not _IN_ROW.fullmatch(lead):
+            return False
+    if looks_secret(word, given=False):
+        return _KNOWN_BY_CODE.search(f"{head}:") is not None
+    return _another(head)
+
+
+def _is_code(word: str, name: str) -> bool:
+    """``- 교육 과정: SEC101`` and ``- 제품: NT950XED`` give a code, in capitals and digits."""
+    return _CODE.fullmatch(word) is not None and _HAS_A_CODE.search(name) is not None
+
+
+def _is_count(word: str, name: str) -> bool:
+    """``- 급여: 3500000`` gives an amount and ``- 방문객: 1204`` how many came.
+
+    ``- 방문객: 71930482`` is the password of their Wi-Fi, which takes eight digits.
+    """
+    if _COUNT_OR_CALL.fullmatch(word):
+        return True
+    of_wifi = len(word) > 7 and name.rstrip().endswith("방문객")
+    return word.isdigit() and not of_wifi and _COUNTED.search(name) is not None
 
 
 def _another(name: str, *, chosen: bool = True) -> bool:
@@ -1243,8 +1386,9 @@ def _keys_on_line(
     below: bool = False,
     explained: bool = False,
     accounts: bool = False,
+    form: bool = False,
     pointed: bool = False,
-    heads: Sequence[str | None] = (),
+    heads: Sequence[str] = (),
     stated: bool = False,
 ) -> list[Span]:
     """``비밀번호: 아래와 같이 변경 → …`` explains first and gives the value later on.
@@ -1283,10 +1427,12 @@ def _keys_on_line(
         placed = starts and not explained
         if below:
             owner = _item_name(text, start, at, end, pointed=pointed, heads=heads)
+            if _is_code(name, owner or ""):
+                return False
             item = not explained and owner is not None and not _another(owner, chosen=False)
-            counted = _COUNT_OR_CALL.fullmatch(name) is not None
-            counted = counted or (name.isdigit() and _COUNTED.search(owner or "") is not None)
-            placed = placed or (item and not (counted or _another(owner or "")))
+            placed = placed or (
+                item and not (_is_count(name, owner or "") or _another(owner or ""))
+            )
             setting = "=" in name and _names_credential(name.partition("=")[0])
             if not (told or by_use or starts or item or setting or _UNLIKE_A_NAME.search(name)):
                 return False
@@ -1301,7 +1447,8 @@ def _keys_on_line(
         named = named or _LEADS_TO_NUMBER.search(lead) is not None
         about = named or _ABOUT_ITS_FORM.search(text, near, at) is not None
         chosen = chosen_by_people(label) or (stated and name.isalnum())
-        given = chosen and (told or (placed and not accounts)) and last and not about
+        placed = placed and not (accounts or form)
+        given = chosen and (told or placed) and last and not about
         new = given and renewed and handed
         return (new and spelled) or is_value(value, given=given, new=new)
 
@@ -1314,7 +1461,12 @@ def _keys_on_line(
     if found or flagged:
         named = _ITEM.match(text, start) if below else None
         rest = [word for word in words if not named or word.end() > named.end()]
-        keys = [_value_in(word, word.end()) for word in rest if _KEY_SHAPE.fullmatch(word[1])]
+        keys = [
+            _value_in(word, word.end())
+            for word in rest
+            if _KEY_SHAPE.fullmatch(word[1])
+            and not _beside_the_value(text[start : word.start(1)], word[1], heads)
+        ]
         found = [*dict.fromkeys((*found, *keys))]
     if below:
         return found

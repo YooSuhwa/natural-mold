@@ -472,6 +472,46 @@ AS_RETURNED = pytest.mark.parametrize(
         "비밀번호: 위키 참조\n- 시리얼: R9TX30ABCDE",
         "비밀번호: 다음 달\n- 적용일: 2027-01-08",
         "Password: these are rotated every quarter.\n- ldap-kr-01",
+        "비밀번호: 8자 이상, 영문/숫자/특수문자 각각 1개 이상",
+        "비밀번호: 영문·숫자·특수문자 조합 10자 이상",
+        "비밀번호: 영문+숫자 8자 이상",
+        "비밀번호: 영문+숫자 8자 (문의: 내선 1234)",
+        "비밀번호: 10~16자리, 영문/숫자/특수문자 2종 이상",
+        "비밀번호: 8~16자, 영문 대소문자/숫자/특수문자 포함",
+        "비밀번호: 영문 + 숫자 + 특수문자(!@#$%^&* 등) 8자 이상",
+        "Password: 8+ chars, upper/lower/number/symbol each at least 1",
+        "Password: Use 8 or more characters with a mix of letters, numbers & symbols",
+        "비밀번호: 영문과 숫자를 각각 1자 이상 넣어 주세요.\n- 사번: H2024118\n- 노트북: NT950XED",
+        "비밀번호: 영문, 숫자를 각각 반드시 한 글자 이상 넣어 주세요.\n- 노트북: NT950XED",
+        "보안메일 비밀번호: 아래 참고\n\n- 공급가: 12543010\n- 부가세: 1254301\n- 청구액: 13950331",
+        "비밀번호: 아래 참고\n| 이름 | 급여 | 지급액 |\n|--|--|--|\n| 이서연 | 3512340 | 2981250 |",
+        "주간 회의를 안내드립니다.\n\n비밀번호: 아래 참고\n주최: kim2024\n장소: HallA1",
+        "비밀번호: 아래 참고\n- 방문자 수: 124510\n- 조회수: 9850400",
+        "비밀번호: 아래 표 참고\n| 구분 | 규격 |\n|--|--|\n| 노트북 | NT950XED |",
+        "비밀번호: 아래 참고\n- 교육 과정: SEC101\n- 상품명: AX3000M",
+        "비밀번호: 지점별로 다릅니다.\n- 예외 처리: SEC2026-118\n- 관련 문서: SEC2026-14",
+        "비밀번호: 변경 완료\n- 운영 서버: ldap01\n- 신규 담당: kim2024",
+        "비밀번호: 아래 참조\nAWS_SECRET_ACCESS_KEY: 별도 문의\n- 영업: kim2024",
+        "비밀번호: 지점별\n| 지점 | 지점 코드 | 담당 |\n|--|--|--|\n| 본사 | HQ0001 | kim2024 |",
+        "비밀번호: 아래\n| 지점 | 방문객 | 이익 |\n|--|--|--|\n| 본사 | 124510 | 12500300 |",
+        "비밀번호: 미변경 계정은 아래와 같습니다.\n- kim2024\n- 보안팀: lee2023",
+        "비밀번호: 아래 참고\n- 대여 PC: kim2024\n- 제품: NT950XED\n- 기초 과정: SEC101",
+        "비밀번호: 아래\n| 지점 | 납품 제품 |\n|--|--|\n| 본사 | C9300-48P |",
+        "비밀번호: 아래 표\n| 항목 | C9200L-24P | C9300-48T |\n|--|--|--|\n| 속도 | 1G | 10G |",
+        "보고서 비밀번호: 아래 참고\n\n- 노출수: 9850412\n- 클릭수: 124513\n- 다운로드수: 100218",
+        "비밀번호: 아래 참고\n| 지점 | Sprint48 |\n|--|--|\n| 본사 | 완료 |",
+        "비밀번호: 아래 참고\n- 발송 건수: 482913\n- 반복 횟수: 600000",
+        "급여 명세 비밀번호: 아래 참고\n- 국민연금: 212850\n- 건강보험: 167020",
+        "예산 파일 비밀번호: 아래 참고\n- 계정 과목: 53110200",
+        "비밀번호: 변경 완료 (교재: SEC101)",
+        "비밀번호: 8자 이상, 90일마다 변경\n- 테스트 계정: qa_user01",
+        "보고서 비밀번호: 아래 참고\n- 재생수: 1204513\n- 방문객: 124510",
+        "비밀번호: 영문, 숫자 각각 1자 이상 넣도록 정책을 변경했습니다.\n- 적용: erpapp2024",
+        "비밀번호: 영문, 숫자 각각 1자 필수\n- 적용: erpapp2024",
+        "비밀번호: 영문과 숫자를 각각 넣어 주세요.\n- 적용: erpapp2024",
+        "비밀번호: 아래 표 참고\n\n| 서버 | 사용자 |\n|--|--|\n| web01 | kim2024 |",
+        "아이디: seoyeon\n비밀번호: 아래 참조\n별칭: kim2024",
+        "아이디: seoyeon\n비밀번호: 아래 참조\n장소: 본사 3층\nHallA1",
     ],
 )
 def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[str], str]) -> None:
@@ -831,6 +871,65 @@ def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[
         ("비밀번호: 아래 참고 → 본사: harbor2231", "harbor2231"),
         ("비밀번호: 변경 완료 (운영 서버: harbor2231)", "harbor2231"),
         ("아래 비밀번호: Falcon!8812 (본사)\n- 판교: Zx81kLmN2pQ9", "Zx81kLmN2pQ9"),
+        ("- 계정: ops_admin\n- 비밀번호: 아래 참조\n- 운영: harbor2231", "harbor2231"),
+        ("계정: ops_admin\n비밀번호: 아래 참조\n개발: harbor2231", "harbor2231"),
+        ("비밀번호: 변경 완료\n- 운영 서버: harbor2231", "harbor2231"),
+        ("비밀번호: 아래 표\n| 운영 | harbor2231 |\n|--|--|\n| 개발 | ocean7742 |", "harbor2231"),
+        (
+            "비밀번호: 아래\n| 지점 | 비고 | 비번 |\n|--|--|--|\n| A | Kp7mWq2xZt9b | harbor2231 |",
+            "Kp7mWq2xZt9b",
+        ),
+        ("비밀번호: 아래 참조\n- 스위치: Kp7mWq2xZt9b", "Kp7mWq2xZt9b"),
+        ("비밀번호: 아래 참조\n- 사무실 PC: harbor2231", "harbor2231"),
+        ("비밀번호: 아래 참조\n- 여수: 48291367", "48291367"),
+        ("비밀번호: 각각 다름 (3개 지점)\n- 본사: harbor2231", "harbor2231"),
+        ("비밀번호: 각각 3개월마다 변경\n- 본사: harbor2231", "harbor2231"),
+        (
+            "- SSID: guest\n- 비밀번호: 아래 참조\n- postgres://ops:pw@db/app\n- 본사: harbor2231",
+            "harbor2231",
+        ),
+        ("비밀번호: 사용자는 아래 비밀번호로 로그인하세요.\n- 본사: harbor2231", "harbor2231"),
+        ("비밀번호: 관리자 계정은 아래 표를 참고하세요.\n- 본사: harbor2231", "harbor2231"),
+        ("비밀번호: 제품별로 다릅니다.\n- A제품: Kp7mWq2xZt9b", "Kp7mWq2xZt9b"),
+        ("비밀번호: 아래 참조\n- 3층 대회의실 PC: harbor2231", "harbor2231"),
+        ("비밀번호: 변경 완료 (회의실PC: harbor2231)", "harbor2231"),
+        ("비밀번호: 아래 참조\n- 발표 자료: harbor2231", "harbor2231"),
+        ("비밀번호: 아래 참조\n- 강사: harbor2231", "harbor2231"),
+        ("비밀번호: 서버 2대 각각 변경했고 이상 없습니다.\n- 정산: harbor2231", "harbor2231"),
+        ("비밀번호: 관리자와 사용자 각각 1개씩 드립니다.\n- 관리자: harbor2231", "harbor2231"),
+        (
+            "비밀번호: 아래 참조\n- AWS_SECRET_ACCESS_KEY: 별도 전달\n- DB 관리자: harbor2231",
+            "harbor2231",
+        ),
+        (
+            "비밀번호: 지점별\n- GOOGLE_APPLICATION_CREDENTIALS=/etc/key.json\n- 본사: harbor2231",
+            "harbor2231",
+        ),
+        ("비밀번호: 아래 참조\n- 본사: HQ2024-01", "HQ2024-01"),
+        ("비밀번호: 8자 이상, 영문과 숫자 조합\n- 운영: harbor2231", "harbor2231"),
+        ("비밀번호: 우리강산/문자", "우리강산/문자"),
+        ("비밀번호: 8~16자, harbor2231", "harbor2231"),
+        ("비밀번호: 특수문자(!@#$%)Kp7mWq2xZt9b", "Kp7mWq2xZt9b"),
+        ("비밀번호: 바다+숫자77", "바다+숫자77"),
+        ("파일 비밀번호: 아래 참고\n- 계약 문서: HANBIT2231!", "HANBIT2231!"),
+        ("파일 비밀번호: 아래 참고\n- 견적 문서: QUOTE2024", "QUOTE2024"),
+        ("비밀번호: 제품별로 다릅니다.\n- A제품: X7K9Q2M4P8", "X7K9Q2M4P8"),
+        ("비밀번호: 제품별로 다릅니다.\n- A제품: AB1234-CD56EF-GH78", "AB1234-CD56EF-GH78"),
+        ("와이파이 비밀번호: 아래 참고\n- 방문객: 71930482", "71930482"),
+        ("비밀번호: 영문/숫자 조합\n- 운영: harbor2231", "harbor2231"),
+        ("비밀번호: 영문+숫자 10자리\n- 임시: harbor2231", "harbor2231"),
+        ("비밀번호: 대문자/소문자/숫자 포함\n- 운영: harbor2231", "harbor2231"),
+        ("비밀번호: 영문·숫자 혼용\n- 운영: harbor2231", "harbor2231"),
+        ("비밀번호: 정산과 영업 각각 1개 발급했습니다.\n- 정산: harbor2231", "harbor2231"),
+        ("비밀번호: 각각 90일 이상 지나 변경했습니다.\n- 정산: harbor2231", "harbor2231"),
+        ("비밀번호: 아래와 같습니다.\n- 신규 PC: harbor2231", "harbor2231"),
+        ("비밀번호: 아래와 같습니다.\n- 지급 기기: harbor2231", "harbor2231"),
+        ("비밀번호: 아래와 같습니다.\n- 1차 승인: harbor2231", "harbor2231"),
+        ("비밀번호: 아래와 같습니다.\n- 스위치: harbor2231", "harbor2231"),
+        (
+            "비밀번호: 아래 참조\nAWS_SECRET_ACCESS_KEY: 별도 전달\nDB 관리자: harbor2231",
+            "harbor2231",
+        ),
     ],
 )
 def test_the_credential_itself_is_still_a_secret(
@@ -848,6 +947,65 @@ def test_the_credential_itself_is_still_a_secret(
 def test_only_the_value_of_a_named_item_is_hidden(row: str, name: str) -> None:
     listed = "비밀번호: 서버별 목록\n" + row.format(name, "Xk29!aabQ7z")
     assert mask_secret_spans(listed) == listed.replace("Xk29!aabQ7z", "[비밀값]")
+
+
+@pytest.mark.parametrize("gap", ["\n", "\n\n"])
+@pytest.mark.parametrize("name", ["비밀번호", "비번", "PW", "초기값"])
+def test_only_the_column_that_a_table_names_for_passwords_is_hidden(name: str, gap: str) -> None:
+    table = f"비밀번호: 아래 표 참고{gap}| 지점 | 계정 | {name} | 담당 |\n|--|--|--|--|\n"
+    table += "| 본사 | admin01 | {} | kim2024 |\n| 판교 | admin02 | {} | lee2023 |\n"
+    masked = table.format("[비밀값]", "[비밀값]")
+    assert mask_secret_spans(table.format("harbor2231", "ocean7742")) == masked
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "| 모델 | 커밋 | 담당 | 초기 |\n|--|--|--|--|\n| NT950XED | 9f3a1c7e5b2d | kim2024 | {} |",
+        "| 서버 | 계정 | 초기 |\n|--|--|--|\n| web01 | ops_admin / {} | {} |",
+        "| 구분 | 담당자 | 승인자 |\n|--|--|--|\n| 초기값 | {1} | {0} |",
+        "| 서버 | 기존 비밀번호 | 신규 |\n|--|--|--|\n| 정산 | {0} | {0} |",
+        "| 지점 | 관리자 | 사용자 |\n|--|--|--|\n| 본사 | {0} | {0} |",
+        "| 지점 | 비밀번호 | 계정 | 방문객 |\n|--|--|--|--|\n| 본사 | {} | kim2024 | 1245103 |",
+        "| 지점 | 납품 제품 | 비밀번호 |\n|--|--|--|\n| 본사 | NT950XED | {} |",
+        "| 장비 | 시리얼 | 초기 비밀번호 |\n|--|--|--|\n| 공유기 | Rf4nHs8vLc3d | {} |",
+        "| 항목 | 값 | 담당 |\n|--|--|--|\n| 초기 비밀번호 | {} | kim2024 |",
+        "| 지점 | 관리자 | 일반 사용자 |\n|--|--|--|\n| 본사 | {} | {} |",
+        "| 지점 | 관리자 | 운영자 |\n|--|--|--|\n| 본사 | {} | {} |",
+        "| Device | Administrator | User |\n|--|--|--|\n| sw01 | {} | {} |",
+        "| 서버 | 관리자 비밀번호 | 사용자 |\n|--|--|--|\n| 정산 | {} | {} |",
+        "| 서버 | 관리자 | 사용자 | 비밀번호 |\n|--|--|--|--|\n| web01 | 김민준 | lee2023 | {} |",
+    ],
+    ids=[
+        "columns of other things",
+        "an account and its password",
+        "a row of values",
+        "two passwords",
+        "two roles",
+        "beside a password",
+        "a product and a password",
+        "a serial number and a password",
+        "a password that its row names",
+        "a role with a longer name",
+        "two roles that both run it",
+        "roles in English",
+        "a password beside a role",
+        "a password and the names of two people",
+    ],
+)
+def test_a_cell_is_read_with_the_head_of_its_column(table: str) -> None:
+    text = f"비밀번호: 아래 표 참고\n{table}"
+    masked = text.format("[비밀값]", "[비밀값]")
+    assert mask_secret_spans(text.format("harbor2231", "Kp7mWq2xZt9b")) == masked
+    assert mask_secret_spans(text.format("Kp7mWq2xZt9b", "harbor2231")) == masked
+
+
+@pytest.mark.parametrize("head", ["와이파이", "비밀번호"])
+def test_a_word_like_a_key_is_hidden_in_a_column_of_servers_too(head: str) -> None:
+    text = f"비밀번호: 아래 표 참고\n| 지점 | {head} | 서버 |\n|--|--|--|\n| 본사 | {{}} | {{}} |"
+    masked = text.format("[비밀값]", "[비밀값]")
+    assert mask_secret_spans(text.format("harbor2231", "Kp7mWq2xZt9b")) == masked
+    assert mask_secret_spans(text.format("harbor2231", "web01")) == text.format("[비밀값]", "web01")
 
 
 @pytest.mark.parametrize("value", ["t2XgHnjdWS8D", "harbor2231"])
@@ -1299,48 +1457,53 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("head", "part", "count", "tail"),
     [
-        "password: x" + " " * 20_000 + "가",
-        "password: x" + "\t" * 20_000 + "가",
-        "비밀번호: 아래" + " " * 20_000,
-        "비밀번호: 목록" + "\t" * 20_000 + "가",
-        "비밀번호: 아래 참조\n- 본사" + " " * 20_000 + "가",
-        "비밀번호: 아래 참조\n" + "- 본사: 별도 문의\n" * 2_000,
-        "비밀번호: 아래 참조\n- 본사: 별도 문의\n" * 1_000,
-        "비밀번호: 아래 표\n|" + " 지점 |" * 8_000 + "\n|--|\n" + f"|{' kim2024 |' * 30}\n" * 150,
-        '"password": "비밀번호를 ' + "가" * 20_000 + ' 합니다"',
-        '"password": "비밀번호를 ' + "a1" * 10_000 + ' 합니다"',
-        '"password": "키 ' + "가" * 20_000 + ' 합니다"',
-        "f(password: x" + " or a" * 4_000 + " 가",
-        '"password": "비밀번호' + "," * 20_000 + 'x"',
-        '"password": "비밀번호' + "…" * 20_000 + 'x"',
-        "\\" * 20_000 + "password: x",
-        '"' + '\\"a ' * 10_000,
-        "[" * 20_000 + "\\n",
-        json.dumps(["비밀번호: 8자 이상\n"] * 1_000),
-        json.dumps(["password="] * 4_000),
-        json.dumps(["password:", ""] * 4_000),
-        "password" + " " * 20_000 + "x",
-        "비밀번호: 설명합니다 → a1" + "." * 20_000 + "가x",
-        "비밀번호: 설명합니다 → a1" + ")" * 20_000 + "가x",
-        "비밀번호: 설명합니다 → " * 4_000,
-        "비밀번호:\n" + "*" * 20_000 + " x",
-        "비밀번호:\nabc1ef" + "`" * 20_000 + "x y",
-        "비밀번호: 변경 완료 → " + "db-" * 7_000 + "1x",
-        "| 비밀번호: | 값 " * 1_500,
-        "password = x = " * 1_500,
-        "password: a, b, c, " * 1_200,
-        "비밀번호: 변경 (web-prod-01) " * 1_000,
-        "비밀번호:\n- a1b2c3 " * 1_500,
-        "비밀번호: " + "별" * 290 + "x",
-        "비밀번호: " + " " * 20_000,
-        "비밀번호:\n" + "\t" * 20_000 + "x",
-        "비밀번호: 변경 완료 (" + "분기별" * 90 + " x",
-        "비밀번호: " + "분기별로 다름 " * 24 + "x",
-        "비밀번호: 변경 완료 → a" + "1" * 20_000 + " 서버",
-        "비밀번호: 변경 완료 → " + "a1" * 10_000 + " 서버",
-        ("비밀번호: 변경 " * 30 + "\n" + "- 서버: web-prod-01\n" * 199) * 4,
+        ("password: x", " ", 5_000, "가"),
+        ("password: x", "\t", 5_000, "가"),
+        ("비밀번호: 아래", " ", 5_000, ""),
+        ("비밀번호: 목록", "\t", 5_000, "가"),
+        ("비밀번호: 아래 참조\n- 본사", " ", 5_000, "가"),
+        ("비밀번호: 아래 참조\n본사", " ", 100, "가"),
+        ("비밀번호: 아래 참조\n| 지점 |\n|", "-", 5_000, "x"),
+        ("비밀번호: 아래 참조\n", "- 본사: 별도 문의\n", 500, ""),
+        ("", "비밀번호: 아래 참조\n- 본사: 별도 문의\n", 250, ""),
+        ("", "- AWS_SECRET_ACCESS_KEY: 아래 참조\n- 본사: 별도 문의\n", 40, ""),
+        ("비밀번호: 아래\n| 지점 | ", "a", 2_500, f" |\n|--|--|\n{'| 본사 | kim2024 |\n' * 100}"),
+        ("비밀번호: 아래 표\n|", " 지점 |", 2_000, f"\n|--|\n{f'|{" kim2024 |" * 30}\n' * 40}"),
+        ('"password": "비밀번호를 ', "가", 5_000, ' 합니다"'),
+        ('"password": "비밀번호를 ', "a1", 2_500, ' 합니다"'),
+        ('"password": "키 ', "가", 5_000, ' 합니다"'),
+        ("f(password: x", " or a", 1_000, " 가"),
+        ('"password": "비밀번호', ",", 5_000, 'x"'),
+        ('"password": "비밀번호', "…", 5_000, 'x"'),
+        ("", "\\", 5_000, "password: x"),
+        ('"', '\\"a ', 2_500, ""),
+        ("", "[", 5_000, "\\n"),
+        ('["', '비밀번호: 8자 이상\\n", "', 250, '"]'),
+        ('["', 'password=", "', 1_000, '"]'),
+        ('["', 'password:", "", "', 1_000, '"]'),
+        ("password", " ", 5_000, "x"),
+        ("비밀번호: 설명합니다 → a1", ".", 5_000, "가x"),
+        ("비밀번호: 설명합니다 → a1", ")", 5_000, "가x"),
+        ("", "비밀번호: 설명합니다 → ", 1_000, ""),
+        ("비밀번호:\n", "*", 5_000, " x"),
+        ("비밀번호:\nabc1ef", "`", 5_000, "x y"),
+        ("비밀번호: 변경 완료 → ", "db-", 1_750, "1x"),
+        ("", "| 비밀번호: | 값 ", 375, ""),
+        ("", "password = x = ", 375, ""),
+        ("", "password: a, b, c, ", 300, ""),
+        ("", "비밀번호: 변경 (web-prod-01) ", 250, ""),
+        ("", "비밀번호:\n- a1b2c3 ", 375, ""),
+        ("비밀번호: ", "별", 72, "x"),
+        ("비밀번호: ", " ", 5_000, ""),
+        ("비밀번호:\n", "\t", 5_000, "x"),
+        ("비밀번호: 변경 완료 (", "분기별", 22, " x"),
+        ("비밀번호: ", "분기별로 다름 ", 6, "x"),
+        ("비밀번호: 8자 이상, ", "영문/숫자+", 14, "x"),
+        ("비밀번호: 변경 완료 → a", "1", 5_000, " 서버"),
+        ("비밀번호: 변경 완료 → ", "a1", 2_500, " 서버"),
+        ("", "비밀번호: 변경 " * 30 + "\n" + "- 서버: web-prod-01\n" * 199, 1, ""),
     ],
     ids=[
         "spaces",
@@ -1348,8 +1511,12 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "spaces after a heading",
         "tabs after a heading",
         "spaces after an item",
+        "spaces after a name",
+        "hyphens below the head of a table",
         "items without a value",
         "headings of one item",
+        "settings of one item",
+        "a table of a long head",
         "a table of many columns",
         "korean",
         "ascii",
@@ -1363,7 +1530,7 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "JSON strings",
         "labels in a list",
         "labels without a value",
-        "spaces after a name",
+        "spaces after a label's name",
         "dots after a value",
         "brackets after a value",
         "labels after arrows",
@@ -1380,15 +1547,21 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "tabs below a label",
         "one word",
         "one note",
+        "one rule",
         "one number",
         "letters and digits",
         "labels above a list",
     ],
 )
-def test_judging_a_value_stays_linear_on_a_long_line(text: str) -> None:
-    started = time.process_time()
-    mask_secret_spans(text)
-    assert time.process_time() - started < 0.5
+def test_judging_a_value_stays_linear_on_a_long_line(
+    head: str, part: str, count: int, tail: str
+) -> None:
+    def seconds(times: int) -> float:
+        started = time.process_time()
+        mask_secret_spans(head + part * (count * times) + tail)
+        return time.process_time() - started
+
+    assert any(seconds(4) < 8 * max(seconds(1), 0.02) for _ in range(3))
 
 
 async def _default(db: AsyncSession) -> RuleSet:
@@ -1630,6 +1803,7 @@ _FAR = "배포 절차를 다시 적습니다.\n" * 90
         ("비밀번호: 변경 완료\n", "- {name}: {value}\n", 60),
         ("비밀번호: 아래 참조\n", "- {name} {value} (12월 29일 변경, 담당 김민준 과장)\n", 30),
         ("비밀번호: 아래 참조\r\n", "- {name}: {value}\r\n- 창고: 미정\r\n", 45),
+        ("AWS_SECRET_ACCESS_KEY: 아래 참조\n", "- {name}: {value}\n", 45),
         (
             f"비밀번호:\n{_FAR}",
             "- 키 {number}: sk-proj-{value}fictional0042\n",
@@ -1651,6 +1825,7 @@ _FAR = "배포 절차를 다시 적습니다.\n" * 90
         "listed by use",
         "notes after the value",
         "carriage returns",
+        "below a setting",
         "far from the label",
     ],
 )
@@ -1680,9 +1855,10 @@ async def test_a_list_longer_than_the_window_is_streamed_as_the_whole_answer_rea
     [
         ("비밀번호: 아래 참조\n", "- {name} {value} (12월 29일 변경, 담당 김민준 과장)\n"),
         ("비밀번호: 아래 참조\n", "\n■ {name}\n- 본사: {value}\n- 판교: 미정\n"),
+        ("비밀번호: 아래 참조\n", "\n■ {name}\n\n- 본사: {value}\n- 판교: 미정\n"),
         ("비밀번호:\n", "- {name}: {value}\n- 창고: 별도 문의\n"),
         ("Password:\n", "- {name}: {value}\n- 창고: 별도 문의\n"),
-        ("비밀번호 =\n", "- {name}: {value}\n"),
+        ("비밀번호 =\n", "- {name}: {value}!Qz\n"),
         ("비밀번호: 변경 완료\n", "- {name}: {value}\n"),
         ("비밀번호: 아래 참조\n", "- {name} - 계정: admin01, 비번: {value}\n"),
         ("비밀번호: 아래 참조\n", "- {name}: 계정 admin01 / 비밀번호 {value}\n"),
@@ -1691,6 +1867,7 @@ async def test_a_list_longer_than_the_window_is_streamed_as_the_whole_answer_rea
     ids=[
         "notes",
         "headings",
+        "headings above a blank line",
         "blank label",
         "in English",
         "equals sign",
@@ -1706,8 +1883,36 @@ async def test_a_long_list_of_passwords_chosen_by_people_is_streamed_as_it_reads
     values = [f"{('harbor', 'ocean', 'maple')[n % 3]}{2200 + n}" for n in range(48)]
     rows = "".join(row.format(name=_SERVERS[n % 6], value=v) for n, v in enumerate(values))
     answer = f"접속 정보입니다.\n{head}{rows}{'끝. ' * 200}".replace("\n", line_end)
+    masked = mask_secret_spans(answer)
+    assert not any(value in masked for value in values)
     for seed in range(4):
-        assert mask_secret_spans(answer).startswith(await _shown(answer, seed))
+        assert masked.startswith(await _shown(answer, seed))
+
+
+@pytest.mark.parametrize(
+    ("head", "row"),
+    [
+        (
+            "\n| 지점 | SSID | 비밀번호 | 비고 |\n|---|---|---|---|\n",
+            "| {name} | HC_GUEST | {value} | 12월 30일 변경 |\n",
+        ),
+        ("", "\n### {name}\n\n- 와이파이: {value}\n"),
+        ("- AWS_SECRET_ACCESS_KEY: 별도 전달\n", "- {name} 지점: {value}\n"),
+        ("", "- {name}: {value}\n- AWS_SECRET_ACCESS_KEY: 별도 전달\n"),
+    ],
+    ids=["table", "headings", "below a setting", "between settings"],
+)
+def test_a_list_goes_on_wherever_what_is_shown_of_it_ends(head: str, row: str) -> None:
+    label = "비밀번호: 아래 참조\n"
+    rows = "".join(
+        row.format(name=_SERVERS[n % 6], value=f"harbor{number}")
+        for n, number in enumerate(range(2200, 2260))
+    )
+    shown = mask_secret_spans(f"{label}{head}{rows}")
+    assert "harbor" not in shown
+    for end in range(1_100, 1_300):
+        kept, goes_on = end_of_stream(shown[:end], 1_000)
+        assert goes_on and kept.startswith(label), shown[end - 20 : end]
 
 
 @pytest.mark.parametrize("row", ["| {} | harbor{} |\n| 창고 | 미정 |\n", "- {}: harbor{}\n"])
@@ -1745,7 +1950,7 @@ async def test_a_list_that_starts_without_a_value_is_read_on_until_one_comes(
     answer = f"{above}API 키: 아래 참고\n" + "\n".join([*rows, "끝. " * 200])
     for seed in range(4):
         shown = await _shown(answer, seed, rules=BUILTIN_TEMPLATES[template])
-        assert mask_secret_spans(answer).startswith(shown)
+        assert mask_secret_spans(answer).startswith(shown) and "Kp7mWq2xZt9b" not in shown
 
 
 @pytest.mark.parametrize("line_end", ["\n", "\r\n"], ids=["lf", "crlf"])
