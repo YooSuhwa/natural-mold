@@ -1,0 +1,292 @@
+"""Every request of a chat starts with the one before it, and no thinking in it is refused."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from itertools import pairwise
+from pathlib import Path
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.runtime import tool_result_boundary
+from app.agent_runtime.runtime_policy import (
+    ReferencePolicyV1,
+    RuntimePolicyV1,
+    runtime_policy_to_json,
+)
+from app.database import Base
+from app.models.agent import Agent
+from app.models.conversation_goal import ConversationGoal
+from app.models.memory import AgentMemorySettings, MemoryRecallRun, MemoryRecord
+from app.schemas.conversation_graph_input import THINKING_PREFIX
+from app.services.conversation_goal_worker import GOAL_CONTINUE
+from app.services.memory_lifecycle import purge_records
+from tests.claude_chat import ClaudeChat, open_claude_chat, summarize_at
+from tests.claude_requests import Request, kept_thinking, misfit_thinking, rewritten, texts
+from tests.conftest import TestSession
+from tests.feature_setting_helpers import set_company_default
+from tests.test_chat_steer_routes import steer_envelope
+from tests.test_conversations_router import completed_local_run as completed_local_run
+from tests.test_memory_recall import _save
+
+SALES = "매출 단위를 알려 줘"
+COST = "비용 항목을 정리해 줘"
+RATE = "환율 기준을 확인해 줘"
+MEMORIES = {
+    SALES: "매출 단위: 백만 원",
+    COST: "비용 항목: 인건비, 임차료 순서",
+    RATE: "환율 기준: 분기 평균",
+}
+
+
+@pytest.fixture
+async def chat(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    completed_local_run: None,
+    concurrent_sqlite_sessions: None,
+) -> AsyncIterator[ClaudeChat]:
+    async with open_claude_chat(client, monkeypatch, tmp_path) as opened:
+        for memory in MEMORIES.values():
+            await _save(db, memory)
+        await db.commit()
+        yield opened
+
+
+def _recalls(request: Request) -> list[str]:
+    return [text for text in texts(request) if text.startswith("<recalled_memories")]
+
+
+def _changed_from(chat: ClaudeChat, *numbers: int) -> None:
+    """Only the requests of these numbers do not start with the one before them."""
+    assert list(changed := rewritten(chat.requests)) == list(numbers), changed
+    assert not misfit_thinking(chat.requests)
+
+
+async def _ask_all(chat: ClaudeChat) -> None:
+    for question in MEMORIES:
+        await chat.ask(question)
+
+
+async def test_each_question_keeps_its_recall_in_front(chat: ClaudeChat) -> None:
+    await _ask_all(chat)
+
+    _changed_from(chat)
+    said = texts(chat.requests[-1])
+    for question, memory in MEMORIES.items():
+        recall = said[said.index(question) - 1]
+        assert recall.startswith("<recalled_memories date=") and memory in recall
+    assert len(kept_thinking(chat.requests[-1])) == 5
+
+
+async def test_an_instruction_added_while_a_run_works(chat: ClaudeChat) -> None:
+    async def add() -> None:
+        body = steer_envelope(chat.id, (await chat.runs())[-1].id, text="광고비는 빼 줘")
+        sent = await chat.client.post(f"/api/conversations/{chat.id}/ag-ui/runs", json=body)
+        assert sent.status_code == 200, sent.text
+
+    chat.wire.meanwhile[2] = add
+    await _ask_all(chat)
+
+    _changed_from(chat)
+    said = texts(chat.requests[-1])
+    assert "광고비는 빼 줘" in said
+    assert MEMORIES[COST] in said[said.index(COST) - 1]
+
+
+async def _use_prepared_runs(chat: ClaudeChat) -> None:
+    """An agent without these answers in a prepared run."""
+    alone = RuntimePolicyV1(version=1, reference=ReferencePolicyV1(past_conversations=False))
+    async with TestSession() as db:
+        (await db.get_one(Agent, chat.agent_id)).runtime_policy = runtime_policy_to_json(alone)
+        db.add(AgentMemorySettings(agent_id=chat.agent_id, memory_policy_override="off"))
+        await db.commit()
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+async def test_an_answer_written_again(chat: ClaudeChat, prepared: bool) -> None:
+    if prepared:
+        await _use_prepared_runs(chat)
+    await chat.ask(SALES)
+    await chat.ask(COST)
+    recalled = _recalls(chat.requests[-1])
+    await chat.regenerate(COST)
+    await chat.ask(RATE)
+
+    _changed_from(chat, 4, 6)
+    for request in chat.requests[4:6]:
+        said = texts(request)
+        assert said[-2].startswith("## 재생성 요청") and "답변 3" in said[-2]
+        assert said[-1] == COST and _recalls(request) == recalled
+        assert "재생성" not in str(request["system"])
+    assert not any("## 재생성 요청" in text for text in texts(chat.requests[6]))
+    assert "재생성" not in str(await chat.stored())
+    assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
+
+
+async def test_a_question_that_was_edited(chat: ClaudeChat) -> None:
+    await chat.ask(SALES)
+    await chat.ask(COST)
+    await chat.edit(COST, RATE)
+
+    _changed_from(chat, 4)
+    said = texts(chat.requests[-1])
+    assert COST not in said and MEMORIES[RATE] in said[said.index(RATE) - 1]
+    assert MEMORIES[SALES] in said[said.index(SALES) - 1]
+
+
+@pytest.mark.parametrize("change", ["erase", "edit"])
+async def test_a_memory_that_changed_is_gone_from_the_next_run(
+    chat: ClaudeChat, change: str
+) -> None:
+    await chat.ask(SALES)
+    await chat.ask(COST)
+    async with TestSession() as db:
+        row = await db.scalar(select(MemoryRecord).where(MemoryRecord.content == MEMORIES[COST]))
+        assert row
+        if change == "edit":
+            row.content = "비용 항목: 임차료, 인건비 순서"
+        else:
+            await purge_records(db, [row], erase=True)
+        await db.commit()
+    await chat.ask(RATE)
+
+    _changed_from(chat, 4)
+    said = "".join(texts(chat.requests[-1]))
+    assert MEMORIES[COST] not in said and ("임차료, 인건비" in said) is (change == "edit")
+    assert kept_thinking(chat.requests[4]) == ["thought-0", "thought-1"]
+
+
+async def test_the_instructions_of_the_agent_changed(chat: ClaudeChat) -> None:
+    await chat.ask(SALES)
+    async with TestSession() as db:
+        (await db.get_one(Agent, chat.agent_id)).system_prompt += " 표 아래에 기준일을 적습니다."
+        await db.commit()
+    await chat.ask(COST)
+
+    _changed_from(chat, 2)
+    assert kept_thinking(chat.requests[2]) == []
+    assert kept_thinking(chat.requests[3]) == ["thought-2"]
+
+
+@pytest.mark.parametrize("started", ["now", "before"], ids=["same-release", "older-release"])
+async def test_a_run_that_waited_for_approval(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, started: str
+) -> None:
+    """An older release kept neither the question of a recall nor the digest of an answer."""
+    async with TestSession() as db:
+        (await db.get_one(Agent, chat.agent_id)).middleware_configs = [
+            {
+                "type": "human_in_the_loop",
+                "params": {"interrupt_on": {"current_datetime": True}},
+            }
+        ]
+        await db.commit()
+    with monkeypatch.context() as older:
+        if started == "before":
+            older.setattr(tool_result_boundary, "stamped", lambda response, _: response)
+        assert (await chat.ask(SALES)).status == "interrupted"
+    if started == "before":
+        async with TestSession() as db:
+            await db.execute(update(MemoryRecallRun).values(question_message_id=None))
+            await db.commit()
+    await chat.resume({"type": "approve"})
+    await chat.ask(COST)
+
+    _changed_from(chat)
+    said = texts(chat.requests[-1])
+    assert MEMORIES[SALES] in said[said.index(SALES) - 1]
+    kept = ["thought-1"] if started == "before" else ["thought-0", "thought-1"]
+    assert kept_thinking(chat.requests[2]) == kept
+
+
+async def test_a_chat_that_was_summarized_twice(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summarize_at(monkeypatch, 9, keep=4)
+    for question in (SALES, COST, RATE, "그대로 이어서 정리해 줘"):
+        await chat.ask(question)
+
+    asked = [one for one in chat.requests if one.get("tools")]
+    summaries = [one for one in chat.requests if not one.get("tools")]
+    assert len(summaries) == 2 and "recalled_memories" not in str(summaries)
+    assert list(rewritten(asked)) == [4, 6]
+    assert not misfit_thinking(chat.requests)
+    for request, last, question in ((asked[5], COST, RATE), (asked[7], RATE, None)):
+        said = texts(request)
+        assert said[0].startswith("Here is a summary")
+        assert MEMORIES[last] in said[1] and said[1].startswith("<recalled_memories")
+        assert question is None or MEMORIES[question] in said[said.index(question) - 1]
+    assert [len(_recalls(request)) for request in asked[5::2]] == [2, 1]
+
+
+async def test_a_goal_that_was_edited(chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runs that continue the goal still have fewer tools and another system text."""
+    set_company_default(monkeypatch, "chat.goals", True)
+
+    async def told(title: str, revision: int) -> None:
+        criteria = [{"kind": "nonempty_file", "logical_path": "report.md"}]
+        body = {"expected_revision": revision, "title": title, "criteria": criteria}
+        sent = await chat.client.put(f"/api/conversations/{chat.id}/goal", json=body)
+        assert sent.status_code == 200, sent.text
+
+    async def given_up() -> int:
+        async with asyncio.timeout(30):
+            while True:
+                async with TestSession() as db:
+                    goal = await db.scalar(select(ConversationGoal))
+                    assert goal
+                    if goal.status == "blocked":
+                        return goal.revision
+                await asyncio.sleep(0.02)
+
+    await told("보고서 완성", 0)
+    await chat.ask(SALES)
+    revision = await given_up()
+    await told("보고서를 두 쪽으로 완성", revision)
+    await chat.ask(COST)
+    await given_up()
+
+    assert not misfit_thinking(chat.requests)
+    asked = [texts(request) for request in chat.requests]
+    assert all(after[: len(before)] == before for before, after in pairwise(asked))
+    said = asked[-1]
+    goals = [at for at, text in enumerate(said) if text.startswith('{"goal"')]
+    assert ["두 쪽으로" in said[at] for at in goals] == [False, True]
+    assert goals[0] < said.index(SALES) < goals[1] < said.index(COST)
+    assert said.count(GOAL_CONTINUE) >= 2
+    assert '{"goal"' not in str(await chat.stored())
+
+
+async def test_only_the_model_reads_them(chat: ClaudeChat) -> None:
+    """Share links, exports, summaries and other chats read what is stored or returned here."""
+    await chat.ask(SALES)
+    await chat.ask(COST)
+    await chat.regenerate(COST)
+    sent = str(chat.requests[-1])
+    unseen = ("<recalled_memories", "## 재생성 요청")
+    assert all(text in sent for text in unseen) and THINKING_PREFIX not in sent
+    saved = str(await chat.stored())
+    assert THINKING_PREFIX in saved and not any(text in saved for text in unseen)
+
+    path = f"/api/conversations/{chat.id}"
+    link = await chat.client.post(f"{path}/share")
+    assert link.is_success, link.text
+    shared = f"/api/shares/{link.json()['share_token']}/messages"
+    shown = [await chat.client.get(url) for url in (f"{path}/ag-ui/snapshot", shared)]
+    assert all(answer.is_success and "답변 5" in answer.text for answer in shown)
+    async with TestSession() as db:
+        rows = {
+            table.name: str([*map(tuple, await db.execute(table.select()))])
+            for table in Base.metadata.sorted_tables
+        }
+    assert "답변 5" in rows["message_event_chunks"] and MEMORIES[COST] in rows["memory_records"]
+    for text in (*unseen, THINKING_PREFIX):
+        assert not any(text in answer.text for answer in shown)
+        assert [name for name, row in rows.items() if text in row] == []
