@@ -106,6 +106,19 @@ def test_a_recording_leaves_out_who_answered_and_when(run: Run, tmp_path: Path) 
     assert recorder.problems(saved) == []
 
 
+def test_a_request_may_leave_the_tool_to_the_model(run: Run, tmp_path: Path) -> None:
+    path = write(tmp_path, "ignored_settings")
+    recording = RECORDED["ignored_settings"]
+    assert recording["request"]["tool_choice"] == "auto"
+
+    run("ignored_settings", answers=[recording["response"]])
+
+    assert json.loads(path.read_text(encoding="utf-8"))["request"] == recording["request"]
+    for choice in (f"auto {KEY}", {"type": "function", "function": {"name": "a", "owner": "kim"}}):
+        request = recording["request"] | {"tool_choice": choice}
+        assert recorder.problems(recording | {"request": request}, (KEY,))
+
+
 def test_a_recording_keeps_every_format_it_saw(run: Run, tmp_path: Path) -> None:
     path = write(tmp_path, "stream")
     known, other = RECORDED["stream"]["response"], RECORDED["thinking"]["response"]

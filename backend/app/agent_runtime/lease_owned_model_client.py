@@ -43,6 +43,7 @@ from app.agent_runtime.lease_bound_model import (
 )
 from app.agent_runtime.model_client_cache import _ssl_ctx
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI
+from app.agent_runtime.tool_choice import OptionalToolChoice
 
 _public_route: ContextVar[bool] = ContextVar("public_model_route", default=False)
 
@@ -139,7 +140,7 @@ class LeaseChatOpenAI(LeaseBoundChatModelMixin, ConversationCacheChatOpenAI):
     _lease_guard: LeaseSendGuard | None = PrivateAttr(default=None)
 
 
-class _AnthropicUsage(ChatAnthropic):
+class _AnthropicUsage(OptionalToolChoice, ChatAnthropic):
     """Carry forward optional inputs, then emit only the increase in cumulative usage."""
 
     _previous: Any = PrivateAttr(default=None)

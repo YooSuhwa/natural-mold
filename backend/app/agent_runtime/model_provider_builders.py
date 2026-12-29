@@ -26,11 +26,13 @@ from app.agent_runtime.model_provider_registry import (
     _OPENAI_FAMILY_BASE_URLS,
     PROVIDER_MAP,
     TEST_COMPLETION_TOKEN_CAP,
+    RoutedChatOpenAI,
     idle_timeout_options,
     is_gpt5_family,
     local_provider_key,
 )
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI, prompt_cache_options
+from app.agent_runtime.tool_choice import CLAUDE_CURRENT, CLAUDE_VERSION
 from app.config import settings
 from app.exceptions import AppError
 from app.llm_authz.contract import HOSTS
@@ -38,8 +40,6 @@ from app.outbound.client import outbound_http_client, outbound_sync_http_client
 
 logger = logging.getLogger("app.agent_runtime.model_factory")
 
-_CLAUDE_VERSION: Final = re.compile(r"claude-(?:[a-z]+-)?(\d+)(?:[-.](\d{1,2}))?(?![\da-z])")
-_CLAUDE_CURRENT: Final = re.compile(r"claude-(?!instant|v\d)[a-z]+|claude\D*$")
 _GPT5_WITH_TOP_P: Final = re.compile(
     r"gpt-5\.(?:1|2|4|4-mini|4-nano)(?:-\d{4}-\d{2}-\d{2})?|gpt-5.*-chat.*"
 )
@@ -54,9 +54,9 @@ def supports_sampling(model_name: str) -> bool:
     add what depends on the provider.
     """
     name = model_name.lower()
-    version = _CLAUDE_VERSION.search(name)
+    version = CLAUDE_VERSION.search(name)
     if version is None:
-        return not _CLAUDE_CURRENT.search(name)
+        return not CLAUDE_CURRENT.search(name)
     return (int(version[1]), int(version[2] or 0)) < (4, 7)
 
 
@@ -335,6 +335,7 @@ def _apply_openai_ssl_clients(cls: type[BaseChatModel], kwargs: dict[str, Any]) 
         cls is model_attr("ChatOpenAI")
         or cls is ConversationCacheChatOpenAI
         or cls is GatewayChatOpenAI
+        or cls is RoutedChatOpenAI
     ):
         kwargs["http_async_client"] = outbound_http_client(timeout=5.0)
         kwargs["http_client"] = outbound_sync_http_client(timeout=5.0)

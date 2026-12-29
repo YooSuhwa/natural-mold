@@ -11,6 +11,8 @@ import openai
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI
 
+from app.agent_runtime.tool_choice import OptionalToolChoice
+
 
 @dataclass
 class GatewayReceipt:
@@ -58,7 +60,7 @@ def _preserve_cost(message: object, raw: object) -> None:
             usage["moldy_cost_usd_e8"] = int(cost * 100_000_000)
 
 
-class GatewayChatOpenAI(ChatOpenAI):
+class GatewayChatOpenAI(OptionalToolChoice, ChatOpenAI):
     def _convert_chunk_to_generation_chunk(
         self, chunk: dict, default_chunk_class: type, base_generation_info: dict | None
     ) -> ChatGenerationChunk | None:
