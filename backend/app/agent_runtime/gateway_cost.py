@@ -1,15 +1,17 @@
 """Read the price of a single gateway response without copying headers into chat traces."""
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
-import httpx
+import httpx2
 import openai
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI
+from langchain_openai.chat_models.base import OpenAIContextOverflowError
 
 
 @dataclass
@@ -30,7 +32,7 @@ def capture_gateway_cost() -> Iterator[GatewayReceipt]:
         _current.reset(token)
 
 
-async def observe_gateway_cost(response: httpx.Response) -> None:
+async def observe_gateway_cost(response: httpx2.Response) -> None:
     receipt = _current.get()
     if receipt is None or not response.is_success:
         return
@@ -58,7 +60,43 @@ def _preserve_cost(message: object, raw: object) -> None:
             usage["moldy_cost_usd_e8"] = int(cost * 100_000_000)
 
 
+@contextmanager
+def _overflow_by_code() -> Iterator[None]:
+    """Raise the error that makes the agent summarize and ask again.
+
+    LangChain looks for ``context_length_exceeded`` in the text of the refusal, but the
+    OpenAI SDK has kept that code out of the text since 3.0.
+    """
+    try:
+        yield
+    except OpenAIContextOverflowError:
+        raise
+    except openai.BadRequestError as error:
+        if "context_length_exceeded" not in str(error.body):
+            raise
+        raise OpenAIContextOverflowError(
+            message=error.message, response=error.response, body=error.body
+        ) from error
+
+
 class GatewayChatOpenAI(ChatOpenAI):
+    def _generate(self, *args: Any, **kwargs: Any) -> ChatResult:
+        with _overflow_by_code():
+            return super()._generate(*args, **kwargs)
+
+    async def _agenerate(self, *args: Any, **kwargs: Any) -> ChatResult:
+        with _overflow_by_code():
+            return await super()._agenerate(*args, **kwargs)
+
+    def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
+        with _overflow_by_code():
+            yield from super()._stream(*args, **kwargs)
+
+    async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
+        with _overflow_by_code():
+            async for chunk in super()._astream(*args, **kwargs):
+                yield chunk
+
     def _convert_chunk_to_generation_chunk(
         self, chunk: dict, default_chunk_class: type, base_generation_info: dict | None
     ) -> ChatGenerationChunk | None:

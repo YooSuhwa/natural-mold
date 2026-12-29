@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from types import ModuleType
 from typing import Any
 
-import httpx
+import httpx2
 import openai
 import pytest
 
@@ -143,7 +143,7 @@ async def test_opted_in_gateway_never_replays_an_emitted_stream_chunk(
 
         with pytest.raises(PartialModelStreamError) as caught:
             await consume()
-        cause_type = httpx.ReadError if case == "tool_disconnect" else openai.APIError
+        cause_type = openai.APIConnectionError if case == "tool_disconnect" else openai.APIError
         assert isinstance(caught.value.__cause__, cause_type)
         assert caught.value.code == "partial_model_stream"
         assert len(delivered) == 1
@@ -392,7 +392,7 @@ async def test_lease_stream_never_retries_across_two_approved_origins(
     owned = create_lease_chat_model(spec, guard=guard_for(wire, policy=RETRY_TWICE))
     try:
         assert isinstance(owned.model, LeaseChatOpenAI) and owned.model.root_async_client
-        assert isinstance(owned.model.http_async_client, httpx.AsyncClient)
+        assert isinstance(owned.model.http_async_client, httpx2.AsyncClient)
         owned.model.root_async_client.base_url = f"{alternate}/v1"
         owned.model.http_async_client.follow_redirects = True
         with pytest.raises(openai.APIError) as caught:

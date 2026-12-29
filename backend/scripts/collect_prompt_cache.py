@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
-import httpx
+import httpx2
 import openai
 from langsmith import tracing_context
 from pydantic import SecretStr
@@ -48,7 +48,7 @@ from app.security.key_provider import get_active_key
 from scripts.compare_prompt_cache import Arm, Observation, compare
 
 _API = "https://api.openai.com/v1"
-_REQUEST_URL = httpx.URL(_API + "/chat/completions")
+_REQUEST_URL = httpx2.URL(_API + "/chat/completions")
 _PAIRS = 30
 
 
@@ -63,7 +63,7 @@ async def collect(
         raise ValueError("test organization must opt in to official OpenAI prompt routing")
     get_active_key()
     client = model.http_async_client
-    if not isinstance(client, httpx.AsyncClient):
+    if not isinstance(client, httpx2.AsyncClient):
         raise ValueError("a dedicated async HTTP client is required")
     chat = uuid4()
     scope = uuid4().hex
@@ -74,7 +74,7 @@ async def collect(
     seen_ids: set[str] = set()
     pair_digest: str | None
 
-    async def on_request(req: httpx.Request) -> None:
+    async def on_request(req: httpx2.Request) -> None:
         nonlocal digest
         if req.method != "POST" or req.url != _REQUEST_URL or digest is not None:
             raise ValueError("expected one official Chat Completions request per observation")
@@ -89,7 +89,7 @@ async def collect(
         if pair_digest is not None and pair_digest != digest:
             raise ValueError("paired outgoing requests must have the same model and input")
 
-    async def on_response(res: httpx.Response) -> None:
+    async def on_response(res: httpx2.Response) -> None:
         nonlocal request_id
         request_id = res.headers.get("x-request-id")
 
@@ -149,8 +149,8 @@ async def collect(
 async def _run(args: argparse.Namespace, key: str) -> None:
     org = OrgContext(args.org_id, uuid4(), uuid4())
     get_active_key()
-    with httpx.Client(trust_env=False) as sync_client, tracing_context(enabled=False):
-        async with httpx.AsyncClient(trust_env=False, timeout=60) as client:
+    with httpx2.Client(trust_env=False) as sync_client, tracing_context(enabled=False):
+        async with httpx2.AsyncClient(trust_env=False, timeout=60) as client:
             model = ConversationCacheChatOpenAI(
                 model=args.model_snapshot,
                 api_key=SecretStr(key),

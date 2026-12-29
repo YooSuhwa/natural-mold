@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import httpx
+import httpx2
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from PIL import Image
@@ -309,8 +310,8 @@ def generate(self, messages, *args, **kwargs):
                 marker.touch()
                 raise AuthenticationError(
                     "fixture",
-                    response=httpx.Response(
-                        401, request=httpx.Request("POST", "https://model.invalid")
+                    response=httpx2.Response(
+                        401, request=httpx2.Request("POST", "https://model.invalid")
                     ),
                     body={},
                 )

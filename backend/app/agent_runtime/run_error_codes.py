@@ -82,7 +82,9 @@ CONNECTION_RUN_CODES = frozenset(
 )
 _INHERITED = frozenset(DENIAL_RUN_ERROR_CODES.values())
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}(:[A-Za-z0-9_]{1,64})?")
-_MODEL_SDK_MODULE = re.compile(r"(openai|anthropic|google\.genai|langchain_google_genai)(\.|$)")
+_MODEL_SDK_MODULE = re.compile(
+    r"(openai|anthropic|google\.genai|langchain_google_genai|langchain_openai)(\.|$)"
+)
 _MAX_CHAIN = 8
 ROOM_BUDGET_RUN_CODES = frozenset(
     f"room_budget_{reason}"

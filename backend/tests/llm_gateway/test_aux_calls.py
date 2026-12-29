@@ -154,7 +154,7 @@ async def test_each_auxiliary_purpose_applies_its_send_limit(monkeypatch, purpos
 async def test_recorded_reply_preserves_request_and_old_price(monkeypatch, recording):
     import json
 
-    import httpx
+    import httpx2
 
     from app.llm_gateway.credentials import auxiliary_chat, model_route
     from app.llm_gateway.ledger import price
@@ -175,9 +175,9 @@ async def test_recorded_reply_preserves_request_and_old_price(monkeypatch, recor
     spec = replace(SPEC, purpose="followup", max_output_tokens=1024)
     bodies = []
 
-    def reply(request: httpx.Request) -> httpx.Response:
+    def reply(request: httpx2.Request) -> httpx2.Response:
         bodies.append(json.loads(request.content))
-        return httpx.Response(scenario["status"], json=scenario["response"])
+        return httpx2.Response(scenario["status"], json=scenario["response"])
 
     notes = Notes()
     with one_wire_for_both_paths(monkeypatch, reply):
@@ -365,7 +365,7 @@ async def test_old_caller_list_cannot_disable_auxiliary_metering(
 ):
     import json
 
-    import httpx
+    import httpx2
     from langchain_core.messages import HumanMessage
     from sqlalchemy import select
 
@@ -389,9 +389,9 @@ async def test_old_caller_list_cannot_disable_auxiliary_metering(
         tool = ai_edit.TOOL_NAME if purpose == "workflow_edit" else node_steps.OUTPUT_TOOL
         _tool_replies(monkeypatch, tool, result)
 
-    def reply(request: httpx.Request) -> httpx.Response:
+    def reply(request: httpx2.Request) -> httpx2.Response:
         wire.append(request)
-        return httpx.Response(200, json=ANSWERS["openai"](json.dumps(result)))
+        return httpx2.Response(200, json=ANSWERS["openai"](json.dumps(result)))
 
     async def invoke():
         if purpose == "memory":
