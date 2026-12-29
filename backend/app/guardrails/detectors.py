@@ -745,31 +745,29 @@ def names_secret(text: str) -> bool:
     return any(_LABEL.search(reading) for reading, _ in _readings(text))
 
 
-def end_of_stream(text: str, longest: int) -> tuple[str, str]:
-    """The last lines shown, about ``longest`` characters, and what the next value may belong to.
+def end_of_stream(text: str, longest: int) -> tuple[str, bool]:
+    """The last ``longest`` characters shown, and whether a value of a label in them may follow.
 
-    That is the last line, or a list from the line of its label on. The lines that a list that
-    goes on is read with are kept, however long it is.
+    One may on the line of the label and in the list below it. The lines that such a list is read
+    with are kept, however long it is.
     """
     since = max(0, len(text) - longest)
-    since = max(text.rfind("\n", 0, since) + 1, since - _LONGEST_NOTE)
     for reading, places in _readings(text):
-        opened = _open_list(reading)
-        if opened is None:
+        kept = _open_list(reading)
+        if kept is None:
             continue
-        line, kept = opened
         cut = reading.find("\n", max(kept[-1][1], bisect_left(places, since)))
         if places[kept[0][0]] < since and cut >= 0:
             lines = [text[places[start] : places[end]] for start, end in kept]
-            return "".join((*lines, text[places[cut] :])), reading[line:]
-        return text[since:], reading[line:]
-    return text[since:], text[text.rfind("\n") + 1 :]
+            return "".join((*lines, text[places[cut] :])), True
+        return text[since:], True
+    return text[since:], names_secret(text[text.rfind("\n") + 1 :])
 
 
-def _open_list(text: str) -> tuple[int, list[Span]] | None:
-    """Where the line of the last label starts, and what to read its list on with if it goes on.
+def _open_list(text: str) -> list[Span] | None:
+    """What to read the list below the last label on with, if it goes on.
 
-    That begins with the line above it, which tells whether they are both in a form.
+    That begins with the line above the label, which tells whether they are both in a form.
     """
     *_, label = (None, *_LABEL.finditer(text))
     lines = open_list(text, label.end(), label[0]) if label else None
@@ -777,7 +775,7 @@ def _open_list(text: str) -> tuple[int, list[Span]] | None:
         return None
     line = text.rfind("\n", max(0, label.start() - _LONGEST_NOTE), label.start()) + 1
     above = text.rfind("\n", max(0, line - _LONGEST_NOTE), max(0, line - 1)) + 1
-    return line, [(above, lines[0][1]), *lines[1:]]
+    return [(above, lines[0][1]), *lines[1:]]
 
 
 def outside_label(text: str, cut: int) -> int:
@@ -833,15 +831,15 @@ def open_end(text: str, longest: int) -> int | None:
 def settled_end(text: str) -> int:
     """How much of a stream no later text can turn into a key or a card number.
 
-    An unfinished word, a named field, a run of numbers, a placeholder that is still open and a
-    line that has half its end are left for later: ``4111 1111``, ``?key=<YOUR`` and ``\\r``.
+    An unfinished word, a named field, a run of numbers and a placeholder that is still open are
+    left for later: ``4111 1111`` and ``?key=<YOUR``.
     """
     named = (
         places[value.start()]
         for reading, places in _readings(text)
         if (value := _VALUE_START.search(reading))
     )
-    end = min(named, default=len(text.removesuffix("\r")))
+    end = min(named, default=len(text))
     end = max(text.rfind(space, 0, end) for space in _SPACES) + 1
     floor = max(0, end - _LONGEST_NUMBERS)
     for word in reversed(list(_SPACED_WORD.finditer(text, floor, end))):

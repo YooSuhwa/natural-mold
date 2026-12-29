@@ -19,7 +19,7 @@ is dropped.
 An answer checked for keys and card numbers alone, as by default, does not wait for the window.
 Both are whole once their words are, so finished words leave at once. Only a field such as
 ``password:`` is held as above, and judged together with what is already on the screen. So is
-a word on the line of a masked value or the next one, which may hold another in a list of them.
+all that follows on its line and in the list below it, which may hold more values.
 """
 
 from __future__ import annotations
@@ -40,7 +40,6 @@ from app.guardrails.detectors import (
     outside_label,
     settled_end,
 )
-from app.guardrails.ordinary_values import MASKED_VALUES
 from app.guardrails.public_sources import OMITTED, has_signed_link, safe_tool_result
 from app.guardrails.rules import RuleSet, Stage
 
@@ -68,7 +67,7 @@ class StreamRedactor:
     def __init__(self, guard: Any) -> None:
         self.guard = guard
         self._held: dict[tuple[Any, ...], str] = {}
-        self._shown: dict[tuple[Any, ...], tuple[str, str]] = {}
+        self._shown: dict[tuple[Any, ...], tuple[str, bool]] = {}
         self._hidden: set[tuple[Any, ...]] = set()
         self._blocked: set[tuple[Any, ...]] = set()
 
@@ -96,31 +95,25 @@ class StreamRedactor:
             self._blocked.add(key)
             self._held.pop(key, None)
             return OMITTED
-        before, nearest = self._shown.get(key, ("", ""))
+        before, goes_on = self._shown.get(key, ("", False))
         by_word = _checks_words(self.guard.rules, stage)
-        in_list = any(mask in nearest for mask in MASKED_VALUES)
-        may_follow = not in_list and names_secret(nearest)
-        settled = settled_end(held) if by_word and not may_follow else 0
-        if in_list:
-            settled = held.rfind("\n", 0, settled) + 1
-        if settled:
-            applied, begin = await self._judge(before if in_list else "", held[:settled], stage)
+        if by_word and not goes_on and (settled := settled_end(held)):
+            applied = await self._judge("", held[:settled], stage)
             if applied.blocked:
                 return self._block(key, applied, stage)
-            return self._show(key, applied.text[begin:], held[settled:])
+            return self._show(key, applied.text, held[settled:])
         start = open_end(held, LONGEST)
         endless, unfinished = start is None, "" if start is None else held[start:]
         keep = LOOKBACK + len(unfinished)
         if not endless and last_word_start(held[:-keep]) < BURST:
             self._held[key] = held
             return ""
-        if not (by_word or names_secret(before)):
-            line = before.rpartition("\n")[2]
-            before = line if names_secret(held.partition("\n")[0]) else ""
-        applied, begin = await self._judge(before, held.removesuffix(unfinished), stage)
+        if not (by_word or names_secret(before) or names_secret(held.partition("\n")[0])):
+            before = ""
+        applied = await self._judge(before, held.removesuffix(unfinished), stage)
         if applied.blocked:
             return self._block(key, applied, stage)
-        checked = applied.text[begin:] + unfinished
+        checked = applied.text + unfinished
         cut = last_word_start(checked[:-keep])
         if endless:
             cut = cut or max(0, len(checked) - LOOKBACK)
@@ -130,23 +123,18 @@ class StreamRedactor:
         cut = outside_label(checked, cut)
         return self._show(key, checked[:cut], checked[cut:])
 
-    async def _judge(self, before: str, text: str, stage: Stage) -> tuple[Applied, int]:
-        """``text`` as it reads after what is on the screen, and where it begins in the result."""
+    async def _judge(self, before: str, text: str, stage: Stage) -> Applied:
+        """``text`` as it reads after what is on the screen, whatever that reads as by now."""
         [applied] = await self.guard.check([before + text], stage)
+        begin = len(before)
         if not applied.text.startswith(before):
-            [again] = await self.guard.check([before], stage)
-            before = again.text
-            [applied] = await self.guard.check([before + text], stage)
-        blocked = [d.start for d in applied.decisions if d.action == "block"]
-        if not applied.text.startswith(before) or any(at < len(before) for at in blocked):
-            before = ""
-            [applied] = await self.guard.check([text], stage)
-        return applied, len(before)
+            begin = applied.place(begin)
+        later = tuple(d for d in applied.decisions if d.end > len(before))
+        return Applied(applied.text[begin:], later)
 
     def _show(self, key: tuple[Any, ...], text: str, rest: str) -> str:
-        if text:
-            before, _ = self._shown.get(key, ("", ""))
-            self._shown[key] = end_of_stream(before + text, CONTEXT)
+        before, _ = self._shown.get(key, ("", False))
+        self._shown[key] = end_of_stream(before + text, CONTEXT)
         self._held[key] = rest
         return text
 

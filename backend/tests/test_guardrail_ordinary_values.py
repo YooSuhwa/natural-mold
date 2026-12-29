@@ -14,7 +14,7 @@ from langchain_core.tools import tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import AppError
-from app.guardrails.actions import Applied
+from app.guardrails.actions import Applied, apply
 from app.guardrails.checkpoint_input import require_unattended_input
 from app.guardrails.detectors import (
     argument_findings,
@@ -1721,6 +1721,20 @@ async def test_a_label_with_a_long_note_is_kept_until_its_list_comes(row: str) -
         assert mask_secret_spans(answer).startswith(shown) and "harbor" not in shown, size
 
 
+@pytest.mark.parametrize("template", ["kr-minimum", "common-basic", "kr-default"])
+async def test_no_value_is_streamed_that_changes_how_the_shown_part_of_its_line_reads(
+    template: str,
+) -> None:
+    note = "예약 화면과 출입문 단말기에 함께 쓰는 값이며 바꾼 뒤에는 총무팀에 알려 주세요 " * 6
+    values = [f"harbor{number}" for number in range(2231, 2243)]
+    rows = "".join(f"- 본사 - 계정: admin01 ({note}), 비번: {value}\n" for value in values)
+    answer = f"비밀번호: 아래 참조\n{rows}{'끝. ' * 60}"
+    assert not any(value in mask_secret_spans(answer) for value in values)
+    for seed in range(4):
+        shown = await _shown(answer, seed, rules=BUILTIN_TEMPLATES[template])
+        assert "admin01" in shown and not any(value in shown for value in values)
+
+
 @pytest.mark.parametrize("above", ["", "접속 정보입니다.\n"], ids=["first line", "below a line"])
 @pytest.mark.parametrize("template", ["kr-minimum", "common-basic", "kr-default"])
 async def test_a_list_that_starts_without_a_value_is_read_on_until_one_comes(
@@ -1888,6 +1902,19 @@ def test_no_line_of_a_list_is_kept_twice_to_read_the_rest_of_it_with() -> None:
         kept, goes_on = end_of_stream("\n".join([*head, *rows[:count], ""]), 1_000)
         lines = kept.splitlines()
         assert goes_on and lines[:2] == head and len(lines) == len(set(lines))
+
+
+def test_what_follows_a_place_in_a_text_reads_the_same_once_its_secrets_are_hidden() -> None:
+    first, between, last = "비밀번호: ", " 담당 김민준\n비밀번호: ", " 끝"
+    text = f"{first}harbor2231{between}Xk29!aabQ7z{last}"
+    found = detect(text, ["common"])
+    applied = apply(text, found, BUILTIN_TEMPLATES["kr-minimum"], "output", b"")
+    assert applied.text == f"{first}[비밀값]{between}[비밀값]{last}"
+    inside = [at for finding in found for at in range(finding.start, finding.end)]
+    for at in range(len(text)):
+        rest = applied.text[applied.place(at) :]
+        assert rest.startswith("[비밀값]") if at in inside else rest[0] == text[at]
+        assert rest.count("[비밀값]") == sum(at < finding.end for finding in found)
 
 
 @pytest.mark.parametrize("template", ["kr-minimum", "common-basic"])
