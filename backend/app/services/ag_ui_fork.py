@@ -151,9 +151,9 @@ async def accept_fork(
         metadata[moldy_access_run.KEY] = access.branch(
             source, attachments=bool(attachment_ids)
         ).model_dump(mode="json")
+        metadata["moldy_fork_main"] = main.model_dump(mode="json")
         if choice:
             metadata["moldy_fork_input"] = str(choice.input_id)
-            metadata["moldy_fork_main"] = main.model_dump(mode="json")
             metadata["moldy_fork_origin"] = choice.origin.model_dump(mode="json")
     accepted = await admit_chat_execution(
         db,

@@ -257,6 +257,25 @@ async def _retry_origin(
     return {"moldy_retry_origin": [str(previous), str(original.id)]}
 
 
+async def _notice_access(db: AsyncSession, context: OrgContext) -> dict[str, dict]:
+    """A result notice shows what the user's own runs show under the current access."""
+    from app.services import moldy_access_run, moldy_access_state
+    from app.services.moldy_sessions import profile_for
+
+    profile = await profile_for(db, context)
+    pref = await moldy_access_state.preference(db, context, profile) if profile else None
+    bound = (
+        moldy_access_run.Ceiling(
+            preference=pref.id,
+            epoch=pref.read_epoch,
+            mode="read_only" if pref.preferred == "read_only" else "standard",
+        )
+        if pref
+        else moldy_access_run.Ceiling()
+    )
+    return {moldy_access_run.KEY: bound.model_dump(mode="json")}
+
+
 async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
     from app.agent_runtime.moldy_platform import NAME
     from app.services.returned_turns import returned_turns
@@ -265,7 +284,12 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
     retry = {}
     if (run.metadata_json or {}).get("moldy_result_notice"):
         scope = await returned_turns(db, context, run.conversation_id)
-        run.metadata_json = {**run.metadata_json, "moldy_return_sources": scope.readable(run.id)}
+        run.metadata_json = {
+            **run.metadata_json,
+            **await _notice_access(db, context),
+            "moldy_return_sources": scope.readable(run.id),
+            "moldy_main_view_v1": True,
+        }
         return
     reference_pin = None
     parent = None
@@ -293,12 +317,15 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
             if moldy_access_run.KEY in (parent.metadata_json or {}):
                 await moldy_access_run.pin(db, context, run, parent)
             return
-    elif run.source in ("edit", "regenerate") and (run.metadata_json or {}).get("moldy_fork_input"):
+    elif run.source in ("edit", "regenerate") and (
+        (run.metadata_json or {}).get("moldy_fork_main")
+        or (run.metadata_json or {}).get("moldy_fork_input")
+    ):
         origin = (run.metadata_json or {}).get("moldy_fork_origin")
         marker = (run.metadata_json or {}).get("moldy_fork_main")
-        if not origin or not marker:
-            raise stale_context()
         choice_id = (run.metadata_json or {}).get("moldy_fork_input")
+        if not marker or (choice_id and not origin):
+            raise stale_context()
         current_tools = True
     elif run.source == "chat" and not (run.metadata_json or {}).get("inbox_source"):
         target = await db.scalar(

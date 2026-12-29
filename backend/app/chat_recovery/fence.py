@@ -70,6 +70,7 @@ class RunFence:
     fork_source: str | None = None
     main_tool_owner: uuid.UUID | None = None
     main_proposals: bool = field(default=False, kw_only=True)
+    main_view: uuid.UUID | None = field(default=None, kw_only=True)
     main_access: bool = field(default=False, kw_only=True)
     main_draft: str | None = field(default=None, kw_only=True)
     result_notice: str | None = None
@@ -208,7 +209,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         result_notice=(run.metadata_json or {}).get("moldy_result_notice"),
         main_draft=draft_mode(run),
         main_access=("moldy_access_v1" in metadata or "moldy_platform_read" in metadata)
-        and not metadata.get("moldy_result_notice")
+        and (not metadata.get("moldy_result_notice") or metadata.get("moldy_main_view_v1") is True)
         and run.run_source == "CHAT",
         main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True
         and run.source == "chat",
@@ -219,7 +220,14 @@ def fence_for_run(run: ConversationRun) -> RunFence:
             and not (run.metadata_json or {}).get("inbox_source")
             and not (run.metadata_json or {}).get("moldy_result_notice")
             and run.run_source == "CHAT"
-            and run.source in ("chat", "resume")
+            and run.source in ("chat", "resume", "edit", "regenerate")
+            and run.execution_contract_version == 1
+            else None
+        ),
+        main_view=(
+            run.agent_id
+            if metadata.get("moldy_main_view_v1") is True
+            and run.run_source == "CHAT"
             and run.execution_contract_version == 1
             else None
         ),

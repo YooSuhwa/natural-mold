@@ -21,6 +21,10 @@ def authorized_source(run: ConversationRun) -> bool:
         return True
     metadata = run.metadata_json or {}
     choice = metadata.get("moldy_fork_input")
+    if choice is None and metadata.get("moldy_selection_input") is None:
+        return run.source in ("edit", "regenerate") and isinstance(
+            metadata.get("moldy_fork_main"), dict
+        )
     return (
         run.source in ("edit", "regenerate")
         and isinstance(choice, str)
