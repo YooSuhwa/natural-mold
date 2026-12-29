@@ -25,7 +25,6 @@ a word on the line of a masked value or the next one, which may hold another in 
 from __future__ import annotations
 
 import string
-from itertools import islice
 from typing import Any, ClassVar
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
@@ -41,7 +40,7 @@ from app.guardrails.detectors import (
     outside_label,
     settled_end,
 )
-from app.guardrails.ordinary_values import MASKED_VALUES, goes_on_past
+from app.guardrails.ordinary_values import MASKED_VALUES
 from app.guardrails.public_sources import OMITTED, has_signed_link, safe_tool_result
 from app.guardrails.rules import RuleSet, Stage
 
@@ -69,7 +68,7 @@ class StreamRedactor:
     def __init__(self, guard: Any) -> None:
         self.guard = guard
         self._held: dict[tuple[Any, ...], str] = {}
-        self._shown: dict[tuple[Any, ...], str] = {}
+        self._shown: dict[tuple[Any, ...], tuple[str, str]] = {}
         self._hidden: set[tuple[Any, ...]] = set()
         self._blocked: set[tuple[Any, ...]] = set()
 
@@ -97,14 +96,14 @@ class StreamRedactor:
             self._blocked.add(key)
             self._held.pop(key, None)
             return OMITTED
-        before = self._shown.get(key, "")
+        before, nearest = self._shown.get(key, ("", ""))
         by_word = _checks_words(self.guard.rules, stage)
-        *above, line = before.split("\n")
-        listed = (row for row in reversed(above) if not goes_on_past(row))
-        nearest = [line, *islice(listed, 1)]
-        in_list = any(mask in line for line in nearest for mask in MASKED_VALUES)
-        may_follow = not in_list and any(names_secret(line) for line in nearest)
-        if by_word and not may_follow and (settled := settled_end(held)):
+        in_list = any(mask in nearest for mask in MASKED_VALUES)
+        may_follow = not in_list and names_secret(nearest)
+        settled = settled_end(held) if by_word and not may_follow else 0
+        if in_list:
+            settled = held.rfind("\n", 0, settled) + 1
+        if settled:
             applied, begin = await self._judge(before if in_list else "", held[:settled], stage)
             if applied.blocked:
                 return self._block(key, applied, stage)
@@ -116,6 +115,7 @@ class StreamRedactor:
             self._held[key] = held
             return ""
         if not (by_word or names_secret(before)):
+            line = before.rpartition("\n")[2]
             before = line if names_secret(held.partition("\n")[0]) else ""
         applied, begin = await self._judge(before, held.removesuffix(unfinished), stage)
         if applied.blocked:
@@ -144,7 +144,9 @@ class StreamRedactor:
         return applied, len(before)
 
     def _show(self, key: tuple[Any, ...], text: str, rest: str) -> str:
-        self._shown[key] = end_of_stream(self._shown.get(key, "") + text, CONTEXT)
+        if text:
+            before, _ = self._shown.get(key, ("", ""))
+            self._shown[key] = end_of_stream(before + text, CONTEXT)
         self._held[key] = rest
         return text
 
