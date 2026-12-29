@@ -343,6 +343,11 @@ class _TextHistory(AgentMiddleware):
         if self.policy.surface == "web_chat" and isinstance(result, Command):
             from app.conversation_gate.web_content import checked_json
 
+            if call["name"] == "tool_search" and isinstance(result.update, dict):
+                result = replace(
+                    result,
+                    update={k: v for k, v in result.update.items() if k != "tool_search_loaded"},
+                )
             if (
                 result.graph is not None
                 or result.goto

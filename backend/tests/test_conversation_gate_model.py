@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelRequest
+from langchain.tools import ToolRuntime
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
+from langchain_core.tools import StructuredTool, tool
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -448,6 +451,80 @@ async def test_web_attachment_content_and_name_are_masked_before_model_and_stora
     assert EMAIL not in repr(model.seen)
     history = repr([upstream.writes, upstream.blobs, [row async for row in upstream.alist(config)]])
     assert EMAIL not in history and "base64" not in history and all(f.id in history for f in files)
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_a_searched_tool_runs_in_a_protected_conversation(action: Any) -> None:
+    from app.agent_runtime.runtime.middleware_slots import place_tool_search
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+    from app.tool_gateway.catalog import ToolCatalog
+    from app.tool_gateway.search import tool_search
+
+    sent: list[str] = []
+
+    @tool
+    async def create_issue(title: str) -> str:
+        """Create an issue in a repository."""
+        sent.append(title)
+        return f"created {title}"
+
+    create_issue.metadata = {"resource_key": "mcp:github:create_issue"}
+
+    def step(name: str, call_id: str, /, **args: Any) -> AIMessage:
+        return AIMessage(content="", tool_calls=[{"name": name, "id": call_id, "args": args}])
+
+    model = _RecordingModel(
+        responses=[
+            step("tool_search", "search-one", query="create repository issue"),
+            step("call_tool", "call-one", name="create_issue", arguments={"title": "first"}),
+            AIMessage(content="done"),
+            step("tool_search", "search-two", query="create repository issue"),
+            step("call_tool", "call-two", name="create_issue", arguments={"title": "second"}),
+            AIMessage(content="again"),
+        ],
+    )
+    policy = replace(POLICY, surface="web_chat", action=action)
+    config = _config()
+    saver = ProtectedCheckpointSaver(
+        InMemorySaver(), policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+    )
+    graph = _build_agent(
+        model,
+        [create_issue],
+        "System",
+        middleware=place_tool_search([], tool_search(ToolCatalog([create_issue]))),
+        conversation_gate=policy,
+        checkpointer=saver,
+    )
+    saver.bind_graph(graph)
+    for question, answer in (("first", "done"), ("second", "again")):
+        state = await graph.ainvoke(
+            {"messages": [HumanMessage(id=question, content=question)]}, config, durability="sync"
+        )
+        assert state["messages"][-1].content == answer
+    assert sent == ["first", "second"]
+
+
+@pytest.mark.parametrize("name", ["tool_search", "other_tool"])
+async def test_a_command_may_not_write_other_state(name: str) -> None:
+    async def run(runtime: ToolRuntime) -> Command[Any]:
+        """Write state."""
+        answer = ToolMessage("ok", tool_call_id=runtime.tool_call_id, name=name)
+        extra = "structured_response" if name == "tool_search" else "tool_search_loaded"
+        return Command(update={"messages": [answer], extra: {"key": "value"}})
+
+    model = _RecordingModel(
+        responses=[AIMessage(content="", tool_calls=[{"name": name, "id": "call", "args": {}}])]
+    )
+    graph = _build_agent(
+        model,
+        [StructuredTool.from_function(coroutine=run, name=name)],
+        "System",
+        conversation_gate=replace(POLICY, surface="web_chat"),
+    )
+    with pytest.raises(GateRejected) as denied:
+        await graph.ainvoke({"messages": [HumanMessage(id="q", content="go")]}, _config())
+    assert denied.value.reason == GateReason.UNSUPPORTED_FIELD
 
 
 async def test_protected_edit_from_first_checkpoint_rebuilds_masked_history() -> None:
