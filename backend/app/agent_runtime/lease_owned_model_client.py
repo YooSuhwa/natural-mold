@@ -35,7 +35,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessageChunk
 from langchain_core.messages.ai import UsageMetadata, subtract_usage
 from langchain_core.outputs import ChatGenerationChunk
-from pydantic import PrivateAttr
+from pydantic import BaseModel, PrivateAttr
 
 from app.agent_runtime.lease_bound_model import (
     LeaseBoundChatModelMixin,
@@ -149,15 +149,14 @@ def _cache_write_lengths(split: Any, total: int | None) -> Any:
     Claude takes one-hour blocks before five-minute ones, so writes that were added since belong
     to five minutes unless every earlier write was kept for an hour.
     """
-    if split is None or total is None:
+    if not split or total is None:
         return split
-    hour, five = split.ephemeral_1h_input_tokens or 0, split.ephemeral_5m_input_tokens or 0
-    if hour + five == total:
-        return split
-    hour = total if hour and not five else min(hour, total)
-    return split.model_copy(
-        update={"ephemeral_1h_input_tokens": hour, "ephemeral_5m_input_tokens": total - hour}
-    )
+    counts = split.model_dump() if isinstance(split, BaseModel) else split
+    hour = counts.get("ephemeral_1h_input_tokens") or 0
+    five = counts.get("ephemeral_5m_input_tokens") or 0
+    if hour + five != total:
+        hour = total if hour and not five else min(hour, total)
+    return {"ephemeral_1h_input_tokens": hour, "ephemeral_5m_input_tokens": total - hour}
 
 
 class _AnthropicUsage(OptionalToolChoice, ChatAnthropic):

@@ -53,7 +53,7 @@ async def test_a_claude_answer_has_the_same_cached_charge_whole_or_streamed(
 
 def _change_usage(
     monkeypatch: pytest.MonkeyPatch,
-    *totals: dict[str, int],
+    *totals: dict[str, Any],
 ) -> None:
     original = anthropic_wire._events
 
@@ -200,6 +200,10 @@ async def test_counts_do_not_survive_a_cancelled_or_retried_send(
     assert fresh.usage == Usage(14, 3, 2, 5)
 
 
+FIVE = {"cache_creation_input_tokens": 5}
+LATER = {"ephemeral_5m_input_tokens": 2, "ephemeral_1h_input_tokens": 3}
+
+
 @pytest.mark.parametrize(
     ("five", "hour", "totals", "expected"),
     [
@@ -213,13 +217,15 @@ async def test_counts_do_not_survive_a_cancelled_or_retried_send(
         (2, 3, [{"cache_creation_input_tokens": 1}], (1, 1)),
         (0, 5, [{"cache_creation_input_tokens": 0}], (0, 0)),
         (0, 0, [{"cache_creation_input_tokens": 4}], (4, 0)),
+        (0, 5, [{"cache_creation": LATER, **FIVE}, FIVE], (5, 3)),
+        (0, 5, [{"cache_creation": LATER, **FIVE}, {}], (5, 3)),
     ],
 )
 async def test_cache_creation_broken_down_by_ttl_is_counted_once(
     monkeypatch: pytest.MonkeyPatch,
     five: int,
     hour: int,
-    totals: list[dict[str, int]],
+    totals: list[dict[str, Any]],
     expected: tuple[int, int],
 ) -> None:
     _change_usage(monkeypatch, *(total | {"output_tokens": 3} for total in totals))
