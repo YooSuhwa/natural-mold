@@ -21,20 +21,29 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 
 from app.agent_runtime import checkpointer
+from app.agent_runtime.identity import make_agent_runtime_name
 from app.config import settings
+from app.credentials.creation import CredentialCreation
 from app.models.agent import Agent
+from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.model import Model
 from app.models.organization import Tenant
+from app.schemas.conversation_gate import ConversationGateConfig, DetectionAction
 from app.services.ag_ui_fork_checkpoints import _load_checkpoint_messages
 from tests.anthropic_wire import THINKING, AnthropicWire, direct_claude, text, tool_use
 from tests.authz.g03_support import ag_ui_run_input
-from tests.authz.unit_scope_fixture import TEST_TENANT_ID
+from tests.authz.unit_scope_fixture import (
+    TEST_TENANT_ID,
+    create_test_credential,
+    unit_context,
+)
 from tests.claude_requests import Request, signed
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
 from tests.login_fixture import fixture_access
+from tests.test_conversation_gate_web_input_shapes import _publish_policy
 
 type Answer = Sequence[dict[str, Any]]
 
@@ -61,6 +70,11 @@ class ChatWire(AnthropicWire):
         if b'"tool_result"' in request.content.rsplit(b'"role"', 1)[-1]:
             return [THINKING, text(f"답변 {number}")]
         return [THINKING, tool_use("current_datetime", {}, f"toolu_{number:02d}")]
+
+
+def _approval(tools: Sequence[str]) -> dict[str, Any]:
+    interrupt_on = dict.fromkeys(tools, True)
+    return {"type": "human_in_the_loop", "params": {"interrupt_on": interrupt_on}}
 
 
 @dataclass
@@ -113,6 +127,45 @@ class ClaudeChat:
         answer["payload"] = {"decisions": list(decisions)}
         await self.post(messages=[], resume=[answer])
         return await self.last_run()
+
+    async def add_helper(self, *asks_before: str) -> str:
+        """The name to call a linked agent by, which asks before it uses these tools."""
+        async with TestSession() as db:
+            parent = await db.get_one(Agent, self.agent_id)
+            key = await create_test_credential(
+                db,
+                CredentialCreation("anthropic", "Claude", {"api_key": "sk-ant-fixture"}),
+                unit_context(TEST_USER_ID),
+            )
+            helper = Agent(
+                org_id=parent.org_id,
+                tenant_id=parent.tenant_id,
+                user_id=parent.user_id,
+                name="자료 조사",
+                description="자료를 찾습니다.",
+                system_prompt="당신은 자료를 찾는 도우미입니다.",
+                model_id=parent.model_id,
+                llm_credential_id=key.id,
+                middleware_configs=[_approval(asks_before)] if asks_before else [],
+            )
+            db.add(helper)
+            await db.flush()
+            link = AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=helper.id, position=0)
+            db.add(link)
+            await db.commit()
+            return make_agent_runtime_name(helper.id)
+
+    async def ask_before(self, *tools: str) -> None:
+        async with TestSession() as db:
+            agent = await db.get_one(Agent, self.agent_id)
+            agent.middleware_configs = [_approval(tools)] if tools else []
+            await db.commit()
+
+    async def protect(self, on_detection: DetectionAction) -> None:
+        """Personal data is checked from now on, and hidden or refused."""
+        async with TestSession() as db:
+            rules = ConversationGateConfig(web_mode="enforce", on_detection=on_detection)
+            await _publish_policy(db, rules)
 
     async def runs(self) -> list[ConversationRun]:
         async with TestSession() as db:
@@ -177,16 +230,7 @@ def summarize_at(monkeypatch: pytest.MonkeyPatch, messages: int, keep: int) -> N
         monkeypatch.setattr(f"app.agent_runtime.{module}.compute_summarization_defaults", limits)
 
 
-@asynccontextmanager
-async def open_claude_chat(
-    client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    *,
-    model: str = "claude-opus-5-6",
-    prompt: str = "당신은 보고서를 돕는 도우미입니다.",
-    middleware: Sequence[dict[str, Any]] = (),
-) -> AsyncIterator[ClaudeChat]:
+def keep_chats_here(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> InMemorySaver:
     """Needs ``completed_local_run``, so a request ends together with its run."""
     saver = checkpointer._checkpointer
     assert isinstance(saver, InMemorySaver)
@@ -202,6 +246,20 @@ async def open_claude_chat(
     monkeypatch.setattr(
         "app.services.conversation_stream_service.resolve_llm_api_key_for_agent", key
     )
+    return saver
+
+
+@asynccontextmanager
+async def open_claude_chat(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    model: str = "claude-opus-5-6",
+    prompt: str = "당신은 보고서를 돕는 도우미입니다.",
+    middleware: Sequence[dict[str, Any]] = (),
+) -> AsyncIterator[ClaudeChat]:
+    saver = keep_chats_here(monkeypatch, tmp_path)
     chat_id = await seed_conversation_with_agent(
         system_prompt=prompt,
         model_provider="anthropic",

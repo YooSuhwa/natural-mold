@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 from uuid import UUID
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
-from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage
 
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 
@@ -43,6 +43,18 @@ def _is_summary(message: BaseMessage) -> bool:
     return message.additional_kwargs.get("lc_source") == "summarization"
 
 
+def _summaries(request: ModelRequest) -> int:
+    """How many messages at the start stand for the turns that were left out. The main chat
+    does not mark its one: it is an answer that the branch does not have."""
+    stored = {message.id for message in _branch(request)}
+    told = (
+        at
+        for at, message in enumerate(request.messages)
+        if not _is_summary(message) and (message.id in stored or not isinstance(message, AIMessage))
+    )
+    return next(told, len(request.messages))
+
+
 def current_question(request: ModelRequest) -> str | None:
     return latest_question(_branch(request))
 
@@ -64,12 +76,19 @@ def still_told[T](
     request: ModelRequest, placed: Iterable[tuple[str | None, T]]
 ) -> list[tuple[str | None, T]]:
     """``placed`` of this branch, in its order. Of the ones whose question a summary replaced
-    only the last is left, and its question is ``None``."""
+    only the last is left, and its question is ``None``. A question that was withdrawn takes
+    its text along."""
     order: dict[str | None, int] = {None: -1}
     order |= {message.id: at for at, message in enumerate(_branch(request)) if message.id}
     sent = {message.id for message in request.messages if message.id}
+    summed_up = _summaries(request) > 0
+    first = min((order[ident] for ident in sent if ident in order), default=len(order))
     mine = sorted((item for item in placed if item[0] in order), key=lambda item: order[item[0]])
-    replaced = [value for question, value in mine if question not in sent]
+    replaced = [
+        value
+        for question, value in mine
+        if question is None or (question not in sent and summed_up and order[question] < first)
+    ]
     return [
         *((None, value) for value in replaced[-1:]),
         *((question, value) for question, value in mine if question in sent),
@@ -82,16 +101,14 @@ def put_back(
     """Each text in front of its question; the one of ``None`` right after the summary."""
     at = dict(texts)
     after_summary = at.pop(None, None)
-    messages: list[AnyMessage] = []
-    for message in request.messages:
-        if after_summary is not None and not _is_summary(message):
-            messages.append(HumanMessage(content=after_summary, name=name))
-            after_summary = None
+    start = _summaries(request)
+    messages = list(request.messages[:start])
+    if after_summary is not None:
+        messages.append(HumanMessage(content=after_summary, name=name))
+    for message in request.messages[start:]:
         if (text := at.get(message.id)) is not None:
             messages.append(HumanMessage(content=text, name=name))
         messages.append(message)
-    if after_summary is not None:
-        messages.append(HumanMessage(content=after_summary, name=name))
     return request.override(messages=messages)
 
 

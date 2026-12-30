@@ -99,11 +99,16 @@ def kept_thinking(request: Request) -> list[str]:
     return [thought for message in request["messages"] for thought in _thoughts(message)]
 
 
-def texts(request: Request) -> list[str]:
-    """What the user messages of a request say, tool results left out."""
+def spoken(request: Request) -> list[tuple[str, str]]:
+    """Each text of the messages with its role, tool results left out."""
     return [
-        block["text"]
+        (message["role"], block["text"])
         for message in request["messages"]
         for block in _blocks(message["content"])
-        if message["role"] == "user" and block["type"] == "text"
+        if block["type"] == "text"
     ]
+
+
+def texts(request: Request) -> list[str]:
+    """What the user messages of a request say, tool results left out."""
+    return [text for role, text in spoken(request) if role == "user"]
