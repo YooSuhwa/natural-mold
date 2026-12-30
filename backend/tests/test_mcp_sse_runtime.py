@@ -127,7 +127,7 @@ async def test_a_worker_drops_the_tools_it_loaded_over_the_former_transport(
     edited = await _chat({**config, "mcp_server_transport": "streamable_http"})
     result = await edited.ainvoke({"type": "tool_call", "name": edited.name, "id": "2", "args": {}})
     assert result.status == "error"
-    assert "도구 정보가 바뀌었습니다" in result.content
+    assert "등록된 정보가 바뀌었습니다" in result.content
     assert calls == ["report"]
 
 
@@ -218,7 +218,7 @@ async def test_a_legacy_stdio_server_with_an_address_is_not_used_for_chat_or_lea
             call = {"type": "tool_call", "name": tool.name, "id": path, "args": {}}
             result = await tool.ainvoke(call)
             assert result.status == "error", path
-            assert "도구 정보가 바뀌었습니다" in result.content, path
+            assert "등록된 정보가 바뀌었습니다" in result.content, path
     assert not log.headers
     assert calls == []
 

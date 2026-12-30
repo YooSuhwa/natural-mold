@@ -1013,10 +1013,17 @@ async def test_a_file_that_the_model_cannot_open_does_not_stop_a_protected_quest
     assert PLACEHOLDER not in told and "[이름]" not in told
 
 
-@pytest.mark.parametrize("action", ["redact", "block"])
+_NAME_RULES = pytest.mark.parametrize(
+    "rules",
+    [{"action": "redact"}, {"action": "block"}, {"entity_actions": (("PERSON", "block"),)}],
+    ids=["redact", "block", "names blocked"],
+)
+
+
+@_NAME_RULES
 @pytest.mark.parametrize("reason", [*REFUSED, "a reason without its own sentence"])
 async def test_a_refused_tool_call_reads_the_same_in_a_protected_chat(
-    action: Any, reason: str
+    rules: dict[str, Any], reason: str
 ) -> None:
     @tool
     async def look_up(runtime: ToolRuntime) -> Any:
@@ -1028,7 +1035,7 @@ async def test_a_refused_tool_call_reads_the_same_in_a_protected_chat(
         model,
         [look_up],
         "System",
-        conversation_gate=replace(POLICY, surface="web_chat", action=action),
+        conversation_gate=replace(POLICY, surface="web_chat", **rules),
         checkpointer=InMemorySaver(),
     )
     state = await graph.ainvoke({"messages": [HumanMessage(id="q", content="go")]}, _config())
@@ -1037,7 +1044,38 @@ async def test_a_refused_tool_call_reads_the_same_in_a_protected_chat(
 
 
 @pytest.mark.parametrize("action", ["redact", "block"])
-async def test_a_call_to_a_name_two_tools_share_does_not_stop_a_protected_chat(action: Any) -> None:
+@pytest.mark.parametrize(
+    "saved",
+    [
+        "이 도구는 실행하기 전에 사용자의 승인이 필요합니다.",
+        "이 도구의 분당 호출 한도에 도달했습니다. 다음 분에 다시 시도해 주세요.",
+        "도구를 쓸 수 있는지 확인하지 못해 요청을 보내지 않았습니다.",
+        "도구에 전달할 값을 확인해 주세요. 요청을 보내지 않았습니다.",
+        "도구 정보가 바뀌었습니다. 도구를 다시 확인해 주세요.",
+        "tool_name_ambiguous 여러 도구가 쓰던 이름입니다. 도구를 다시 선택하세요.",
+    ],
+)
+async def test_a_chat_saved_with_an_earlier_refusal_goes_on(action: Any, saved: str) -> None:
+    model = _RecordingModel(responses=[AIMessage(content="done")])
+    policy = replace(POLICY, surface="web_chat", action=action)
+    graph = _build_agent(model, [], "System", conversation_gate=policy)
+    asked = _step("look_up", "look-up")
+    asked.id = "asked"
+    history = [
+        HumanMessage(id="q", content="go"),
+        asked,
+        ToolMessage(saved, id="told", tool_call_id="look-up", name="look_up", status="error"),
+        HumanMessage(id="next", content="continue"),
+    ]
+    state = await graph.ainvoke({"messages": history}, _config())
+    assert state["messages"][-1].content == "done"
+    assert saved in str(model.seen[0])
+
+
+@_NAME_RULES
+async def test_a_call_to_a_name_two_tools_share_does_not_stop_a_protected_chat(
+    rules: dict[str, Any],
+) -> None:
     from app.tool_gateway.saved_calls import restore_call_names
 
     asked = _step("send", "old-call")
@@ -1047,7 +1085,7 @@ async def test_a_call_to_a_name_two_tools_share_does_not_stop_a_protected_chat(a
     told = update["messages"][-1]
     assert isinstance(told, ToolMessage)
     model = _RecordingModel(responses=[AIMessage(content="done")])
-    policy = replace(POLICY, surface="web_chat", action=action)
+    policy = replace(POLICY, surface="web_chat", **rules)
     graph = _build_agent(model, [], "System", conversation_gate=policy)
     history = [HumanMessage(id="q", content="go"), *update["messages"]]
     state = await graph.ainvoke({"messages": history}, _config())

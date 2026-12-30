@@ -59,8 +59,7 @@ def restore_call_names(
             edits.pop(call_id, None)
             messages.append(
                 ToolMessage(
-                    f"{ToolNameAmbiguous.code} 여러 도구가 쓰던 이름입니다. "
-                    "도구를 다시 선택하세요.",
+                    f"{ToolNameAmbiguous.code} 같은 이름이 여럿입니다. 다시 선택하세요.",
                     tool_call_id=call_id,
                     name=name,
                     status="error",

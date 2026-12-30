@@ -134,7 +134,7 @@ async def test_tool_missing_refreshes_with_the_connection_deadline_and_invalidat
     assert saved.pending_definition["description"] == "변경된 설명"
     assert saved.pending_fingerprint != saved.approved_fingerprint
     blocked = await leased.tool.ainvoke({**call, "id": "next"})
-    assert blocked.status == "error" and "도구 정보가 바뀌었습니다" in blocked.content
+    assert blocked.status == "error" and "등록된 정보가 바뀌었습니다" in blocked.content
     assert requests == [("report", 127), ("discovery", 31)]
 
 
@@ -217,7 +217,7 @@ async def test_dispatch_rechecks_the_approved_target_before_sending(
     await db.commit()
     result = await tool.ainvoke({"type": "tool_call", "id": "asked", "name": tool.name, "args": {}})
     assert result.status == "error"
-    assert "도구 정보가 바뀌었습니다" in result.content
+    assert "등록된 정보가 바뀌었습니다" in result.content
 
 
 async def test_only_valid_arguments_reach_the_server_in_its_source_name(
@@ -366,4 +366,4 @@ async def test_failed_missing_tool_refresh_keeps_approval_until_a_successful_hea
     assert row.pending_definition and row.pending_definition["description"] == "새 보고서"
     assert row.pending_fingerprint and row.pending_fingerprint != approved
     blocked = await tool.ainvoke({**request, "id": "changed"})
-    assert blocked.status == "error" and "도구 정보가 바뀌었습니다" in blocked.content
+    assert blocked.status == "error" and "등록된 정보가 바뀌었습니다" in blocked.content
