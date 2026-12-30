@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -170,6 +172,57 @@ def test_what_an_answer_said_before_it_thought_again_counts() -> None:
 
     assert _thinking(_sent(_request(question, answer))) == [True]
     assert _thinking(_sent(_request(question, masked))) == [False]
+
+
+def test_a_digest_that_is_already_stored_still_fits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another way to write the same chat drops the thinking of every chat that is stored."""
+    monkeypatch.setattr(kept_thinking, "_WRITER", "langchain-anthropic 1")
+    topic = {"type": "object", "properties": {"topic": {"type": "string"}}}
+    picture = {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}
+    args = {"topic": "매출", "n": 1.5, "ok": True, "x": None, "l": [], "d": {}}
+    request = _request(
+        HumanMessage(
+            [{"type": "text", "text": '"매출"은?\n\ud83d'}, {"type": "image", "source": picture}],
+            id="q1",
+        ),
+        AIMessage(
+            [FORMS["sent"]],
+            tool_calls=[{"name": "look_up", "args": args, "id": "c1", "type": "tool_call"}],
+        ),
+        ToolMessage("12억", tool_call_id="c1"),
+        tools=[{"name": "look_up", "description": "찾기", "input_schema": topic}],
+    )
+
+    said = {"type": "text", "text": "찾아볼게요"}
+    answer = ModelResponse(result=[AIMessage([said, FORMS["sent"]])])
+    (stored,) = kept_thinking.stamped(answer, request, None).result
+
+    assert stored.response_metadata[THINKING_PREFIX]["own"] == (
+        "8ad5abf6fc9fcbd63df53d8ec3e54037af65ee2d3ec3db532120cb56df05f66d"
+    )
+
+
+@pytest.mark.parametrize("thought_before", [False, True])
+async def test_a_chat_is_read_once_and_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch, thought_before: bool
+) -> None:
+    messages = _chat(FORMS["sent"]) if thought_before else [HumanMessage("매출은?", id="q1")]
+    _, expected = _answer(_request(*messages), AIMessage([FORMS["sent"]]))
+    readers = []
+    read = kept_thinking._prefixes
+
+    def watched(request: ModelRequest) -> Iterator[str]:
+        readers.append(threading.current_thread())
+        return read(request)
+
+    async def model(_: ModelRequest) -> ModelResponse:
+        return ModelResponse(result=[AIMessage([FORMS["sent"]])])
+
+    monkeypatch.setattr(kept_thinking, "_prefixes", watched)
+    response = await ToolResultBoundary().awrap_model_call(_request(*messages), model)
+
+    assert response.result[0].response_metadata == expected.response_metadata
+    assert len(readers) == 1 and readers[0] is not threading.main_thread()
 
 
 def test_other_models_are_left_alone() -> None:

@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from itertools import pairwise
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
@@ -190,7 +191,9 @@ async def test_a_run_that_waited_for_approval(
         await db.commit()
     with monkeypatch.context() as older:
         if started == "before":
-            older.setattr(tool_result_boundary, "stamped", lambda response, _: response)
+            older.setattr(
+                tool_result_boundary, "astamped", AsyncMock(side_effect=lambda *given: given[0])
+            )
         assert (await chat.ask(SALES)).status == "interrupted"
     if started == "before":
         async with TestSession() as db:

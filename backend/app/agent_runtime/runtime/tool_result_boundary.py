@@ -37,7 +37,12 @@ from langchain.agents.middleware.types import ModelRequest
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 
 from app.agent_runtime.filesystem_permission_middleware import _skill_entry_path
-from app.agent_runtime.runtime.kept_thinking import stamped, with_fitting_thinking
+from app.agent_runtime.runtime.kept_thinking import (
+    astamped,
+    awith_fitting_thinking,
+    stamped,
+    with_fitting_thinking,
+)
 from app.agent_runtime.tools import memory
 from app.agent_runtime.tools.ask_user import ask_user
 from app.agent_runtime.tools.room_question import (
@@ -212,16 +217,15 @@ class ToolResultBoundary(ModelRefusalMiddleware):
         return SLOT
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
-        request = with_fitting_thinking(mark_tool_results(request))
-        return stamped(super().wrap_model_call(request, handler), request)
+        request, before = with_fitting_thinking(mark_tool_results(request))
+        return stamped(super().wrap_model_call(request, handler), request, before)
 
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        request = with_fitting_thinking(mark_tool_results(request))
-        return stamped(
-            await super().awrap_model_call(cast(ModelRequest, request), handler), request
-        )
+        request, before = await awith_fitting_thinking(mark_tool_results(request))
+        response = await super().awrap_model_call(cast(ModelRequest, request), handler)
+        return await astamped(response, request, before)
 
 
 def with_tool_result_boundary(

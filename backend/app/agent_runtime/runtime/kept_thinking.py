@@ -12,9 +12,10 @@ library's version is part of the digest, as another one can write the same chat 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
 from importlib.metadata import version
 from typing import Any, Final
@@ -26,6 +27,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from app.schemas.conversation_graph_input import THINKING_PREFIX
 
 _THINKING: Final = frozenset({"thinking", "redacted_thinking", "reasoning"})
+_JSON: Final = json.JSONEncoder(ensure_ascii=False, sort_keys=True, default=str)
 _WRITER: Final = f"langchain-anthropic {version('langchain-anthropic')}"
 
 
@@ -54,9 +56,15 @@ def _unmarked(value: Any) -> Any:
     return [_unmarked(item) for item in value] if isinstance(value, list | tuple) else value
 
 
+def _parts(value: Any) -> Iterator[bytes]:
+    """``value`` as one line of JSON in parts, so that no single step takes long."""
+    for part in _JSON.iterencode(_unmarked(value)):
+        yield part.encode("utf-8", "surrogatepass")
+    yield b"\n"
+
+
 def _bytes(value: Any) -> bytes:
-    text = json.dumps(_unmarked(value), ensure_ascii=False, sort_keys=True, default=str)
-    return text.encode("utf-8", "surrogatepass") + b"\n"
+    return b"".join(_parts(value))
 
 
 def _sent(message: AnyMessage) -> list[Any]:
@@ -84,7 +92,8 @@ def _prefixes(request: ModelRequest) -> Iterator[str]:
     running = hashlib.sha256(_bytes([_WRITER, tools, system]))
     for message in request.messages:
         yield running.hexdigest()
-        running.update(_bytes(_sent(message)))
+        for part in _parts(_sent(message)):
+            running.update(part)
     yield running.hexdigest()
 
 
@@ -94,11 +103,11 @@ def _stamp(message: AnyMessage) -> tuple[str | None, str | None]:
     return (stamp.get("own"), stamp.get("after")) if isinstance(stamp, dict) else (None, None)
 
 
-def _unbroken(request: ModelRequest) -> set[int]:
+def _unbroken(messages: Sequence[AnyMessage], prefixes: Sequence[str]) -> set[int]:
     """The newest answer that still fits and every answer whose thinking it was written after."""
     fits: dict[str, tuple[int, str | None]] = {}
     newest: str | None = None
-    for at, (message, before) in enumerate(zip(request.messages, _prefixes(request), strict=False)):
+    for at, (message, before) in enumerate(zip(messages, prefixes, strict=True)):
         if not isinstance(message, AIMessage) or not thinks(message):
             continue
         own, after = _stamp(message)
@@ -116,37 +125,70 @@ def _is_claude(request: ModelRequest) -> bool:
     return getattr(request.model, "_llm_type", None) == "anthropic-chat"
 
 
-def with_fitting_thinking(request: ModelRequest) -> ModelRequest:
-    if not _is_claude(request) or not any(map(thinks, request.messages)):
-        return request
-    kept = _unbroken(request)
+def _has_thinking(request: ModelRequest, messages: Iterable[BaseMessage]) -> bool:
+    return _is_claude(request) and any(map(thinks, messages))
+
+
+def with_fitting_thinking(request: ModelRequest) -> tuple[ModelRequest, str | None]:
+    """``request`` without the thinking that no longer fits. If it had any to check, also what
+    stands before the next answer, for which leaving thinking out makes no difference."""
+    if not _has_thinking(request, request.messages):
+        return request, None
+    *prefixes, before = _prefixes(request)
+    kept = _unbroken(request.messages, prefixes)
     messages = [
         message.model_copy(update={"content": _said(_blocks(message.content))})
         if at not in kept and thinks(message)
         else message
         for at, message in enumerate(request.messages)
     ]
-    return request.override(messages=messages)
+    return request.override(messages=messages), before
 
 
-def stamped(response: ModelResponse, request: ModelRequest) -> ModelResponse:
+async def awith_fitting_thinking(request: ModelRequest) -> tuple[ModelRequest, str | None]:
+    """Off the event loop, as a chat with pictures can take a tenth of a second."""
+    if not _has_thinking(request, request.messages):
+        return request, None
+    return await asyncio.to_thread(with_fitting_thinking, request)
+
+
+def _before_answer(request: ModelRequest) -> str:
+    *_, before = _prefixes(request)
+    return before
+
+
+def stamped(response: ModelResponse, request: ModelRequest, before: str | None) -> ModelResponse:
     """``response`` with its digest, in a part of the message that no model is sent.
 
-    ``request`` is the one that ``with_fitting_thinking`` returned.
+    ``request`` and ``before`` are what ``with_fitting_thinking`` returned.
     """
-    if not _is_claude(request) or not any(map(thinks, response.result)):
+    if not _has_thinking(request, response.result):
         return response
-    *_, before = _prefixes(request)
+    prefix = before or _before_answer(request)
     after = next((_stamp(item)[0] for item in reversed(request.messages) if thinks(item)), None)
 
     def kept(message: BaseMessage) -> BaseMessage:
         if not isinstance(message, AIMessage) or not thinks(message):
             return message
-        stamp = {"own": _digest(before, message), "after": after}
+        stamp = {"own": _digest(prefix, message), "after": after}
         metadata = {**message.response_metadata, THINKING_PREFIX: stamp}
         return message.model_copy(update={"response_metadata": metadata})
 
     return replace(response, result=[kept(message) for message in response.result])
 
 
-__all__ = ["stamped", "thinks", "with_fitting_thinking"]
+async def astamped(
+    response: ModelResponse, request: ModelRequest, before: str | None
+) -> ModelResponse:
+    if before is None and _has_thinking(request, response.result):
+        before = await asyncio.to_thread(_before_answer, request)
+    return stamped(response, request, before)
+
+
+__all__ = [
+    "astamped",
+    "awith_fitting_thinking",
+    "stamped",
+    "thinks",
+    "with_fitting_thinking",
+]
