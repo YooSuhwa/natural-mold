@@ -40,7 +40,7 @@ from app.services.conversation_goal_worker import GOAL_CONTINUE
 from app.services.memory_lifecycle import purge_records
 from app.services.regeneration_resume import REGENERATED_KEY
 from tests.agent_avatar_support import png_bytes
-from tests.anthropic_wire import THINKING, text, tool_use
+from tests.anthropic_wire import REDACTED, THINKING, text, tool_use
 from tests.claude_chat import ClaudeChat, open_claude_chat, summarize_at
 from tests.claude_requests import Request, kept_thinking, misfit_thinking, rewritten, texts
 from tests.conftest import TestSession
@@ -306,6 +306,47 @@ async def test_a_chat_that_checks_personal_data(
     said = texts(chat.requests[-1])
     for question, memory in MEMORIES.items():
         assert memory in said[said.index(question) - 1]
+    assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+@pytest.mark.parametrize("protection", ["redact", "block"])
+async def test_a_chat_that_begins_to_check_personal_data_after_it_saved_thinking(
+    chat: ClaudeChat, protection: DetectionAction, prepared: bool
+) -> None:
+    """Nobody checked that thinking, so neither the model nor the screen gets it from then on."""
+    if prepared:
+        await _use_prepared_runs(chat)
+    secret = "old-private-thought"
+    thought = {**THINKING, "thinking": secret}
+    looks_up = tool_use("current_datetime", {}, "toolu_first")
+    chat.wire.script = [
+        [thought, text("찾아보겠습니다."), looks_up],
+        [thought, text("백만 원 단위입니다.")],
+        [REDACTED, {**looks_up, "id": "toolu_second"}],
+        [thought],
+    ]
+    await chat.ask(SALES)
+    await chat.ask(COST)
+    assert secret in str(await chat.stored())
+    before = len(chat.requests)
+
+    await chat.protect(protection)
+    shown = []
+    for question in (RATE, "그대로 이어서 정리해 줘"):
+        asked = [{"id": str(uuid.uuid4()), "role": "user", "content": question}]
+        shown.append((await chat.post(messages=asked)).text)
+        assert (await chat.last_run()).status == "completed"
+    screen = await chat.client.get(f"/api/conversations/{chat.id}/ag-ui/snapshot")
+    assert screen.status_code == 200, screen.text
+
+    said = texts(chat.requests[-1])
+    for kept in (str(chat.requests[-1]), screen.text):
+        assert "백만 원 단위입니다." in kept
+    assert [text for text in said if text in MEMORIES] == [SALES, COST, RATE]
+    assert not any(map(kept_thinking, chat.requests[before:]))
+    for private in (secret, "thought-"):
+        assert private not in str(chat.requests[before:]) + "".join(shown) + screen.text
     assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
 
 
