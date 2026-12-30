@@ -6,41 +6,82 @@ import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient, Response
 from langchain.agents.middleware import ModelRequest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import moldy_budget
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.placed_context import PlacedRecall
+from app.async_tasks import results
 from app.config import settings
 from app.conversation_runs.sources import SUBAGENT_RESULT
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.independent_chat_job import IndependentChatJob
 from app.models.model import Model
+from app.services import conversation_run_queue_worker
+from app.services.conversation_run_queue_claim import claim_next_input
+from app.services.conversation_run_queue_launch import launch_claimed_input_here
+from app.services.conversation_run_state import transition_run
 from tests.anthropic_wire import THINKING, direct_claude, text
+from tests.authz.unit_scope_fixture import unit_context
 from tests.claude_chat import ChatWire, ClaudeChat, keep_chats_here
 from tests.claude_requests import misfit_thinking, spoken
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
+from tests.feature_setting_helpers import company_allows_independent_work
 from tests.login_fixture import fixture_access
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_memory_recall import _save
+from tests.test_moldy_self_task import WORK
 from tests.test_moldy_sessions import HOME, SESSIONS, request
 from tests.test_moldy_sessions import configured as configured
 
 
 class MainChat(ClaudeChat):
-    async def post(self, **body: Any) -> Response:
+    async def main(self) -> dict[str, Any]:
         home = (await self.client.get(HOME)).json()
         names = ("main_conversation_id", "main_generation", "context_revision", "checkpoint_id")
-        moldy = {"main": {name: home[name] for name in names}}
+        return {name: home[name] for name in names}
+
+    async def post(self, **body: Any) -> Response:
+        moldy = {"main": await self.main()}
         return await super().post(**body, forwardedProps={"moldy": moldy})
+
+    async def hear_result(self) -> ConversationRun:
+        """The run that tells what came of a task, which this gives away and finishes."""
+        context = unit_context(TEST_USER_ID)
+        work = {
+            "request_id": str(uuid.uuid4()),
+            "conversation_id": str(self.id),
+            "operation": "task.start",
+            "typed_args": {"instruction_ref": str((await self.last_run()).id), "format": "text"},
+            "main": await self.main(),
+        }
+        started = await self.client.post(WORK, json=work)
+        assert started.is_success, started.text
+        async with TestSession() as db:
+            job = (await db.scalars(select(IndependentChatJob))).one()
+            child = await db.get_one(ConversationRun, job.child_run_id)
+            await transition_run(db, child, "running", worker_instance_id="main-chat")
+            await transition_run(db, child, "completed")
+            assert await results.deliver_result(db, job, context)
+            await db.commit()
+            claimed = await claim_next_input(db, conversation_id=self.id, context=context)
+            assert claimed
+            input_id, run_id = claimed.input.id, claimed.run.id
+            await db.commit()
+        await launch_claimed_input_here(input_id, expected_run_id=run_id)
+        run = await self.last_run()
+        assert run.id == run_id
+        return run
 
 
 @pytest.fixture
@@ -68,7 +109,19 @@ async def main_chat(
         yield MainChat(client, chat, agent, saver, wire)
 
 
+@pytest.fixture
+def tasks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A company that lets the main chat give work away and hear what came of it."""
+    company_allows_independent_work(monkeypatch)
+    monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    monkeypatch.setattr("app.routers.moldy.launch_claimed_input", AsyncMock())
+    monkeypatch.setattr(results, "task_answer", AsyncMock(return_value="조사를 마쳤습니다."))
+    monkeypatch.setattr(conversation_run_queue_worker, "async_session", TestSession)
+
+
 TOPICS = ("매출", "비용", "환율", "재고", "급여", "세금", "배당")
+KEPT, WITHDRAWN, NEXT = TOPICS[1:4]
 
 
 def _recalled(topic: str) -> PlacedRecall:
@@ -113,29 +166,48 @@ async def _withdraw(db: AsyncSession, run: ConversationRun) -> None:
     await db.commit()
 
 
+async def _ask_and_withdraw_one(
+    main_chat: MainChat, db: AsyncSession, topics: tuple[str, ...]
+) -> None:
+    for topic in topics:
+        await _save(db, f"{topic} 기준: {topic} 문서를 따른다")
+    await db.commit()
+    for topic in topics:
+        main_chat.wire.script = [[THINKING, text("답변 " * 6000)]]
+        run = await main_chat.ask(topic)
+        if topic == WITHDRAWN:
+            assert f"{WITHDRAWN} 기준" in str(main_chat.requests[-1])
+            await _withdraw(db, run)
+
+
+def _summed_up_to_the_withdrawn_one(request: dict[str, Any]) -> bool:
+    """The summary ends with the withdrawn question, and the recall before that one follows."""
+    summary, recall, _, first, *_ = [text for _, text in spoken(request)]
+    return summary not in TOPICS and f"{KEPT} 기준" in recall and first == NEXT
+
+
 async def test_the_recall_of_a_withdrawn_question_does_not_come_back_after_a_summary(
     main_chat: MainChat, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The last question before the summary recalled nothing, the one before it is withdrawn."""
     monkeypatch.setattr(moldy_budget, "cap", lambda _: 60_000)
-    kept, withdrawn, silent = TOPICS[:3]
-    for topic in TOPICS:
-        if topic != silent:
-            await _save(db, f"{topic} 기준: {topic} 문서를 따른다")
-    await db.commit()
-    for topic in TOPICS:
-        main_chat.wire.script = [[THINKING, text("답변 " * 6000)]]
-        run = await main_chat.ask(topic)
-        if topic == withdrawn:
-            assert f"{withdrawn} 기준" in str(main_chat.requests[-1])
-            await _withdraw(db, run)
+    await _ask_and_withdraw_one(main_chat, db, TOPICS)
 
-    after = main_chat.requests[TOPICS.index(silent) :]
-    assert not any(f"{withdrawn} 기준" in str(request) for request in after)
-    assert any(
-        said[0].startswith("앞선") and f"{kept} 기준" in said[1] and said[3] == TOPICS[3]
-        for said in ([text for _, text in spoken(request)] for request in after)
-    )
+    after = main_chat.requests[TOPICS.index(NEXT) :]
+    assert not any(f"{WITHDRAWN} 기준" in str(request) for request in after)
+    assert any(_summed_up_to_the_withdrawn_one(request) for request in after)
+
+
+@pytest.mark.usefixtures("tasks")
+async def test_a_result_notice_does_not_bring_that_recall_back_either(
+    main_chat: MainChat, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(moldy_budget, "cap", lambda _: 60_000)
+    await _ask_and_withdraw_one(main_chat, db, TOPICS[:5])
+    main_chat.wire.script = [[THINKING, text("조사를 마쳤습니다.")]]
+    await main_chat.hear_result()
+
+    assert f"{WITHDRAWN} 기준" not in str(main_chat.requests[-1])
+    assert _summed_up_to_the_withdrawn_one(main_chat.requests[-1])
 
 
 def test_a_withdrawn_question_takes_its_recall_along() -> None:

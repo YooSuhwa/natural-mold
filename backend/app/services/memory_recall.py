@@ -901,7 +901,7 @@ async def placed_recalls(
     meta = run.metadata_json or {}
     if not alone and (meta.get("moldy_platform_read") or meta.get("moldy_result_notice")):
         withdrawn = await withdrawn_result_runs(db, context, run.conversation_id)
-        hidden = {str(run_id) for run_id in withdrawn} - {root_id}
+        hidden = {str(run_id) for run_id in withdrawn}
         receipts = [receipt for receipt in receipts if receipt.run_id not in hidden]
     recalled: dict[str, list[uuid.UUID]] = {}
     for run_id, record_id in await db.execute(
