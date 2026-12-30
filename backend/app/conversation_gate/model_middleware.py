@@ -465,11 +465,15 @@ class _TextProvider(ModelRefusalMiddleware):
         *,
         supplements: Sequence[HumanMessage] = (),
         call_id: UUID | None = None,
+        again: bool = False,
     ) -> ModelResponse:
-        from app.conversation_gate.room_model_materials import room_materials, with_materials
+        from app.conversation_gate.room_model_materials import (
+            kept_file_stopped_it,
+            room_materials,
+            with_materials,
+        )
 
-        asked = {message.id for message in request.messages}
-        async with room_materials(room, self.policy, asked) as materials:
+        async with room_materials(room, self.policy, request) as materials:
             documents: dict[str | None, list[HumanMessage]] = {}
             for item in materials:
                 told = item.documents
@@ -481,7 +485,12 @@ class _TextProvider(ModelRefusalMiddleware):
             if supplements:
                 instructions = await self._guard_materials(list(supplements), request)
                 prompt = prompt.override(messages=[*prompt.messages, *instructions])
-            return await self._send(prompt, handler, call_id=call_id)
+            try:
+                return await self._send(prompt, handler, call_id=call_id)
+            except Exception:
+                if again or not kept_file_stopped_it():
+                    raise
+        return await self._room_send(room, request, handler, supplements=supplements, again=True)
 
     async def _still_allowed(
         self, documents: list[HumanMessage], request: ModelRequest

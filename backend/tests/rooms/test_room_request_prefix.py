@@ -21,7 +21,9 @@ from app.conversation_gate.room_supplements import (
 )
 from app.feature_settings import CHAT_STEER, with_feature
 from app.guardrails.rules import Rule, RuleSet
+from app.models.agent import Agent
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.model import Model
 from app.models.organization import Tenant
 from app.models.room_supplement import RoomSupplement
 from app.models.room_work import RoomAssignment, RoomRequest
@@ -245,7 +247,8 @@ class Shelf:
 
     work: RoomWork
 
-    async def add(self, name: str) -> str:
+    async def add(self, name: str, size: int = 0) -> str:
+        words = f"Contents of {name}"
         async with TestSession() as db:
             file, _ = await register_file(
                 db,
@@ -254,7 +257,7 @@ class Shelf:
                 command_id=uuid4(),
                 filename=f"{name}.txt",
                 media_type="text/plain",
-                content=f"Contents of {name}".encode(),
+                content=words.ljust(size, ".").encode(),
                 authz=self.work.scene.authz,
             )
             await db.commit()
@@ -304,15 +307,20 @@ async def test_files_stay_in_front_of_the_question_they_were_first_sent_with(
     assert left[:-1] == [words for words in said if words not in gone]
 
 
-async def test_files_that_were_added_together_with_words_keep_their_place(
-    busy: RoomWork, shelf: Shelf
+@pytest.mark.parametrize("goes_on", ["tool", "words"])
+async def test_files_keep_their_place_when_words_were_added_and_the_agent_goes_on(
+    busy: RoomWork, shelf: Shelf, goes_on: str
 ) -> None:
     draft = await shelf.add("draft")
-    _add_while_answering(busy, FORECAST)
+    _add_while_answering(busy, FORECAST, *([SHORTER] if goes_on == "words" else []))
+    if goes_on == "tool":
+        plan = {"todos": [{"content": "Check the numbers", "status": "in_progress"}]}
+        busy.wire.script[1:] = [[THINKING, tool_use("write_todos", plan)], [text("완성")]]
     attempt = await busy.ask("Summarize the draft", fileVersionIds=[draft])
     await busy.go_on(attempt, "Add the second note")
 
-    assert len(busy.wire.requests) == 3 and not rewritten(busy.wire.requests)
+    assert len(busy.wire.requests) == 4 and not rewritten(busy.wire.requests)
+    assert not misfit_thinking(busy.wire.requests)
     said = texts(busy.wire.requests[-1])
     assert [said.count(words) for words in ("Contents of draft", FORECAST)] == [1, 1]
 
@@ -330,6 +338,111 @@ async def test_a_kept_file_that_a_rule_refuses_now_is_left_out(
 
     sent = ["Contents of writer" in str(request) for request in work.wire.requests]
     assert sent == [True, True, False]
+
+
+def _files(work: RoomWork) -> list[list[str]]:
+    """The names of the files in each request."""
+    title = "User-selected reference file: "
+    return [
+        [words.removeprefix(title) for words in texts(request) if words.startswith(title)]
+        for request in work.wire.requests
+    ]
+
+
+async def _follow(work: RoomWork, *turns: list[str]) -> None:
+    """One question after the other, each with the files that the instructions name then."""
+    attempt = None
+    for number, files in enumerate(turns):
+        await work.instruct(f"Follow these rules, edition {number}.", fileVersionIds=files)
+        asked = f"Add note {number}"
+        attempt = await (work.go_on(attempt, asked) if attempt else work.ask(asked))
+
+
+async def test_older_files_leave_together_once_they_take_too_much_room(
+    work: RoomWork, shelf: Shelf
+) -> None:
+    await _follow(work, *[[await shelf.add(f"{number}", 100_000)] for number in range(6)])
+    sent = ["0", "0 1", "0 1 2", "2 3", "2 3 4", "4 5"]
+    assert _files(work) == [[f"{number}.txt" for number in names.split()] for names in sent]
+    assert list(rewritten(work.wire.requests)) == [3, 5]
+    assert not misfit_thinking(work.wire.requests)
+
+
+async def test_a_file_in_use_stays_and_one_that_left_comes_back_with_the_new_question(
+    work: RoomWork, shelf: Shelf
+) -> None:
+    manual, a, b, c, d = [await shelf.add(name, 100_000) for name in ("manual", *"abcd")]
+    await _follow(work, [manual], [manual, a], [manual, b], [manual, c], [manual, d], [manual, a])
+    sent = ["manual", "manual a", "manual a b", "manual a b c", "manual c d", "manual c d a"]
+    names = [[f"{name}.txt" for name in one.split()] for one in sent]
+    assert _files(work) == names
+    assert list(rewritten(work.wire.requests)) == [4]
+
+
+async def test_a_kept_file_never_makes_a_request_too_long_for_the_model(
+    work: RoomWork, shelf: Shelf
+) -> None:
+    async with TestSession() as db:
+        agent = await db.get_one(Agent, work.scene.agents[0].id)
+        (await db.get_one(Model, agent.model_id)).context_window = 200_000
+        await db.commit()
+    old, new = await shelf.add("old", 30_000), await shelf.add("new", 60_000)
+    await _follow(work, [old], [], [new], [])
+    assert _files(work) == [["old.txt"], ["old.txt"], ["new.txt"], []]
+
+
+async def _change_settings(work: RoomWork) -> None:
+    """The company saves a setting that has nothing to do with what may be sent."""
+    async with TestSession() as db:
+        tenant = await db.get_one(Tenant, work.scene.actor.tenant_id)
+        tenant.settings = {**(tenant.settings or {}), "unrelated": True}
+        await db.commit()
+
+
+@pytest.mark.parametrize("change", ["withdrawn", "withdrawn after the first check", "settings"])
+@pytest.mark.parametrize("needed", [False, True])
+async def test_a_change_on_the_way_ends_the_work_only_when_the_question_needs_the_file(
+    work: RoomWork, shelf: Shelf, monkeypatch: pytest.MonkeyPatch, change: str, needed: bool
+) -> None:
+    old, new = await shelf.add("old"), await shelf.add("new")
+    await work.instruct("Follow the old rules.", fileVersionIds=[old])
+    attempt = await work.ask("Summarize the draft")
+    await work.instruct("Follow the new rules.", fileVersionIds=[new] if needed else [])
+    really_check = room_model_materials.recheck_material_bytes
+    changed = []
+
+    async def check(db: AsyncSession, room: RoomExecutionContext) -> None:
+        if change != "withdrawn":
+            await really_check(db, room)
+        if not changed:
+            changed.append(change)
+            if change == "settings":
+                await _change_settings(work)
+            else:
+                await shelf.withdraw(new if needed else old)
+        if change == "withdrawn":
+            await really_check(db, room)
+
+    monkeypatch.setattr(room_model_materials, "recheck_material_bytes", check)
+    fields = {"assignmentId": str(attempt), "text": "Add the second note"}
+    receipt = await work.send("room_followup", **fields)
+    ends = "failed" if needed else "completed"
+    await work.run(UUID(str(receipt["assignmentId"])), ends=ends)
+    left = [["old.txt"]] if change == "settings" else [[]]
+    assert changed and _files(work)[1:] == ([] if needed else left)
+
+
+async def test_a_kept_file_stays_when_the_company_changes_other_settings_meanwhile(
+    busy: RoomWork, shelf: Shelf
+) -> None:
+    await busy.instruct("Follow the rules.", fileVersionIds=[await shelf.add("rules")])
+    attempt = await busy.ask("Summarize the draft")
+    await busy.instruct("Be brief.", fileVersionIds=[])
+    plan = {"todos": [{"content": "Check the numbers", "status": "in_progress"}]}
+    busy.wire.script = [[THINKING, tool_use("write_todos", plan)], [text("완성")]]
+    busy.wire.meanwhile = {1: lambda: _change_settings(busy)}
+    await busy.go_on(attempt, "Add the second note")
+    assert _files(busy) == [["rules.txt"]] * 3 and not rewritten(busy.wire.requests)
 
 
 async def test_files_of_earlier_turns_are_found_at_once_and_only_for_the_same_chat(

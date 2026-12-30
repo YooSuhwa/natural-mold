@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from langchain.agents.middleware import ModelFallbackMiddleware, PIIMiddleware
+from langchain.agents.middleware.types import ModelRequest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
@@ -178,11 +179,20 @@ async def test_materials_inherit_agent_rules_without_checkpointing_source(
     )
 
 
+def _request(*asked: str, takes: int | None = 100_000) -> ModelRequest:
+    model = _RecordingModel(responses=[])
+    if takes:
+        model.profile = {"max_input_tokens": takes}
+    return ModelRequest(
+        model=model, messages=[HumanMessage(content=ident, id=ident) for ident in asked]
+    )
+
+
 async def test_physical_retry_requires_live_version_and_matching_worker(
     db: AsyncSession, selection: Selection
 ) -> None:
     room, policy, (v1, _), content, reads = selection
-    async with materials.room_materials(room, policy, ()) as docs:
+    async with materials.room_materials(room, policy, _request()) as docs:
         assert "Selected V1 material" in str(docs)
         await materials.recheck_material_bytes(db, room)
         await recheck_room_execution(db, room)
@@ -206,9 +216,10 @@ async def test_a_file_kept_from_an_earlier_turn_is_checked_again_at_each_send(
     room, policy, (chosen, kept), content, _ = selection
     earlier = AsyncMock(return_value=[("asked before", frozenset([kept.id]))])
     monkeypatch.setattr(materials, "earlier_turn_files", earlier)
-    async with materials.room_materials(room, policy, ()) as docs:
-        assert [doc.question_id for doc in docs] == [None]
-    async with materials.room_materials(room, policy, {"asked before"}) as docs:
+    for other in (_request("asked now"), _request("asked before", takes=None)):
+        async with materials.room_materials(room, policy, other) as docs:
+            assert [doc.question_id for doc in docs] == [None]
+    async with materials.room_materials(room, policy, _request("asked before")) as docs:
         assert {doc.question_id: doc.selected for doc in docs} == {
             None: True,
             "asked before": False,
