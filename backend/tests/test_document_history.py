@@ -17,6 +17,7 @@ from app.agent_runtime.attachment_inputs import (
     AttachmentFile,
     AttachmentInputMiddleware,
     AttachmentInputs,
+    ExtendedModelResponse,
     ModelRequest,
 )
 from app.conversation_gate.ingress import inspect_text
@@ -40,6 +41,8 @@ class Chat:
         self.asked_for: set[str] = set()
         self.vision, self.inputs = vision, inputs
         self.messages: list[Any] = []
+        self.saved: dict[str, Any] = {}
+        self.answer = "ok"
         self.receipts: list[dict[str, Any]] = []
         self.held: list[str] = []
         self.run: AttachmentInputMiddleware | None = None
@@ -54,12 +57,15 @@ class Chat:
     def ask(self, question: str, *refs: dict[str, str]) -> None:
         self.messages.append(_human(question, list(refs)))
 
-    async def look(self, name: str, **args: Any) -> str:
-        """The model calls a document tool in the current run."""
+    async def call(self, name: str, **args: Any) -> str:
         assert self.run
         tool = next(tool for tool in self.run.tools if tool.name == name)
+        return await tool.ainvoke({"alias": "doc1", **args})
+
+    async def look(self, name: str, **args: Any) -> str:
+        """The model calls a document tool in the current run."""
         ident = f"call-{len(self.messages)}"
-        result = await tool.ainvoke({"alias": "doc1", **args})
+        result = await self.call(name, **args)
         call = {"id": ident, "name": name, "args": {"alias": "doc1", **args}}
         self.messages += [
             AIMessage(content="", tool_calls=[call]),
@@ -68,31 +74,40 @@ class Chat:
         return result
 
     async def send(
-        self, *, window: int = 64_000, again: bool = False, request: list[Any] | None = None
+        self,
+        *,
+        window: int = 64_000,
+        again: bool = False,
+        request: list[Any] | None = None,
+        text_only: bool = False,
     ) -> list[str]:
         """The content of each message as the model gets it. A held question sends nothing."""
         if not again or self.run is None:
             inputs = AttachmentInputs(
                 {}, self.vision, load=self._load, receipt=self._receipt, **self.inputs
             )
-            self.run = AttachmentInputMiddleware(inputs, context_window=window)
+            self.run = AttachmentInputMiddleware(
+                inputs, context_window=window, text_only_tools=text_only
+            )
         seen: list[Any] = []
 
         async def handler(sent: ModelRequest) -> AIMessage:
             seen.extend(sent.messages)
-            return AIMessage(content="ok")
+            return AIMessage(content=self.answer)
 
         with watch_document_hold() as self.held:
-            await self.run.awrap_model_call(
+            result = await self.run.awrap_model_call(
                 ModelRequest(
                     model=FakeMessagesListChatModel(responses=[]),
                     messages=self.messages if request is None else request,
                     system_message=None,
                     tools=list(self.run.tools),
-                    state={"messages": self.messages},  # type: ignore[typeddict-item]
+                    state={"messages": self.messages, **self.saved},  # type: ignore[typeddict-item]
                 ),
                 handler,
             )
+        if isinstance(result, ExtendedModelResponse) and result.command:
+            self.saved |= result.command.update  # type: ignore[operator]
         return [json.dumps(message.content, ensure_ascii=False) for message in seen]
 
 
@@ -342,7 +357,7 @@ async def test_a_file_from_another_chat_and_the_loss_of_its_permission(tmp_path)
     after = await chat.send()
     assert after[:1] == before and "BODY-3" in before[0] and "BODY-5" in after[2]
     assert "BODY-6" in after[-1] and "MINE" in after[-1] and "[doc2] mine.txt" in after[-1]
-    assert [item["page"] for item in chat.receipts] == [None, 6, 5, 3]
+    assert [item["page"] for item in chat.receipts] == [None, 6]
 
     del chat.files[shared.id]
     lost = str(await chat.send())

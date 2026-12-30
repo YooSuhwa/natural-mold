@@ -78,8 +78,8 @@ async def test_document_tools_only_expand_an_authorized_alias(tmp_path):
     assert expanded[1].content == "Cite [doc1:p3] when used.\n[3쪽] last"
     assert request.messages[1].content == handle
     valid = False
-    with pytest.raises(ValueError, match="Document unavailable"):
-        await tools.fit(request, expanded, {file.id: file}, 16000)
+    await tools.fit(request, expanded, {file.id: file}, 16000)
+    assert expanded[1].content == "[document result unavailable]"
 
 
 def test_mixed_pdf_skips_native_text_and_blank_pages(tmp_path):

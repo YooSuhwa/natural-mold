@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from io import BytesIO
@@ -21,6 +22,7 @@ from app.models.message_attachment import MessageAttachment
 from app.models.model import Model
 from app.schemas.conversation_gate import DetectionAction
 from app.services.document_jobs import DocumentJobs, ExtractedText
+from app.storage.paths import upload_file_path
 from tests.agent_avatar_support import png_bytes
 from tests.anthropic_wire import THINKING, text, tool_use
 from tests.claude_chat import ClaudeChat, open_claude_chat, summarize_at
@@ -303,3 +305,86 @@ async def test_a_file_from_a_turn_that_was_summarized(
     said = _whole(asked[-1])
     assert "Here is a summary" in said and "[doc1] old.pptx" not in said
     assert "[doc2] new.txt" in said and TOPICS[140] in said
+
+
+async def test_an_office_file_of_a_summarized_turn_is_read_again(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summarize_at(monkeypatch, 8, keep=1)
+    file = await _upload(chat, "report.pptx", _slides(), SLIDES)
+    await chat.ask("임차료가 얼마야?", attachmentIds=[file])
+    await chat.ask("고마워")
+    chat.wire.script = [
+        [text("요약")],
+        _read(130, 150, "toolu_read"),
+        [THINKING, text("읽었습니다")],
+    ]
+    await chat.ask("뒷부분을 다시 읽어 줘")
+    said = _whole(chat.requests[-1])
+    assert "Here is a summary" in said and "[doc1] report.pptx" not in said
+    assert TOPICS[140] in _results(chat.requests[-1])[-1]
+
+
+@pytest.mark.parametrize("name", ["note.txt", "plan.pdf", "report.pptx"])
+async def test_a_file_that_is_no_longer_on_the_disk(chat: ClaudeChat, name: str) -> None:
+    data, mime = {
+        "note.txt": ("BODY1\nBODY2", "text/plain"),
+        "plan.pdf": (_pdf("BODY1", "BODY2"), "application/pdf"),
+        "report.pptx": (_slides(), SLIDES),
+    }[name]
+    file = await _upload(chat, name, data, mime)
+    chat.wire.script = [_read(2, 2, "toolu_read"), [THINKING, text("읽었습니다")]]
+    await chat.ask("읽어 줘", attachmentIds=[file])
+    async with TestSession() as db:
+        stored = await db.get_one(MessageAttachment, uuid.UUID(file))
+        path = upload_file_path(stored.storage_path, stored.tenant_id)
+    await asyncio.to_thread(path.unlink)
+    before = len(chat.requests)
+    chat.wire.script = [_read(1, 1, "toolu_again"), [THINKING, text("읽지 못했습니다")]]
+    await chat.ask("다시 읽어 줘")
+    await chat.ask("고마워")
+
+    _unchanged(chat, besides=(before,))
+    earlier, again = _results(chat.requests[-1])[:2]
+    assert "[document result unavailable]" in earlier and "Document unavailable" in again
+
+
+async def test_a_file_that_is_read_once_another_tool_was_approved(chat: ClaudeChat) -> None:
+    """The run that goes on did not call the model before it reads."""
+    files = [
+        await _upload(chat, "note.txt", "첫 파일"),
+        await _upload(chat, "report.pptx", _slides(), SLIDES),
+    ]
+    await chat.ask("읽어 줘", attachmentIds=files[:1])
+    await chat.ask_before("current_datetime")
+    call = tool_use("current_datetime", {}, "toolu_time")
+    chat.wire.script = [
+        [*_read(130, 150, "toolu_read", alias="doc2"), call],
+        [THINKING, text("읽었습니다")],
+    ]
+    assert (await chat.ask("이것도 읽어 줘", attachmentIds=files[1:])).status == "interrupted"
+    assert (await chat.resume({"type": "approve"})).status == "completed"
+    await chat.ask_before()
+    await chat.ask("고마워")
+
+    _unchanged(chat)
+    assert any(TOPICS[140] in result for result in _results(chat.requests[-1]))
+
+
+async def test_a_file_that_left_stays_out_of_a_larger_window(chat: ClaudeChat) -> None:
+    await _set_model(context_window=130_000)
+    files = [
+        await _upload(chat, f"{name}.txt", f"{name} 시작\n" + "가나다라마바사\n" * 4_000)
+        for name in ("하나", "둘", "셋")
+    ]
+    for number, name in enumerate(("하나", "둘", "셋")):
+        await chat.ask(f"{name} 파일이야", attachmentIds=files[number : number + 1])
+    await _set_model(context_window=1_000_000)
+    await chat.ask("고마워")
+
+    _unchanged(chat, besides=(4,))
+    assert "하나 시작" not in _whole(chat.requests[-1])
+    await chat.regenerate("고마워")
+    assert "하나 시작" not in _whole(chat.requests[-1])
+    await chat.edit("셋 파일이야", "셋은 됐어")
+    assert "하나 시작" in _whole(chat.requests[-1])

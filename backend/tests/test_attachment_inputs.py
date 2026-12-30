@@ -761,7 +761,9 @@ async def test_description_expansion_bounds_old_history_and_total_extra_text(
     assert describe.await_count == 7 <= MAX_IMAGES_PER_CALL
     assert [c.args[1] for c in describe.await_args_list] == [f"turn {i}" for i in range(28, 35)]
     assert "생략" in expanded[0].content[-1]["text"]
-    assert sum(m.content[-1]["text"].count("■") for m in expanded) <= MAX_DESCRIPTION_INPUT_CHARS
+    sent = [m.content[-1]["text"].count("■") for m in expanded]
+    assert sent[:28] == [0] * 28
+    assert all(8000 < length <= MAX_DESCRIPTION_INPUT_CHARS for length in sent[28:])
 
 
 @pytest.mark.asyncio

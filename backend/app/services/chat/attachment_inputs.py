@@ -48,7 +48,7 @@ from app.services.chat.document_inputs import (
 )
 from app.services.chat.image_descriptions import DescriptionRun, pin_description
 from app.services.chat_resource_context_errors import ResourceContextNotFoundError
-from app.services.document_jobs import DocumentJobs, render_document_figure, render_pdf_page
+from app.services.document_jobs import DocumentJobs
 from app.storage.paths import ForeignTenantPathError, upload_file_path
 
 RUN_METADATA_KEY = "attachment_inputs"
@@ -314,8 +314,9 @@ def scoped_attachment_loader(
         propose_edit=editor(context, conversation_id, run_id)
         if allow_edit and ext in TEXT_FORMATS
         else None,
-        render=render_pdf_page,
-        figure=render_document_figure,
+        render=jobs.render,
+        figure=jobs.figure,
+        sheet=jobs.sheet,
         recognize=jobs.recognize,
         image_text=jobs.image_text,
         parse=jobs.read,

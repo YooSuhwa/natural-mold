@@ -1,10 +1,14 @@
 import asyncio
 import hashlib
+import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
 
+from app.agent_runtime import document_tools
+from app.agent_runtime.attachment_contract import AttachmentFile
 from app.models.conversation_run import ConversationRun
 from app.services import document_jobs
 from app.services.document_cache import ParseCache
@@ -306,3 +310,61 @@ async def test_successful_reselection_clears_only_delivered_files(monkeypatch, d
     failed = set()
     await previous_documents(db, unit_context(TEST_USER_ID), jobs.conversation_id, failed=failed)
     assert failed == {"skipped"}
+
+
+def _source(page: int, **more: object) -> dict:
+    return {"ref": {"id": "book"}, "page": page, "selection": None, "partial": False, **more}
+
+
+async def test_the_newest_sources_of_an_answer_are_kept(monkeypatch):
+    jobs = await worker(monkeypatch)
+    await jobs.receipt([_source(page) for page in range(1, 91)])
+    left = {"omitted_reason": "budget"}
+    newest = [*(_source(page) for page in range(91, 121)), _source(90, cited=True)]
+    await jobs.receipt([*newest, _source(1, **left)])
+    async with TestSession() as db:
+        run = await db.get_one(ConversationRun, jobs.run_id)
+        saved = {item["page"]: item for item in (run.metadata_json or {})["document_evidence"]}
+    assert set(range(90, 121)) <= saved.keys() and len(saved) == 100
+    assert saved[90]["cited"] and not saved[1].get("omitted_reason")
+
+
+async def test_a_lookup_is_repeated_for_the_same_person_without_new_work(monkeypatch, tmp_path):
+    jobs = await worker(monkeypatch)
+    monkeypatch.setattr(document_jobs, "lookups", ParseCache())
+    parser = AsyncMock(side_effect=[TimeoutError(), *((f"image-{n}", 0) for n in range(8))])
+    monkeypatch.setattr(document_jobs, "parse_document", parser)
+    read: list[str] = []
+    monkeypatch.setattr(document_tools, "sheet_range", lambda *args: read.append(args[2]) or "C")
+    file = AttachmentFile(
+        "slides",
+        "slides.pptx",
+        document_jobs.DOCUMENT_MIMES["pptx"],
+        tmp_path / "slides",
+        hashlib.sha256(office("pptx")).hexdigest(),
+    )
+    await asyncio.to_thread(file.path.write_bytes, office("pptx"))
+    with pytest.raises(TimeoutError):
+        await jobs.render(b"pdf", 1)
+    looks = [
+        lambda jobs: jobs.render(b"pdf", 1),
+        lambda jobs: jobs.render(b"pdf", 2),
+        lambda jobs: jobs.render(b"other", 1),
+        lambda jobs: jobs.figure(file, 1),
+        lambda jobs: jobs.figure(file, 1, 2),
+    ]
+    for _ in range(2):
+        assert [await look(jobs) for look in looks] == [f"image-{n}" for n in range(5)]
+        for sheet, address in (("1월", "A1:B2"), ("1월", "A3:B4"), ("2월", "A1:B2")):
+            assert await jobs.sheet(file, sheet, address) == "C"
+    assert read == ["A1:B2", "A3:B4", "A1:B2"]
+    someone_else = document_jobs.DocumentJobs(
+        unit_context(uuid.uuid4()), jobs.conversation_id, jobs.run_id
+    )
+    assert await someone_else.render(b"pdf", 1) == "image-5"
+    assert await someone_else.figure(file, 1) == "image-6"
+    await someone_else.sheet(file, "1월", "A1:B2")
+    unpinned = replace(file, digest=None)
+    for _ in range(2):
+        await jobs.sheet(unpinned, "1월", "A1:B2")
+    assert len(read) == 6 and parser.await_count == 8

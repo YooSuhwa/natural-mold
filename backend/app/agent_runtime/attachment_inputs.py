@@ -29,12 +29,16 @@ from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, NotRequired
 
-from langchain.agents.middleware import AgentMiddleware, ModelRequest
-from langchain.agents.middleware.types import ModelResponse
+from langchain.agents.middleware import AgentMiddleware, AgentState, ModelRequest
+from langchain.agents.middleware.types import (
+    ExtendedModelResponse,
+    ModelResponse,
+    PrivateStateAttr,
+)
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage
-from langgraph.types import Overwrite
+from langgraph.types import Command, Overwrite
 
 from app.agent_runtime.attachment_contract import (
     ATTACHMENT_REFS_KEY as ATTACHMENT_REFS_KEY,
@@ -61,6 +65,8 @@ from app.agent_runtime.attachment_contract import (
 from app.agent_runtime.document_tools import (
     OCR_FAILURES,
     DocumentTools,
+    answer_sources,
+    branch_messages,
     images_to_leave,
     model_input_window,
     requested_page,
@@ -75,7 +81,9 @@ logger = logging.getLogger(__name__)
 
 STEER_ATTACHMENT_PROJECTION = "moldy_steer_attachment_projection"
 FORK_APPEND_COUNT = "_moldy_attachment_append_count"
-MAX_DESCRIPTION_INPUT_CHARS = 16000
+MAX_DESCRIPTION_INPUT_CHARS = 8200
+"""For one image. A description may have 8,000 characters, and its address goes in front."""
+LEFT_OUT = "moldy_left_out_files"
 
 AttachmentForm = Literal[
     "image", "image_no_vision", "image_description", "text", "pdf", "document", "unsupported"
@@ -206,6 +214,9 @@ def tag_input_with_attachments(
         )
         return {**payload, "messages": messages}
     return tagged
+
+
+_DESCRIPTION_LEFT = "이전 이미지 설명은 생략했습니다"
 
 
 def _note(ref: Mapping[str, Any], reason: str) -> dict[str, str]:
@@ -367,8 +378,14 @@ def _pages_needed(
     return needed
 
 
-class AttachmentInputMiddleware(AgentMiddleware):
+class AttachmentState(AgentState[Any]):
+    moldy_left_out_files: NotRequired[Annotated[dict[str, str], PrivateStateAttr]]
+
+
+class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
     """Expand attachment references into model content blocks for each call."""
+
+    state_schema = AttachmentState
 
     def __init__(
         self,
@@ -422,7 +439,9 @@ class AttachmentInputMiddleware(AgentMiddleware):
             found = await self._load_files(wanted)
         finally:
             invalid = {
-                key for key in wanted if key not in found or found[key] != self._files.get(key)
+                key
+                for key in wanted
+                if key not in found or (key in self._files and found[key] != self._files[key])
             }
             for key in invalid:
                 self._files.pop(key, None)
@@ -446,7 +465,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
         if attachment.id in self._skipped:
             return _note(ref, withheld)
         if form == "image_description":
-            return _note(ref, "이전 이미지 설명은 생략했습니다")
+            return _note(ref, _DESCRIPTION_LEFT)
         if form == "image_no_vision" or (form == "image" and self._supports_vision is not True):
             return _note(ref, "현재 모델이 이미지를 지원하지 않아 내용을 전달하지 못했습니다")
         if form == "image" and not image_allowed:
@@ -611,8 +630,16 @@ class AttachmentInputMiddleware(AgentMiddleware):
         finally:
             _expanded_images.reset(token)
 
+    async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+        """A call that waited for an approval may run before this process called the model."""
+        if not self._documents.aliases:
+            self._documents.number((request.state or {}).get("messages") or ())
+        return await handler(request)
+
     async def _with_attachments(self, request: ModelRequest, handler: Any) -> Any:
-        self._documents.number(request)
+        saved = (getattr(request, "state", None) or {}).get(LEFT_OUT) or {}
+        self._documents.left = {**saved, **self._documents.left}
+        self._documents.number(branch_messages(request))
         await self._load_new_files(request)
         request = self._project_history(request)
         lookups = self._documents.looked_up(request)
@@ -656,11 +683,11 @@ class AttachmentInputMiddleware(AgentMiddleware):
                         self._pdf_gaps.pop(key, None)
                     elif not page or scans.get(page) != "OCR limit reached":
                         continue
-                    self._documents.scanned(
-                        key,
-                        await self._recognize(key, pdf.path, pdf.digest, page),
-                        None if scans is None else page,
-                    )
+                    try:
+                        read = await self._recognize(key, pdf.path, pdf.digest, page)
+                    except (OSError, ValueError):
+                        break
+                    self._documents.scanned(key, read, None if scans is None else page)
             if needed:
                 await self._load_new_files(request)
         if self._parse:
@@ -672,12 +699,9 @@ class AttachmentInputMiddleware(AgentMiddleware):
             for key in pending - self._blocks.keys() - self._skipped:
                 if file := self._files.get(key):
                     try:
-                        text = await self._parse(
-                            key, file.path, file.filename, file.mime_type, file.digest
-                        )
+                        text = await self._documents.parsed(file)
                         if getattr(text, "partial", False) or not text.strip():
                             self._incomplete.add(key)
-                        self._documents.documents[key] = text
                         self._blocks[key] = _text_block(
                             file.filename, text[:MAX_TEXT_CHARS], len(text) > MAX_TEXT_CHARS
                         )
@@ -688,7 +712,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
                         )
             if pending:
                 await self._load_new_files(request)
-        descriptions = {}
+        descriptions, described_places = {}, {}
         if self._describe_image is not None:
             described = [
                 (index, position, ref)
@@ -696,14 +720,16 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 for position, ref in enumerate(_refs_of(message))
                 if ref.get("form") == "image_description" and ref["id"] in self._files
             ]
-            text_limit = MAX_DESCRIPTION_INPUT_CHARS // MAX_IMAGES_PER_CALL
+            limit = MAX_DESCRIPTION_INPUT_CHARS
             for index, position, ref in described[images_to_leave(len(described)) :]:
-                note = await self._describe_image(
-                    ref, attachment_question(request.messages[index].content)
-                )
+                message = request.messages[index]
+                if self._documents.has_left(message, index, str(ref["id"])):
+                    continue
+                note = await self._describe_image(ref, attachment_question(message.content))
                 descriptions[index, position] = (
-                    note if len(note) <= text_limit else note[: text_limit - 1] + "…"
+                    note if len(note) <= limit else note[: limit - 1] + "…"
                 )
+                described_places[index, position] = _note(ref, _DESCRIPTION_LEFT)
         latest = max((i for i, m in enumerate(request.messages) if m.type == "human"), default=-1)
         refs = _refs_of(request.messages[latest]) if latest >= 0 else []
         active = {
@@ -724,7 +750,9 @@ class AttachmentInputMiddleware(AgentMiddleware):
             return await handler(
                 request if expanded is None else request.override(messages=expanded)
             )
-        evidence = await self._documents.fit(request, expanded, self._files, self._window)
+        evidence = await self._documents.fit(
+            request, expanded, self._files, self._window, described_places
+        )
         target_page = requested_page(request.messages)
         complete_pages = {
             (file.digest or file.id, file.mime_type, item["page"])
@@ -858,8 +886,11 @@ class AttachmentInputMiddleware(AgentMiddleware):
         result = await handler(request.override(messages=expanded))
         if evidence:
             verify_citations(result, evidence)
-            await self._receipt(evidence)
-        return result
+            if sources := answer_sources(evidence):
+                await self._receipt(sources)
+        if self._documents.left == saved:
+            return result
+        return ExtendedModelResponse(result, Command(update={LEFT_OUT: self._documents.left}))
 
 
 def attachment_manifest(refs: Iterable[Mapping[str, str]], *, supports_vision: bool | None) -> dict:

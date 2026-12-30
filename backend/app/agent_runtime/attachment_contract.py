@@ -63,6 +63,7 @@ class AttachmentInputs:
     hold: Callable[[list[str], dict[str, str], dict[str, list[int]]], Awaitable[None]] | None = None
     skipped: frozenset[str] = frozenset()
     figure: Callable[[AttachmentFile, int, int], Awaitable[str]] | None = None
+    sheet: Callable[[AttachmentFile, str, str], Awaitable[str]] | None = None
     conversion_format: str | None = None
     propose_word_import: Callable[[str], Awaitable[str]] | None = None
     propose_conversion: Callable[[str], Awaitable[str]] | None = None

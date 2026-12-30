@@ -10,6 +10,7 @@ import signal
 import socket
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache
@@ -24,7 +25,7 @@ from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import tenant_sessions
 from app.models.conversation_run import ConversationRun
-from app.services.document_cache import ParseKey, cache
+from app.services.document_cache import ParseCache, ParseKey, cache
 from app.services.document_images import local_image_available
 from app.storage.document_formats import DOCUMENT_MIMES, OCR_FAILURES, PdfPages
 from app.storage.document_formats import enabled_formats as enabled_formats
@@ -35,6 +36,8 @@ ROOT = Path(__file__).resolve().parents[2] / "document-worker"
 PYTHON = ROOT / ".venv/bin/python"
 MAX_EXPANDED = 256 * 1024 * 1024
 LIMIT = asyncio.Semaphore(2)
+lookups = ParseCache()
+"""Pictures and cells. Apart from ``cache``, so that they do not push out the texts."""
 PARTS = {
     "docx": "word/document.xml",
     "pptx": "ppt/presentation.xml",
@@ -504,17 +507,19 @@ class DocumentJobs:
                 key_id = str(parse_msg_id(response_id, self.conversation_id, 0))
                 snapshots[key_id] = items[:100]
             previous = [dict(item) for item in meta.get("document_evidence", [])]
-            unique = {}
             for item in previous:
                 item.pop("unverified_citation", None)
                 item.pop("cited", None)
-            for item in [*previous, *items]:
+            unique = {}
+            for item in [*items, *previous]:
                 key = (item["ref"]["id"], item.get("page"), item.get("selection"))
-                if key not in unique or not item.get("omitted_reason"):
+                if key not in unique or (
+                    unique[key].get("omitted_reason") and not item.get("omitted_reason")
+                ):
                     unique[key] = item
             run.metadata_json = {
                 **(run.metadata_json or {}),
-                "document_evidence": list(unique.values())[-100:],
+                "document_evidence": list(unique.values())[:100],
                 "document_answers": dict(list(snapshots.items())[-32:]),
             }
             await db.commit()
@@ -647,6 +652,37 @@ class DocumentJobs:
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
         raise ValueError("Document worker exhausted retries")
+
+    async def render(self, data: bytes, page: int) -> str:
+        digest = hashlib.sha256(data).hexdigest()
+        return await self._recent(digest, f"page {page}", lambda: render_pdf_page(data, page))
+
+    async def figure(self, file: AttachmentFile, number: int, region: int = 0) -> str:
+        return await self._recent(
+            file.digest,
+            f"figure {number} {region}",
+            lambda: render_document_figure(file, number, region),
+        )
+
+    async def sheet(self, file: AttachmentFile, sheet: str, address: str) -> str:
+        from app.agent_runtime.document_tools import sheet_cells
+
+        return await self._recent(
+            file.digest, f"{address} {sheet}", lambda: sheet_cells(file, sheet, address)
+        )
+
+    async def _recent(
+        self, digest: str | None, part: str, look: Callable[[], Awaitable[str]]
+    ) -> str:
+        """What this person just looked up is not read or drawn again."""
+        if not digest:
+            return await look()
+
+        async def fresh() -> tuple[str, int]:
+            return await look(), 0
+
+        found, _ = await lookups.read(ParseKey(self.context, part, digest, "", (), ""), fresh)
+        return found
 
     async def image_text(self, file: AttachmentFile) -> str:
         if not file.digest or not await asyncio.to_thread(ocr_available):
