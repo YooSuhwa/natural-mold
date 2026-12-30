@@ -5,7 +5,7 @@ Headers are read here and never copied into chat traces.
 
 import re
 from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -127,6 +127,14 @@ def _overflow_by_code() -> Iterator[None]:
         ) from error
 
 
+def _without_the_field_if_rejected() -> suppress:
+    """Let the same request go once more when a server that knows no such field refuses it.
+
+    Only the answer to the request itself has these errors; a broken stream has another one.
+    """
+    return suppress(openai.BadRequestError, openai.UnprocessableEntityError)
+
+
 def _regenerating() -> bool:
     from app.chat_recovery.fence import current_run_fence
 
@@ -140,28 +148,48 @@ class GatewayChatOpenAI(OptionalToolChoice, ChatOpenAI):
     stores_answers: bool = Field(default=False, exclude=True, repr=False)
 
     def _get_request_payload(
-        self, input_: LanguageModelInput, *, stop: list[str] | None = None, **kwargs: Any
+        self,
+        input_: LanguageModelInput,
+        *,
+        stop: list[str] | None = None,
+        asks_fresh: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
-        if self.stores_answers and _regenerating():
+        if asks_fresh:
             extra_body = payload.get("extra_body") or {}
             payload["extra_body"] = {**extra_body, "cache": {"no-cache": True}}
         return payload
 
     def _generate(self, *args: Any, **kwargs: Any) -> ChatResult:
         with _overflow_by_code():
+            if self.stores_answers and _regenerating():
+                with _without_the_field_if_rejected():
+                    return super()._generate(*args, asks_fresh=True, **kwargs)
             return super()._generate(*args, **kwargs)
 
     async def _agenerate(self, *args: Any, **kwargs: Any) -> ChatResult:
         with _overflow_by_code():
+            if self.stores_answers and _regenerating():
+                with _without_the_field_if_rejected():
+                    return await super()._agenerate(*args, asks_fresh=True, **kwargs)
             return await super()._agenerate(*args, **kwargs)
 
     def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
         with _overflow_by_code():
+            if self.stores_answers and _regenerating():
+                with _without_the_field_if_rejected():
+                    yield from super()._stream(*args, asks_fresh=True, **kwargs)
+                    return
             yield from super()._stream(*args, **kwargs)
 
     async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
         with _overflow_by_code():
+            if self.stores_answers and _regenerating():
+                with _without_the_field_if_rejected():
+                    async for chunk in super()._astream(*args, asks_fresh=True, **kwargs):
+                        yield chunk
+                    return
             async for chunk in super()._astream(*args, **kwargs):
                 yield chunk
 

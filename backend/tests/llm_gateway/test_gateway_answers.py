@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 import httpx2
+import openai
 import pytest
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
@@ -28,6 +29,7 @@ ASKED = "claude-sonnet-5-5"
 every_path = pytest.mark.parametrize(
     "leased", [False, True, "gateway"], ids=["chat", "leased", "gateway"]
 )
+every_answer = pytest.mark.parametrize("stream", [True, False], ids=["stream", "whole"])
 
 
 def _run(source: str) -> AbstractContextManager[None]:
@@ -58,6 +60,12 @@ def _stream(*events: dict[str, Any], headers: dict[str, str] | None = None) -> h
     )
 
 
+def _answer(body: dict[str, Any], answer: str) -> httpx2.Response:
+    if body.get("stream"):
+        return _stream(frame(answer))
+    return httpx2.Response(200, json=ANSWERS["openai"](answer))
+
+
 class Store:
     """Answer a request that was seen before with the stored answer, as a gateway does."""
 
@@ -72,10 +80,7 @@ class Store:
         fresh = (body.get("cache") or {}).get("no-cache") is True
         if fresh or asked not in self.answers:
             self.answers[asked] = f"답 {len(self.bodies)}"
-        answer = self.answers[asked]
-        if body.get("stream"):
-            return _stream(frame(answer))
-        return httpx2.Response(200, json=ANSWERS["openai"](answer))
+        return _answer(body, self.answers[asked])
 
 
 async def _ask(chat: BaseChatModel, stream: bool) -> str:
@@ -85,7 +90,7 @@ async def _ask(chat: BaseChatModel, stream: bool) -> str:
 
 
 @every_path
-@pytest.mark.parametrize("stream", [True, False], ids=["stream", "whole"])
+@every_answer
 async def test_only_a_regenerated_answer_is_a_new_one(
     monkeypatch: pytest.MonkeyPatch, leased: bool | str, stream: bool
 ) -> None:
@@ -115,6 +120,7 @@ async def test_only_a_regenerated_answer_is_a_new_one(
     [
         ("openai", OPENAI),
         ("openai_compatible", OPENAI),
+        ("openai_compatible", "https://eu.api.openai.com/v1"),
         ("openrouter", "https://openrouter.ai/api/v1"),
         ("custom", GATEWAY),
     ],
@@ -150,7 +156,7 @@ async def test_the_field_is_added_to_what_the_request_already_carries(
 
 
 @every_path
-@pytest.mark.parametrize("stream", [True, False], ids=["stream", "whole"])
+@every_answer
 @pytest.mark.parametrize("name", [ASKED, "gpt-5.6-sol"])
 async def test_a_regenerated_answer_over_the_limit_lets_the_agent_summarize(
     monkeypatch: pytest.MonkeyPatch, leased: bool | str, stream: bool, name: str
@@ -166,7 +172,82 @@ async def test_a_regenerated_answer_over_the_limit_lets_the_agent_summarize(
         async with model_for(leased, "openai_compatible", GATEWAY, name) as chat:
             with pytest.raises(ContextOverflowError):
                 await _ask(chat, stream)
-    assert asked == [("/v1/chat/completions", {"no-cache": True})]
+    assert asked == [("/v1/chat/completions", {"no-cache": True}), ("/v1/chat/completions", None)]
+
+
+class Strict:
+    """A server that takes no field it does not know, and may refuse the request as well."""
+
+    def __init__(self, status: int, refusal: str | None = None) -> None:
+        self.bodies: list[dict[str, Any]] = []
+        self.status, self.refusal = status, refusal
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        self.bodies.append(body)
+        error = "unknown field: cache" if "cache" in body else self.refusal
+        if error is None:
+            return _answer(body, f"답 {len(self.bodies)}")
+        return httpx2.Response(self.status, json={"error": {"message": error}})
+
+
+@every_path
+@every_answer
+@pytest.mark.parametrize("status", [400, 422])
+async def test_a_server_that_rejects_the_field_still_regenerates(
+    monkeypatch: pytest.MonkeyPatch, leased: bool | str, stream: bool, status: int
+) -> None:
+    with one_wire_for_both_paths(monkeypatch, server := Strict(status)):
+        async with model_for(leased, "openai_compatible", GATEWAY) as chat:
+            assert await _ask(chat, stream) == "답 1"
+            with _run("regenerate"):
+                assert await _ask(chat, stream) == "답 3"
+    plain, rejected, again = server.bodies
+    assert again == plain and rejected == plain | {"cache": {"no-cache": True}}
+
+
+@every_path
+@every_answer
+@pytest.mark.parametrize("status", [400, 422])
+async def test_the_refusal_of_the_plain_request_is_the_one_that_is_reported(
+    monkeypatch: pytest.MonkeyPatch, leased: bool | str, stream: bool, status: int
+) -> None:
+    server = Strict(status, "temperature is out of range")
+    with one_wire_for_both_paths(monkeypatch, server), _run("regenerate"):
+        async with model_for(leased, "openai_compatible", GATEWAY) as chat:
+            with pytest.raises(openai.APIStatusError, match="temperature is out of range") as seen:
+                await _ask(chat, stream)
+    assert seen.value.status_code == status and len(server.bodies) == 2
+
+
+@every_path
+@every_answer
+async def test_a_refusal_for_another_reason_is_not_asked_again_without_the_field(
+    monkeypatch: pytest.MonkeyPatch, leased: bool | str, stream: bool
+) -> None:
+    with one_wire_for_both_paths(monkeypatch, server := Strict(403)), _run("regenerate"):
+        async with model_for(leased, "openai_compatible", GATEWAY) as chat:
+            with pytest.raises(openai.PermissionDeniedError):
+                await _ask(chat, stream)
+    assert [body.get("cache") for body in server.bodies] == [{"no-cache": True}]
+
+
+@every_answer
+@pytest.mark.parametrize("refusal", [None, "temperature is out of range"])
+async def test_the_second_request_is_part_of_the_same_reservation(
+    monkeypatch: pytest.MonkeyPatch, stream: bool, refusal: str | None
+) -> None:
+    notes, server = Notes(), Strict(400, refusal)
+    target = Route("openai_compatible", ASKED, "test", GATEWAY)
+    with (
+        one_wire_for_both_paths(monkeypatch, server),
+        _run("regenerate"),
+        pytest.raises(openai.BadRequestError) if refusal else nullcontext(),
+    ):
+        await _ask(model(ledger=notes, route_=target), stream)
+    assert len(server.bodies) == 2
+    assert len(notes.opened) == len(notes.closed) == 1
+    assert notes.closed[0].state == ("failed" if refusal else "success")
 
 
 KEY = "gateway-key-4821"
