@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select, text, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.agent_runtime.runtime.memory_context import load_memory_context_in
 from app.agent_runtime.runtime.placed_context import PlacedRecall
@@ -25,7 +25,7 @@ from app.services import memory_lifecycle, memory_recall
 from app.services.memory_recall import RunRecall
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
-from tests.sqlite_test_engine import TestSession
+from tests.sqlite_test_engine import TestSession, _connect
 from tests.test_memory_recall import USER, _run, _save
 from tests.test_memory_run_paths import _cfg
 from tests.test_memory_service import _seed_agent
@@ -237,6 +237,36 @@ async def test_earlier_recalls_that_cannot_be_read_leave_this_turns_own(
     )
     later = await recall(await _run(db, conversation_id, agent_id, "안녕하세요"))
     assert [item.question_id for item in _found(later.placed)] == ["세션"]
+
+
+@pytest.mark.real_deadlines
+async def test_a_prepared_run_that_holds_the_last_connection_goes_on(
+    db: AsyncSession, chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent_id, conversation_id, _ = chat
+    await _asked(db, chat, "세션 만료 시간은?")
+    run = await _run(db, conversation_id, agent_id, "세션 만료 규칙은?")
+    await db.commit()
+    monkeypatch.setattr(memory_recall, "EARLIER_RECALLS_SECONDS", 600)
+    pool = create_async_engine(
+        "sqlite+aiosqlite:///unit.sqlite",
+        async_creator=_connect,
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=600,
+    )
+    sessions = async_sessionmaker(pool, class_=AsyncSession, expire_on_commit=False)
+
+    async with asyncio.timeout(30), sessions() as owner:
+        sent = await memory_recall.prepared_recall_for_run(
+            owner, sessions, CONTEXT, run_id=str(run.id), filters=USER
+        )
+        await owner.commit()
+    await pool.dispose()
+
+    assert sent.mode == "fallback" and len(sent.placed) == 1 and not _found(sent.placed)
+    receipt = select(MemoryRecallRun.mode).where(MemoryRecallRun.run_id == str(run.id))
+    assert await db.scalar(receipt) == "fallback"
 
 
 async def test_a_run_has_the_recall_step_whether_or_not_its_memories_could_be_read(

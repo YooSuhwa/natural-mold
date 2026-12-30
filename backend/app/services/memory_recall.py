@@ -80,6 +80,7 @@ WEIGHTS: Final = (0.7, 0.15, 0.15)
 EXPERIENCE_HALF_LIFE_DAYS: Final = 30.0
 FACT_HALF_LIFE_DAYS: Final = 180.0
 EARLIER_MESSAGE_WEIGHT: Final = 0.8
+CONNECTION_SECONDS: Final = 1.0
 EARLIER_RECALLS_SECONDS: Final = 5.0
 KEYWORD_FLOOR: Final = 0.3
 VECTOR_FLOORS: Final[dict[str, float]] = {}
@@ -1346,10 +1347,14 @@ async def _with_earlier(
     own: tuple[PlacedRecall, ...],
 ) -> tuple[PlacedRecall, ...]:
     """Earlier recalls depend neither on this turn's search nor on the caller's transaction:
-    when they cannot be read in time, the run goes on with its ``own`` one."""
+    when they cannot be read in time, the run goes on with its ``own`` one.
+
+    The caller may hold rows and the last free connection, so the wait for one is short."""
     try:
-        async with asyncio.timeout(EARLIER_RECALLS_SECONDS), session_factory() as db:
+        async with asyncio.timeout(CONNECTION_SECONDS) as limit, session_factory() as db:
             await bind_tenant(db, context)
+            await db.connection()
+            limit.reschedule(asyncio.get_running_loop().time() + EARLIER_RECALLS_SECONDS)
             await _set_statement_timeout(db, EARLIER_RECALLS_SECONDS)
             lineage = await _recall_root(db, context, run_id, filters.agent_id)
             if lineage is None:
