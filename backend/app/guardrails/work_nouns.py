@@ -129,7 +129,7 @@ _APPOINTED = re.compile(
 _NEXT_WORD = re.compile(r"[ \t]+([가-힣]{2,8})")
 _LAST_WORD = re.compile(r"([가-힣]{2,8}?)(?:으?로)?[ \t]+\Z")
 _LAST_TOPIC = re.compile(r"([가-힣]{2,8}?)[은는이가][ \t]+\Z")
-_LINE_END = re.compile(r"[ \t]*(?:[\r\n.(]|\Z)")
+_LINE_END = re.compile(r"[ \t]*(?:\([^()\n]*\)[ \t]*)?(?:[\r\n.]|\Z)")
 _JOINED = re.compile(r"은?(?:님|씨)?(?:와|과|하고|이?랑)?[ \t]*(?:[,、·/&+]|및)?[ \t]*")
 
 

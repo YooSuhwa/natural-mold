@@ -704,14 +704,18 @@ def _without_hash_digits(text: str, findings: list[Finding]) -> list[Finding]:
 
 
 _LINE_NUMBER = re.compile(
-    r"^[ \t]*(?!\d{6}(?:  |\t)\d{7}\b|\d{4}(?:  \d{4}){3}\b)"
+    r"^[ \t]*(?!\d{6}(?:  |\t)\d{7}(?!\d)|\d{4}(?:  \d{4}){3}(?!\d))"
     r"(?P<shown>(?P<line>[1-9]\d{0,6})(?P<rest>\.\d+)?)(?:  |\t)",
     re.MULTILINE,
 )
-_READ_LINES = re.compile(r"^@@ lines (\d{1,6}-\d{1,6})(?= (?:[^\n]* )?@@$)", re.MULTILINE)
+_READ_LINES = re.compile(
+    r"^@@ lines (?P<shown>(?P<first>[1-9]\d{0,6})-(?P<last>\d{1,7}))(?: of (?P<total>\d{1,7}))?"
+    r"(?: \| [^\n]*)? @@$",
+    re.MULTILINE,
+)
 _UNIT_VALUES = frozenset({"AGE", "HEIGHT", "WEIGHT"})
 _UNIT_ENDS = re.compile(
-    r"(?:입니|이다|이고|이며|이라|이었|였)|"
+    r"(?:입니|이다|이고|이며|이라|이었|였|인데|쯤|짜리)|"
     r"(?:은|는|이|가|을|를|의|에|에서|부터|까지|와|과|도|만|인|으로|(?<!세)로"
     r"|정도|이상|이하|미만|초과)?(?![가-힣A-Za-z0-9])"
 )
@@ -735,7 +739,11 @@ def _without_line_numbers(text: str) -> tuple[str, set[int]]:
             counted |= {at, at + 1}
     letters = list(text)
     numbers = [rows[at].span("shown") for at in counted]
-    for start, end in (*numbers, *(shown.span(1) for shown in _READ_LINES.finditer(text))):
+    for header in _READ_LINES.finditer(text):
+        first, last = int(header["first"]), int(header["last"])
+        if first <= last <= int(header["total"] or last):
+            numbers.append(header.span("shown"))
+    for start, end in numbers:
         letters[start:end] = " " * (end - start)
     alone = {row.start("shown") for at, row in enumerate(rows) if at not in counted}
     return "".join(letters), alone

@@ -207,6 +207,7 @@ def test_explicit_person_fields_are_consistent_across_korean_scans(
         "월 한도를 넘거나 빈 초안이 남으면 고객에게 알립니다.",
         "팀장: 표기 방식을 통일해 주세요.",
         "팀장은 산정, 부장은 표기를 맡고 대표는 초안을 봅니다.",
+        "부장은 초안 (v2)을 보고 의견을 냅니다.",
         "`render`가 모델을 부르고 '요약'은 초안에 넣어 고객에게 보냅니다.",
     ],
 )
@@ -264,6 +265,7 @@ def test_a_work_noun_that_opens_with_a_surname_is_not_a_person(text: str) -> Non
         ("직원은 표기", "표기"),
         ("승인자는 산정, 장소는 3층", "산정"),
         ("팀장은 표기", "표기"),
+        ("팀장은 표기 (3층)", "표기"),
         ("부장은 산정.\n장소는 3층", "산정"),
         ("전 형식이 보낸 메일을 전달합니다.", "형식"),
         ("한 표기가 발표를 맡기로 했다.", "표기"),
@@ -418,6 +420,9 @@ def test_a_spaced_phone_number_at_the_start_of_a_line_is_not_a_line_number(text:
         ("HEIGHT", "175.5  cm", "의 키"),
         ("WEIGHT", "70  kg", "까지 듭니다."),
         ("WEIGHT", "70  kg", "로 줄었습니다."),
+        ("AGE", "37  세", "쯤"),
+        ("HEIGHT", "175  cm", "인데 더 큽니다."),
+        ("WEIGHT", "70  kg", "짜리"),
     ],
 )
 def test_a_spaced_value_that_opens_an_ordinary_line_is_found(
@@ -427,11 +432,35 @@ def test_a_spaced_value_that_opens_an_ordinary_line_is_found(
         assert (entity, value) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
 
 
-@pytest.mark.parametrize("text", ["@@ lines 1588-1234", "lines 1588-1234 of 2000 @@"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "@@ lines 1588-1234",
+        "lines 1588-1234 of 2000 @@",
+        "@@ lines 1588-1234 of 2000 @@",
+        "@@ lines 1588-1234 @@",
+    ],
+)
 def test_a_phone_number_outside_the_header_of_a_file_is_found(text: str) -> None:
     assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [
         ("PHONE", "1588-1234")
     ]
+
+
+@pytest.mark.parametrize(
+    ("entity", "value"), [("PHONE", "010-1234 5678"), ("CARD", "4111-1111 1111 1111")]
+)
+def test_a_longer_number_in_the_place_of_the_lines_read_is_found(entity: str, value: str) -> None:
+    text = f"@@ lines {value} @@"
+    assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [(entity, value)]
+
+
+@pytest.mark.parametrize(
+    "after",
+    ["", " of 1899", " of 1899 | next offset 1800", " | truncated mid-line | 80 of 900 chars"],
+)
+def test_the_lines_read_from_a_file_are_not_a_phone_number(after: str) -> None:
+    assert detect(f"@@ lines 1588-1800{after} @@\n본문입니다.", PACKS) == []
 
 
 def test_spaced_ages_on_lines_apart_are_not_line_numbers() -> None:
@@ -459,6 +488,14 @@ def test_spaced_numbers_that_go_up_by_one_are_not_line_numbers(
     text = "\n".join(values)
     assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [
         (entity, value) for value in values
+    ]
+
+
+def test_such_numbers_are_found_before_a_word_too() -> None:
+    text = "900101  1234567입니다\n900102  1234568입니다"
+    assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [
+        ("RRN", "900101  1234567"),
+        ("RRN", "900102  1234568"),
     ]
 
 
