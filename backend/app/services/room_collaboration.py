@@ -1,5 +1,6 @@
 """Assign an admitted Room plan under the original requester's current authority."""
 
+from collections.abc import Collection
 from datetime import UTC, datetime
 from uuid import UUID, uuid5
 
@@ -64,22 +65,34 @@ def checked_step(request: RoomRequest, receipt: RoomWorkCommand) -> RoomPlanStep
 async def planned_step(
     db: AsyncSession, request_id: UUID, assignment_id: UUID
 ) -> RoomPlanStep | None:
+    planned = await planned_steps(db, request_id, [assignment_id])
+    return planned[assignment_id][0] if planned else None
+
+
+async def planned_steps(
+    db: AsyncSession, request_id: UUID, assignment_ids: Collection[UUID]
+) -> dict[UUID, tuple[RoomPlanStep, str | None]]:
+    """The step of each planned attempt and the role its agent had when it got the step."""
     request = await db.get_one(RoomRequest, request_id)
     if request.plan_state is None:
-        return None
-    receipt = await db.scalar(
+        return {}
+    receipts = await db.scalars(
         select(RoomWorkCommand).where(
             RoomWorkCommand.request_id == request.id,
             RoomWorkCommand.room_id == request.room_id,
-            RoomWorkCommand.result_assignment_id == assignment_id,
+            RoomWorkCommand.result_assignment_id.in_(assignment_ids),
             RoomWorkCommand.status == "applied",
             RoomWorkCommand.operation == "reassign",
             RoomWorkCommand.actor_user_id == request.requester_user_id,
         )
     )
-    if receipt is None or receipt.snapshot.get("plan_step") is None:
-        return None
-    return checked_step(request, receipt)
+    steps: dict[UUID, tuple[RoomPlanStep, str | None]] = {}
+    for receipt in receipts:
+        if receipt.result_assignment_id and receipt.snapshot.get("plan_step") is not None:
+            role = receipt.snapshot.get("role")
+            step = checked_step(request, receipt)
+            steps[receipt.result_assignment_id] = step, role if isinstance(role, str) else None
+    return steps
 
 
 async def plan_progress(
