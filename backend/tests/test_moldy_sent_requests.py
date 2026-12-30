@@ -1,0 +1,335 @@
+"""What a main chat sends to the model, from the first question to a delivered result.
+
+The provider is a fake server, and every run goes through the public command and the real
+graph: on the ordinary path and on the prepared one.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any
+from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
+
+import pytest
+from langchain_core.messages import AIMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy import select
+
+from app.agent_runtime import moldy_refused_calls
+from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_policy import (
+    ReferencePolicyV1,
+    RuntimePolicyV1,
+    runtime_policy_to_json,
+)
+from app.async_tasks import results
+from app.config import settings
+from app.models.agent import Agent
+from app.models.conversation_run import ConversationRun
+from app.models.independent_chat_job import IndependentChatJob
+from app.models.memory import AgentMemorySettings
+from app.models.model import Model
+from app.schemas.conversation_gate import ConversationGateConfig
+from app.services import conversation_run_queue_worker as queue_worker
+from app.services import conversation_run_worker
+from app.services import conversation_stream_service as stream_service
+from app.services.ag_ui_fork_checkpoints import _load_checkpoint_messages
+from app.services.conversation_branch_service import with_regeneration_guidance
+from app.services.conversation_run_queue_claim import claim_next_input
+from app.services.conversation_run_queue_launch import launch_claimed_input_here
+from app.services.conversation_run_state import transition_run
+from tests.anthropic_wire import AnthropicWire, direct_claude, text, tool_use
+from tests.authz.g03_support import ag_ui_run_input
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
+from tests.conftest import TEST_USER_ID, TestSession
+from tests.feature_setting_helpers import company_allows_independent_work
+from tests.login_fixture import fixture_access
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
+from tests.test_conversation_gate_web_input_shapes import _publish_policy
+from tests.test_conversations_router import completed_local_run as completed_local_run
+from tests.test_moldy_self_task import WORK
+from tests.test_moldy_sessions import HOME, SESSIONS
+from tests.test_moldy_sessions import configured as configured
+from tests.test_moldy_sessions import request as session
+
+CTX = unit_context(TEST_USER_ID)
+
+
+type Blocks = Sequence[dict[str, Any]]
+SAID = [text("확인했습니다.")]
+
+
+def regeneration_notice(answer: str) -> str:
+    """The instruction that a prepared run still adds to the system prompt."""
+    cfg = AgentConfig("", "", None, None, "", [], "", org_context=CTX)
+    return with_regeneration_guidance(cfg, AIMessage(answer)).system_prompt
+
+
+@dataclass
+class Talk:
+    """The main chat of a person, answered by scripted blocks."""
+
+    client: Any
+    chat: UUID
+    address: dict[str, Any]
+    saver: InMemorySaver
+    path: str
+    wire: AnthropicWire = field(default_factory=AnthropicWire)
+
+    async def main(self) -> dict[str, Any]:
+        home = (await self.client.get(HOME)).json()
+        names = ("main_conversation_id", "main_generation", "context_revision", "checkpoint_id")
+        return {name: home.get(name, self.address.get(name)) for name in names}
+
+    async def last(self) -> ConversationRun:
+        registry = conversation_run_worker.get_run_task_registry()
+        tasks = [registry.get(run_id) for run_id in registry.active_run_ids()]
+        await asyncio.gather(*(task for task in tasks if task is not None))
+        query = select(ConversationRun).where(ConversationRun.conversation_id == self.chat)
+        async with TestSession() as own:
+            run = (await own.scalars(query.order_by(ConversationRun.created_at))).all()[-1]
+        assert run.status in ("completed", "interrupted"), (run.status, run.error_code)
+        assert run.llm_path == ("lease" if self.path == "prepared" else "ordinary")
+        return run
+
+    async def post(
+        self, asked: str | None, *answers: Blocks, moldy: dict[str, Any] | None = None, **more: Any
+    ) -> list[dict[str, Any]]:
+        """The requests that this turn sent."""
+        sent = len(self.wire.requests)
+        self.wire.answers += answers or (SAID,)
+        messages = [{"id": str(uuid4()), "role": "user", "content": asked}] if asked else []
+        props = {"moldy": {"main": await self.main(), **(moldy or {})}}
+        body = ag_ui_run_input(self.chat, messages=messages, forwardedProps=props, **more)
+        answer = await self.client.post(f"/api/conversations/{self.chat}/ag-ui/runs", json=body)
+        assert answer.status_code == 200, answer.text
+        await self.last()
+        return self.wire.requests[sent:]
+
+    async def reply(self, *decisions: dict[str, Any], answers: Sequence[Blocks] = ()) -> list:
+        waiting = [
+            stop.id
+            async for row in self.saver.alist(self.thread)
+            for write in row.pending_writes or []
+            if write[1] == "__interrupt__"
+            for stop in write[2]
+        ]
+        answer = {"interruptId": waiting[0], "status": "resolved"}
+        return await self.post(
+            None, *answers, resume=[{**answer, "payload": {"decisions": [*decisions]}}]
+        )
+
+    @property
+    def thread(self) -> Any:
+        return {"configurable": {"thread_id": str(self.chat), "checkpoint_ns": ""}}
+
+    async def heads(self) -> list[tuple[str, list[Any]]]:
+        ids = [row.checkpoint["id"] async for row in self.saver.alist(self.thread)]
+        read = _load_checkpoint_messages
+        return [(i, await read(self.saver, str(self.chat), TEST_TENANT_ID, i)) for i in ids]
+
+    async def again(self, *answers: Blocks) -> list[dict[str, Any]]:
+        heads = await self.heads()
+        asked = next(i for i, rows in heads if rows and rows[-1].type == "human")
+        turn = {"operation": "regenerate", "checkpointId": asked, "expectedHead": heads[0][0]}
+        return await self.post(None, *answers, moldy=turn)
+
+    async def edit(self, words: str, *answers: Blocks) -> list[dict[str, Any]]:
+        heads = await self.heads()
+        questions = sum(row.type == "human" for row in heads[0][1])
+        before = next(
+            i
+            for i, rows in heads
+            if rows
+            and rows[-1].type == "ai"
+            and not rows[-1].tool_calls
+            and sum(row.type == "human" for row in rows) == questions - 1
+        )
+        turn = {"operation": "edit", "checkpointId": before, "expectedHead": heads[0][0]}
+        return await self.post(words, *answers, moldy=turn)
+
+    async def result(self, *answers: Blocks) -> list[dict[str, Any]]:
+        """Give away a task, and deliver its result to this chat."""
+        async with TestSession() as own:
+            query = select(ConversationRun).where(ConversationRun.conversation_id == self.chat)
+            asked = (await own.scalars(query.order_by(ConversationRun.created_at))).all()[-1]
+        work = {
+            "request_id": str(uuid4()),
+            "conversation_id": str(self.chat),
+            "operation": "task.start",
+            "typed_args": {"instruction_ref": str(asked.id), "format": "text"},
+            "main": await self.main(),
+        }
+        started = await self.client.post(WORK, json=work)
+        assert started.is_success, started.text
+        async with TestSession() as own:
+            job = (await own.scalars(select(IndependentChatJob))).one()
+            child = await own.get_one(ConversationRun, job.child_run_id)
+            await transition_run(own, child, "running", worker_instance_id="sent-requests")
+            await transition_run(own, child, "completed")
+            await own.commit()
+            assert await results.deliver_result(own, job, CTX)
+            await own.commit()
+            claimed = await claim_next_input(own, conversation_id=self.chat, context=CTX)
+            await own.commit()
+            assert claimed
+            input_id, run_id = claimed.input.id, claimed.run.id
+        sent = len(self.wire.requests)
+        self.wire.answers += answers or (SAID,)
+        await launch_claimed_input_here(input_id, expected_run_id=run_id)
+        assert (await self.last()).id == run_id
+        return self.wire.requests[sent:]
+
+
+@pytest.fixture(params=["ordinary", "prepared"])
+async def talk(
+    request: pytest.FixtureRequest,
+    client,
+    db,
+    configured,
+    monkeypatch,
+    tmp_path,
+    detached_reader,
+    concurrent_sqlite_sessions,
+    completed_local_run,
+):
+    saver = InMemorySaver()
+    for path in ("agent_runtime.runtime_component_builder", "agent_runtime.runtime_config"):
+        monkeypatch.setattr(f"app.{path}._DATA_DIR", tmp_path / "data")
+    for path in ("database", "agent_runtime.runtime.usage_guard", "agent_runtime.tools.memory"):
+        monkeypatch.setattr(f"app.{path}.async_session", TestSession)
+    for path in ("agent_runtime.checkpointer", "services.conversation_run_worker"):
+        monkeypatch.setattr(f"app.{path}.get_checkpointer", lambda: saver)
+    monkeypatch.setattr(queue_worker, "async_session", TestSession)
+    monkeypatch.setattr(
+        stream_service, "resolve_llm_api_key_for_agent", AsyncMock(return_value="sk-ant-fixture")
+    )
+    company_allows_independent_work(monkeypatch)
+    monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    monkeypatch.setattr("app.routers.moldy.launch_claimed_input", AsyncMock())
+    monkeypatch.setattr(results, "task_answer", AsyncMock(return_value="3분기 매출은 481입니다."))
+    model = await db.get_one(Model, configured)
+    model.provider, model.model_name, model.context_window = "anthropic", "claude-sonnet-5", 10**6
+    await db.commit()
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
+    opened = await client.post(SESSIONS, json=session())
+    assert opened.status_code == 200, opened.text
+    address = opened.json()
+    if request.param == "prepared":
+        agent = await db.get_one(Agent, UUID(address["agent_id"]))
+        alone = RuntimePolicyV1(version=1, reference=ReferencePolicyV1(past_conversations=False))
+        agent.runtime_policy = runtime_policy_to_json(alone)
+        db.add(AgentMemorySettings(agent_id=agent.id, memory_policy_override="off"))
+        await db.commit()
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", False)
+    chat = UUID(address["execution_conversation_id"])
+    talk = Talk(client, chat, address, saver, request.param)
+    with direct_claude(monkeypatch, talk.wire):
+        yield talk
+
+
+QUESTION = tool_use("ask_user", {"question": "어느 분기인가요?", "options": ["3분기", "4분기"]})
+DRAFT_CALL = tool_use("moldy_save_private_draft", {"text": "원문"})
+
+
+def shared(body: dict[str, Any], *without: str) -> tuple[str, str]:
+    """What every request of the chat starts with, to the letter."""
+    system = json.dumps(body["system"], ensure_ascii=False)
+    for words in without:
+        system = system.replace(json.dumps(words, ensure_ascii=False)[1:-1], "")
+    return json.dumps(body["tools"], ensure_ascii=False), system
+
+
+def told(body: dict[str, Any]) -> str:
+    """The results of the last calls, as the model reads them."""
+    blocks = body["messages"][-1]["content"]
+    assert {block["type"] for block in blocks} == {"tool_result"}
+    return str([block["content"] for block in blocks])
+
+
+async def test_every_run_sends_the_same_tools_and_instructions(talk):
+    (first,) = await talk.post("안녕하세요")
+    stopped = await talk.post("매출은 얼마인가요?", [QUESTION])
+    resumed = await talk.reply({"type": "respond", "message": "4분기"})
+    asked = await talk.post("고마워요")
+    notice = await talk.result()
+    later = await talk.post("이어서 정리해 주세요")
+    again = await talk.again()
+    edited = await talk.edit("표로 정리해 주세요")
+    for sent in (stopped, resumed, asked, notice, later, edited):
+        assert [shared(body) for body in sent] == [shared(first)]
+    (body,) = again
+    assert shared(body, regeneration_notice("확인했습니다.")) == shared(first)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        tool_use("moldy_platform_read", {"kind": "usage"}),
+        tool_use("current_datetime", {}),
+        tool_use("task", {"description": "조사", "subagent_type": "general-purpose"}),
+        QUESTION,
+        DRAFT_CALL,
+    ],
+    ids=lambda call: call["name"],
+)
+async def test_a_delivered_result_is_answered_without_a_card_or_a_tool(talk, call):
+    await talk.post("3분기 매출을 조사해 주세요")
+    _, after = await talk.result([call], [text("3분기 매출은 481입니다.")])
+    assert "작업 결과를 알리는 차례라 도구 사용이 막혀 있습니다" in told(after)
+    run, messages = await talk.last(), (await talk.heads())[0][1]
+    assert run.status == "completed"
+    assert messages[-1].text == "3분기 매출은 481입니다."
+
+
+@pytest.mark.parametrize("turn", ["again", "edit"])
+async def test_a_branch_answers_on_when_it_cannot_save_a_draft(talk, turn):
+    await talk.post("안녕하세요")
+    await talk.post("감사 인사를 써 주세요")
+    calls, answer = [DRAFT_CALL], [text("저장은 새 질문으로 요청해 주세요.")]
+    sent = await (
+        talk.again(calls, answer) if turn == "again" else talk.edit("저장", calls, answer)
+    )
+    assert "NEW_QUESTION_REQUIRED" in told(sent[-1])
+    assert (await talk.last()).status == "completed"
+    assert (await talk.heads())[0][1][-1].text == "저장은 새 질문으로 요청해 주세요."
+
+
+async def test_a_new_question_asks_before_it_saves_a_draft(talk):
+    assert len(await talk.post("초안으로 저장해 주세요", [DRAFT_CALL])) == 1
+    assert (await talk.last()).status == "interrupted"
+
+
+@pytest.mark.parametrize("found", ["redact", "block"])
+async def test_the_reasons_for_a_refusal_pass_the_privacy_checks(talk, db, found):
+    await _publish_policy(db, ConversationGateConfig(web_mode="enforce", on_detection=found))
+    await db.commit()
+    await talk.post("3분기 매출을 조사해 주세요")
+    _, after = await talk.result([DRAFT_CALL], SAID)
+    assert moldy_refused_calls.RESULT_TURN in told(after)
+    _, saved = await talk.again([DRAFT_CALL], SAID)
+    assert moldy_refused_calls.NO_DRAFT in told(saved)
+    _, proposed = await talk.again([tool_use("moldy_propose_work", {"kind": "self"})], SAID)
+    assert moldy_refused_calls.NO_PROPOSAL in told(proposed)
+    assert (await talk.last()).status == "completed"
+
+
+@pytest.mark.parametrize("talk", ["prepared"], indirect=True)
+async def test_a_result_that_stopped_before_calls_were_refused_goes_on(talk, monkeypatch):
+    """Only a prepared run could stop: an ordinary one was sent no tools for a result."""
+    await talk.post("3분기 매출을 조사해 주세요")
+    with monkeypatch.context() as before:
+        before.setattr(moldy_refused_calls, "refused", AsyncMock(return_value=None))
+        assert len(await talk.result([QUESTION])) == 1
+    assert (await talk.last()).status == "interrupted"
+    call = tool_use("current_datetime", {}, "toolu_02Bb")
+    answer = {"type": "respond", "message": "4분기"}
+    read, refused = await talk.reply(answer, answers=[[call], SAID])
+    assert "4분기" in told(read)
+    assert "작업 결과를 알리는 차례라 도구 사용이 막혀 있습니다" in told(refused)
+    assert (await talk.last()).status == "completed"

@@ -301,9 +301,10 @@ class _TextHistory(AgentMiddleware):
             response = response.model_response
         if not isinstance(response, ModelResponse):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        return await _response(
+        refusals = response.result[1:]
+        answer = await _response(
             self.policy,
-            response,
+            replace(response, result=response.result[:1]),
             self.blocks,
             server_metadata=True,
             offered=offered,
@@ -311,6 +312,20 @@ class _TextHistory(AgentMiddleware):
                 self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION
             ),
         )
+        return await self._with_refusals(answer, refusals) if refusals else answer
+
+    async def _with_refusals(self, answer: ModelResponse, refusals: list[Any]) -> ModelResponse:
+        """``RefusedCalls`` answers calls of this very reply. They are checked as tool results."""
+        reply = cast(AIMessage, answer.result[0])
+        calls = {call["id"]: call["name"] for call in reply.tool_calls}
+        if self.policy.surface != "web_chat" or any(
+            not isinstance(item, ToolMessage) or calls.pop(item.tool_call_id, None) != item.name
+            for item in refusals
+        ):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        await _check_blocks(self.blocks, [message_text(item) for item in refusals], "tool_result")
+        checked = [await safe_message(self.policy, item, direction="egress") for item in refusals]
+        return ModelResponse(result=[reply, *checked])
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)

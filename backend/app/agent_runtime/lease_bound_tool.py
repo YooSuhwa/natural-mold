@@ -139,6 +139,10 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
         request: ToolCallRequest,
         handler: ToolHandler,
     ) -> ToolMessage | Command[Any]:
+        from app.agent_runtime.moldy_refused_calls import refused
+
+        if answer := await refused(request.tool_call):
+            return answer
         call = request.tool_call
         name = str(call.get("name") or "")
         if name in self._census.denied_tool_names:

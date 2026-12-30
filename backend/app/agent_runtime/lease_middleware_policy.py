@@ -45,6 +45,7 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         "deepagents.middleware.summarization._DeepAgentsSummarizationMiddleware",
         "deepagents.middleware.patch_tool_calls.PatchToolCallsMiddleware",
         "app.agent_runtime.interrupted_calls.InterruptedCalls",
+        "app.agent_runtime.moldy_refused_calls.RefusedCalls",
         "deepagents.middleware.memory.MemoryMiddleware",
         "deepagents.middleware._tool_exclusion._ToolExclusionMiddleware",
         "langchain_anthropic.middleware.prompt_caching.AnthropicPromptCachingMiddleware",

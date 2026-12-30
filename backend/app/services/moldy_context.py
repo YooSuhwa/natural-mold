@@ -318,6 +318,15 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
 
             if moldy_access_run.KEY in (parent.metadata_json or {}):
                 await moldy_access_run.pin(db, context, run, parent)
+            if notice := (parent.metadata_json or {}).get("moldy_result_notice"):
+                scope = await returned_turns(db, context, run.conversation_id)
+                view = (parent.metadata_json or {}).get("moldy_main_view_v1")
+                run.metadata_json = {
+                    **(run.metadata_json or {}),
+                    "moldy_result_notice": notice,
+                    "moldy_return_sources": scope.readable(run.id),
+                    **({"moldy_main_view_v1": True} if view is True else {}),
+                }
             return
     elif run.source in ("edit", "regenerate") and (
         (run.metadata_json or {}).get("moldy_fork_main")

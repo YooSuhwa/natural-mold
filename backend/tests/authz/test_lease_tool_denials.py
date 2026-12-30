@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import Any, cast
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from langchain.agents import create_agent
@@ -13,9 +15,13 @@ from langchain_core.tools import tool
 
 from app.agent_runtime import lease_bound_tool
 from app.agent_runtime.lease_bound_tool import LeaseBoundToolMiddleware
+from app.agent_runtime.moldy_refused_calls import RESULT_TURN
 from app.agent_runtime.runtime_effective_capabilities import build_effective_census
 from app.agent_runtime.tool_access_policy import ToolAccessPolicyError, ToolOrigin, classify_tool
+from app.chat_recovery.fence import RunFence, run_fence_scope
 from tests.authz import prepared_run_testkit as kit
+from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TEST_USER_ID
 
 ENTERED: list[str] = []
 
@@ -110,6 +116,19 @@ async def test_guard_denies_denied_tools_before_permit_and_handler() -> None:
     }
     assert ENTERED == []
     assert result["messages"][-1].content == "ok"
+
+
+async def test_a_delivered_result_cannot_run_a_prepared_tool() -> None:
+    guard = LeaseBoundToolMiddleware(_lease(), CENSUS, session_factory=_no_session)
+    request, handler = AsyncMock(), AsyncMock()
+    request.tool_call = {"name": "read_file", "id": "c1", "args": {"file_path": "/a.md"}}
+    ctx = unit_context(TEST_USER_ID)
+    fence = RunFence(uuid4(), "worker", 1, uuid4(), ctx, uuid4(), result_notice=str(uuid4()))
+    with run_fence_scope(fence):
+        answer = await guard.awrap_tool_call(request, handler)
+    assert isinstance(answer, ToolMessage)
+    assert (answer.status, answer.content) == ("error", RESULT_TURN)
+    handler.assert_not_awaited()
 
 
 def test_guard_requires_census_inside_the_lease_descriptor_and_access_sets() -> None:

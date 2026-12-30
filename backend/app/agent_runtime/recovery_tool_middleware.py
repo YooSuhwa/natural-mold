@@ -231,14 +231,11 @@ class RecoveryToolMiddleware(AgentMiddleware):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
         fence = _require_fence()
-        if fence.result_notice is not None:
-            return ToolMessage(
-                name=request.tool_call.get("name"),
-                tool_call_id=str(request.tool_call.get("id") or ""),
-                status="error",
-                content='{"unavailable":true}',
-            )
         from app.agent_runtime.moldy_access import denial
+        from app.agent_runtime.moldy_refused_calls import refused
+
+        if answer := await refused(request.tool_call):
+            return answer
 
         if denied := await denial(request):
             return denied

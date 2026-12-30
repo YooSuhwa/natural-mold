@@ -437,6 +437,7 @@ async def test_summary_cannot_call_tools_even_if_the_model_attempts_one(monkeypa
     from unittest.mock import MagicMock
 
     from app.agent_runtime import recovery_tool_middleware as module
+    from app.agent_runtime.moldy_refused_calls import RESULT_TURN
     from app.chat_recovery.fence import run_fence_scope
 
     fence = MagicMock(result_notice="notice", main_view=None)
@@ -452,5 +453,5 @@ async def test_summary_cannot_call_tools_even_if_the_model_attempts_one(monkeypa
         request.tool_call = {"name": "write_file", "id": "call", "args": {}}
         answer = await mw.awrap_tool_call(request, tools)
         assert isinstance(answer, ToolMessage)
-        assert (answer.status, answer.content) == ("error", '{"unavailable":true}')
+        assert (answer.status, answer.content) == ("error", RESULT_TURN)
         tools.assert_not_awaited()

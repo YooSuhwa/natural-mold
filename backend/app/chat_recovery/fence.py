@@ -346,12 +346,21 @@ async def authorize_boundary(
             or participant_path not in (None, "root")
         ):
             raise ExecutionPermissionChanged("Result turns are read-only")
+        delivered = (
+            select(ConversationRun.id).where(
+                ConversationRun.conversation_id == fence.conversation_id,
+                ConversationRun.metadata_json["moldy_result_notice"].as_string()
+                == fence.result_notice,
+            )
+            if fence.resume_parent
+            else [fence.run_id]
+        )
         item = await db.scalar(
             select(ConversationRunInput)
             .where(
                 owned_input_predicate(fence.tenant),
                 ConversationRunInput.conversation_id == fence.conversation_id,
-                ConversationRunInput.run_id == fence.run_id,
+                ConversationRunInput.run_id.in_(delivered),
                 ConversationRunInput.id == uuid.UUID(fence.result_notice),
                 ConversationRunInput.status == "claimed",
                 ConversationRunInput.execution_request_id.is_not(None),

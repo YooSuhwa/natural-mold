@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMes
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.agent_runtime.moldy_refused_calls import NEW_QUESTION
 from app.approvals.moldy_access import DRAFT, DRAFT_RISK, draft_decision
 from app.approvals.tool_modes import ToolApprovalPlan
 from app.chat_recovery.fence import current_run_fence, open_run_session
@@ -35,6 +36,8 @@ def _outcome(message: ToolMessage) -> str:
                     return "saved"
             elif value.get("code") in ("ACCESS_CHANGED", "ACCESS_READ_ONLY"):
                 return "denied"
+            elif value.get("code") == NEW_QUESTION or value.get("unavailable") is True:
+                return "refused"
     except (ValueError, RecursionError):
         pass
     return "unknown"
@@ -64,6 +67,8 @@ def for_model(request: ModelRequest) -> ModelRequest | AIMessage:
         if not isinstance(item, ToolMessage) or item.name != DRAFT:
             continue
         status = _outcome(item)
+        if status == "refused":
+            continue
         if status != "saved" and index == len(messages) - 1:
             return _notice(messages, status == "denied")
         messages[index] = item.model_copy(
@@ -172,14 +177,6 @@ def apply_access(
     guard_approval: bool,
 ) -> dict[str, Any] | bool | None:
     fence = current_run_fence()
-    if (
-        fence
-        and fence.main_tool_owner
-        and fence.main_draft is None
-        and isinstance(interrupts, dict)
-        and any(type(t) is DraftTool for t in tools)
-    ):
-        return {name: value for name, value in interrupts.items() if name != DRAFT}
     if (
         not fence
         or fence.main_draft != "full"

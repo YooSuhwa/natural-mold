@@ -5,11 +5,14 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
-from langchain_core.messages import ToolMessage
+from langchain.agents.middleware import ModelRequest
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from sqlalchemy import func, select
 
 from app.agent_runtime import moldy_draft_tool
+from app.agent_runtime.moldy_refused_calls import NO_DRAFT, RESULT_TURN
 from app.agent_runtime.prepared_run_tool_inputs import append_main_tools
 from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
 from app.approvals import service
@@ -370,3 +373,34 @@ async def test_access_logs_exclude_text_identity_and_grant(
     ]
     for value in (TEXT, str(accounts[0]), str(fence.run_id), str(CTX.user_id)):
         assert all(value not in event for event in events)
+
+
+def answered(content: str) -> ModelRequest:
+    call = {"name": DRAFT, "id": "call", "args": {"text": TEXT}}
+    return ModelRequest(
+        model=FakeListChatModel(responses=[]),
+        messages=[
+            HumanMessage("저장해 주세요"),
+            AIMessage("", tool_calls=[call]),
+            ToolMessage(content, name=DRAFT, tool_call_id="call", status="error"),
+        ],
+    )
+
+
+@pytest.mark.parametrize("content", [NO_DRAFT, RESULT_TURN, '{"unavailable":true}'])
+async def test_the_model_writes_on_after_a_turn_that_cannot_save(content):
+    asked = answered(content)
+    assert moldy_draft_tool.for_model(asked) is asked
+
+
+@pytest.mark.parametrize(
+    ("content", "said"),
+    [
+        ('{"saved":false,"code":"ACCESS_CHANGED"}', "현재 권한으로는 저장이 제한되어"),
+        ('{"code":"ACCESS_READ_ONLY","executed":false}', "현재 권한으로는 저장이 제한되어"),
+        ("저장하지 못했습니다", "저장 여부를 확인하지 못했어요."),
+    ],
+)
+async def test_a_denied_or_unknown_save_still_ends_with_a_fixed_sentence(content, said):
+    answer = moldy_draft_tool.for_model(answered(content))
+    assert isinstance(answer, AIMessage) and answer.text.startswith(said)
