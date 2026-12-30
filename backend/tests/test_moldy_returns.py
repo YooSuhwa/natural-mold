@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
+from langchain_core.messages import ToolMessage
 from sqlalchemy import func, select
 
 from app.async_tasks import results
@@ -436,9 +437,10 @@ async def test_summary_cannot_call_tools_even_if_the_model_attempts_one(monkeypa
     from unittest.mock import MagicMock
 
     from app.agent_runtime import recovery_tool_middleware as module
+    from app.agent_runtime.moldy_refused_calls import RESULT_TURN
     from app.chat_recovery.fence import run_fence_scope
 
-    fence = MagicMock(result_notice="notice")
+    fence = MagicMock(result_notice="notice", main_view=None)
     monkeypatch.setattr(module, "_require_owner", AsyncMock())
     mw = module.RecoveryToolMiddleware()
     handler = AsyncMock()
@@ -448,6 +450,8 @@ async def test_summary_cannot_call_tools_even_if_the_model_attempts_one(monkeypa
         request.override.assert_called_once_with(tools=[], tool_choice=None)
         handler.assert_awaited_once_with(request.override.return_value)
         tools = AsyncMock()
-        with pytest.raises(module.ToolRecoveryBlocked):
-            await mw.awrap_tool_call(request, tools)
+        request.tool_call = {"name": "write_file", "id": "call", "args": {}}
+        answer = await mw.awrap_tool_call(request, tools)
+        assert isinstance(answer, ToolMessage)
+        assert (answer.status, answer.content) == ("error", RESULT_TURN)
         tools.assert_not_awaited()

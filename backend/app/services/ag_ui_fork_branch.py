@@ -67,7 +67,7 @@ async def adopt_fork_branch(
         from app.services.moldy_context import record_main_branch
 
         main = await record_main_branch(db, conversation, head.checkpoint["id"])
-        if main and (run.metadata_json or {}).get("moldy_fork_input"):
+        if main and (run.metadata_json or {}).get("moldy_fork_main"):
             run.metadata_json = {
                 **(run.metadata_json or {}),
                 "moldy_fork_branch": main.model_dump(mode="json"),

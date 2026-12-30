@@ -47,7 +47,7 @@ DEFAULT_MODELS = [
 
 
 async def backfill_default_model_context_windows(db: AsyncSession) -> None:
-    """Fill ``context_window`` for the seeded default models where still NULL.
+    """Fill ``context_window`` where still NULL: the seeded models, then every known model.
 
     The model seed only inserts when the table is empty, so DBs created before
     ``context_window`` was seeded keep NULL values — which disables the chat
@@ -60,6 +60,7 @@ async def backfill_default_model_context_windows(db: AsyncSession) -> None:
     from sqlalchemy import update
 
     from app.models.model import Model
+    from app.services.model_service import fill_catalog_facts
 
     for model_data in DEFAULT_MODELS:
         cw = model_data.get("context_window")
@@ -74,3 +75,4 @@ async def backfill_default_model_context_windows(db: AsyncSession) -> None:
             )
             .values(context_window=cw)
         )
+    await fill_catalog_facts(db)

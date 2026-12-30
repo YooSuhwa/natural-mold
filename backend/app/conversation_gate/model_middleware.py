@@ -35,6 +35,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from app.agent_runtime.message_ids import is_unnamed
+from app.agent_runtime.moldy_budget import TakenLength, is_main
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
 from app.agent_runtime.runtime.model_response_content import (
     has_cut_tool_call,
@@ -103,6 +104,10 @@ def irreversible_guard(guard: Guard) -> Guard:
     )
     run_guard.pseudonyms.scope = None
     return run_guard
+
+
+def _is_main(policy: GatePolicy, room: RoomExecutionContext | None, request: ModelRequest) -> bool:
+    return room is None and policy.surface == "web_chat" and is_main(request.tools)
 
 
 async def _check_blocks(guard: Guard | None, texts: list[str], stage: Stage) -> None:
@@ -281,6 +286,7 @@ class _TextHistory(AgentMiddleware):
         self.policy = policy
         self.blocks = blocks
         self.private_guard: Guard | None = blocks
+        self.length = TakenLength()
 
     @property
     def name(self) -> str:
@@ -295,16 +301,20 @@ class _TextHistory(AgentMiddleware):
         with delegated_input_scope(self.delegated):
             checked = await _request(self.policy, request, self.blocks, self.room)
         offered = {tool.name for tool in checked.tools if isinstance(tool, BaseTool)}
-        response = await handler(checked)
+        if _is_main(self.policy, self.room, request):
+            response = await self.length.send(lambda: handler(checked))
+        else:
+            response = await handler(checked)
         if isinstance(response, ExtendedModelResponse):
             if response.command is not None:
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             response = response.model_response
         if not isinstance(response, ModelResponse):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        return await _response(
+        refusals = response.result[1:]
+        answer = await _response(
             self.policy,
-            response,
+            replace(response, result=response.result[:1]),
             self.blocks,
             server_metadata=True,
             offered=offered,
@@ -312,6 +322,20 @@ class _TextHistory(AgentMiddleware):
                 self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION
             ),
         )
+        return await self._with_refusals(answer, refusals) if refusals else answer
+
+    async def _with_refusals(self, answer: ModelResponse, refusals: list[Any]) -> ModelResponse:
+        """``RefusedCalls`` answers calls of this very reply. They are checked as tool results."""
+        reply = cast(AIMessage, answer.result[0])
+        calls = {call["id"]: call["name"] for call in reply.tool_calls}
+        if self.policy.surface != "web_chat" or any(
+            not isinstance(item, ToolMessage) or calls.pop(item.tool_call_id, None) != item.name
+            for item in refusals
+        ):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        await _check_blocks(self.blocks, [message_text(item) for item in refusals], "tool_result")
+        checked = [await safe_message(self.policy, item, direction="egress") for item in refusals]
+        return ModelResponse(result=[reply, *checked])
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
@@ -501,9 +525,9 @@ class _TextProvider(ModelRefusalMiddleware):
             for k, v in request.model_settings.items()
         ):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        from app.agent_runtime.moldy_budget import is_main, prepare, recheck
+        from app.agent_runtime.moldy_budget import prepare, recheck
 
-        main = self.room is None and self.policy.surface == "web_chat" and is_main(request.tools)
+        main = _is_main(self.policy, self.room, request)
         if main:
             request = await prepare(request)
         with delegated_input_scope(self.delegated):

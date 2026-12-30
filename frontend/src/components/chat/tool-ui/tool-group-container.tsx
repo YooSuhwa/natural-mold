@@ -8,9 +8,10 @@ import {
   mainToolNotStarted,
   privateDraftTool,
   privateDraftSaved,
+  writeFailure,
 } from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
-import { useAuiState } from '@assistant-ui/react'
+import { useAuiState, type ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { CollapsiblePill } from './collapsible-pill'
 import { ToolGroupChildProvider } from './tool-group-child-context'
@@ -31,6 +32,7 @@ type MessagePartsState = {
     readonly parts?: readonly {
       readonly result?: unknown
       readonly status?: { readonly type: string }
+      readonly providerMetadata?: ToolCallMessagePartProps['providerMetadata']
     }[]
   }
 }
@@ -99,9 +101,13 @@ export function ToolGroupContainer({
   })
   const expansion = useToolExpansion('group', firstCallId, running)
   const notStarted = useAuiState((s) => {
-    if (running || !isMainConversationTool(toolName)) return 0
+    if (running) return 0
     const parts = (s as MessagePartsState).message?.parts ?? []
-    return indices.filter((i) => mainToolNotStarted(toolName, parts[i]?.result)).length
+    return indices.filter(
+      (i) =>
+        writeFailure(parts[i]?.providerMetadata?.agui?.messageMetadata) === 'not_started' ||
+        mainToolNotStarted(toolName, parts[i]?.result),
+    ).length
   })
   const active = useContext(ToolRunActive)
   const unconfirmed = useAuiState((s) => {

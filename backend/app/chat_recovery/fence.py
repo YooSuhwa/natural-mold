@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -22,6 +22,7 @@ from app.database import async_session, tenant_session
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun, utc_now_naive
 
 if TYPE_CHECKING:
+    from app.agent_runtime.moldy_platform import Boundary
     from app.agent_runtime.runtime_config import AgentConfig
 
 
@@ -70,6 +71,7 @@ class RunFence:
     fork_source: str | None = None
     main_tool_owner: uuid.UUID | None = None
     main_proposals: bool = field(default=False, kw_only=True)
+    main_view: uuid.UUID | None = field(default=None, kw_only=True)
     main_access: bool = field(default=False, kw_only=True)
     main_draft: str | None = field(default=None, kw_only=True)
     result_notice: str | None = None
@@ -80,6 +82,7 @@ class RunFence:
     retry_origin: MainRetry | None = field(default=None, kw_only=True)
     turn_input_id: str | None = None
     reference_input_id: str | None = None
+    turn_message_id: str | None = field(default=None, kw_only=True)
 
     def matches_chat_resume(self, cfg: AgentConfig, run_id: str | None) -> bool:
         """Only the admitted continuation may deliver a decision to its existing thread."""
@@ -195,6 +198,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         turn_input_id=(run.metadata_json or {}).get("moldy_selection_input")
         if (run.metadata_json or {}).get("moldy_turn_instructions")
         else None,
+        turn_message_id=metadata.get("moldy_fork_question"),
         selection_input_id=(run.metadata_json or {}).get("moldy_selection_input"),
         retry_origin=MainRetry(current, origin[0], origin[1])
         if isinstance(origin, list)
@@ -208,7 +212,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         result_notice=(run.metadata_json or {}).get("moldy_result_notice"),
         main_draft=draft_mode(run),
         main_access=("moldy_access_v1" in metadata or "moldy_platform_read" in metadata)
-        and not metadata.get("moldy_result_notice")
+        and (not metadata.get("moldy_result_notice") or metadata.get("moldy_main_view_v1") is True)
         and run.run_source == "CHAT",
         main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True
         and run.source == "chat",
@@ -219,7 +223,14 @@ def fence_for_run(run: ConversationRun) -> RunFence:
             and not (run.metadata_json or {}).get("inbox_source")
             and not (run.metadata_json or {}).get("moldy_result_notice")
             and run.run_source == "CHAT"
-            and run.source in ("chat", "resume")
+            and run.source in ("chat", "resume", "edit", "regenerate")
+            and run.execution_contract_version == 1
+            else None
+        ),
+        main_view=(
+            run.agent_id
+            if metadata.get("moldy_main_view_v1") is True
+            and run.run_source == "CHAT"
             and run.execution_contract_version == 1
             else None
         ),
@@ -336,12 +347,21 @@ async def authorize_boundary(
             or participant_path not in (None, "root")
         ):
             raise ExecutionPermissionChanged("Result turns are read-only")
+        delivered = (
+            select(ConversationRun.id).where(
+                ConversationRun.conversation_id == fence.conversation_id,
+                ConversationRun.metadata_json["moldy_result_notice"].as_string()
+                == fence.result_notice,
+            )
+            if fence.resume_parent
+            else [fence.run_id]
+        )
         item = await db.scalar(
             select(ConversationRunInput)
             .where(
                 owned_input_predicate(fence.tenant),
                 ConversationRunInput.conversation_id == fence.conversation_id,
-                ConversationRunInput.run_id == fence.run_id,
+                ConversationRunInput.run_id.in_(delivered),
                 ConversationRunInput.id == uuid.UUID(fence.result_notice),
                 ConversationRunInput.status == "claimed",
                 ConversationRunInput.execution_request_id.is_not(None),
@@ -448,10 +468,25 @@ async def _recheck_selection(db: AsyncSession, fence: RunFence) -> None:
         raise ExecutionPermissionChanged("Selection unavailable")
 
 
+async def _fork_point(db: AsyncSession, fence: RunFence) -> str | None:
+    """Where this edit or regeneration left the chat, which selects its branch once it ends."""
+    from app.authz.scoping import private_scope_predicate
+    from app.models.ag_ui_command_receipt import AgUiCommandReceipt
+
+    return await db.scalar(
+        select(AgUiCommandReceipt.checkpoint_id).where(
+            AgUiCommandReceipt.run_id == fence.run_id,
+            AgUiCommandReceipt.conversation_id == fence.conversation_id,
+            private_scope_predicate(AgUiCommandReceipt, fence.tenant),
+        )
+    )
+
+
 async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
     """Use committed branch ownership to discard withdrawn turns before selecting context."""
     from langchain_core.messages import HumanMessage
 
+    from app.agent_runtime.own_history import own_history
     from app.authz.conversation_scope import require_private_conversation
     from app.services.ag_ui_snapshot_history import load_snapshot_history
     from app.services.returned_turns import returned_turns
@@ -484,7 +519,9 @@ async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
             raise ExecutionPermissionChanged("Task result permission changed")
         conversation = await require_private_conversation(db, cid, ctx)
         branch = conversation.active_branch_checkpoint_id
-        history = await load_snapshot_history(db, conversation, ctx)
+        fork_point = await _fork_point(db, fence) if fence.fork_source else None
+        with own_history():
+            history = await load_snapshot_history(db, conversation, ctx, fork_point=fork_point)
         visible: set[str] = set()
         tainted = False
         for ref in history.messages:
@@ -555,3 +592,41 @@ async def current_references(fence: RunFence) -> str:
             ValueError,
         ) as exc:
             raise ExecutionPermissionChanged("Selected references are unavailable") from exc
+
+
+async def boundary_recorded(fence: RunFence, boundary: Boundary) -> bool:
+    from app.exceptions import AppError
+    from app.services.moldy_history import recorded
+
+    async with open_run_session(fence) as db:
+        try:
+            return await recorded(db, fence.tenant, fence.conversation_id, boundary)
+        except AppError:
+            return False
+
+
+async def earlier_materials(
+    fence: RunFence, questions: Collection[str]
+) -> dict[str, tuple[list[str], str]]:
+    """Skills and references that these questions were sent with. The run is locked last."""
+    from fastapi import HTTPException
+
+    from app.exceptions import AppError
+    from app.services import moldy_turn_references, moldy_turn_skills
+    from app.services.execution_contract.identity import ContractError
+    from app.skills.execution import execution_plans
+
+    if not questions or not (fence.main_tool_owner or fence.main_view):
+        return {}
+    async with open_run_session(fence) as db:
+        try:
+            turns = await moldy_turn_skills.earlier_turns(db, fence, questions)
+            skills = await moldy_turn_skills.earlier(db, fence, turns)
+            references = await moldy_turn_references.earlier(db, fence, turns)
+            if skills or references:
+                await execution_plans.authorize(db, fence, "read")
+        except (AppError, HTTPException) as exc:
+            raise ExecutionAuthorityUnavailable("Earlier materials unavailable") from exc
+        except ContractError as exc:
+            raise ExecutionPermissionChanged("Earlier materials are not readable") from exc
+    return {key: (skills.get(key, []), references.get(key, "")) for key in {*skills, *references}}

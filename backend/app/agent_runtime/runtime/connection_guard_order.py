@@ -222,6 +222,9 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
     def _should_interrupt(
         self, tool_call: ToolCall, config: InterruptOnConfig, state: Any, runtime: Any
     ) -> bool:
+        _, answered = _last_step(state["messages"])
+        if tool_call.get("id") in {message.tool_call_id for message in answered}:
+            return False
         if self._asked is not None:
             return tool_call.get("id") in self._asked
         return super()._should_interrupt(tool_call, config, state, runtime)
@@ -279,14 +282,6 @@ class GuardedApprovalMiddleware(ProtectedApprovalMiddleware):
     @property
     def name(self) -> str:
         return APPROVAL_NAME
-
-    def _should_interrupt(
-        self, tool_call: ToolCall, config: InterruptOnConfig, state: Any, runtime: Any
-    ) -> bool:
-        _, answered = _last_step(state["messages"])
-        if tool_call.get("id") in {message.tool_call_id for message in answered}:
-            return False
-        return super()._should_interrupt(tool_call, config, state, runtime)
 
 
 class ApprovalStepSlot(AgentMiddleware[Any, Any, Any]):

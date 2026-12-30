@@ -278,6 +278,58 @@ async def test_derived_summary_is_idempotent_and_cannot_restore_late_or_missing_
     assert not (await invoke(ask, policy="p2"))["items"]
 
 
+async def test_only_the_excerpt_that_a_question_recorded_last_is_found_again(db):
+    from dataclasses import replace
+
+    from sqlalchemy import select
+
+    from app.agent_runtime.moldy_platform import Boundary
+    from app.conversation_gate.policy import read_private_text_policy
+    from app.feature_settings import CHAT_PAST_CONVERSATIONS, with_feature
+    from app.models.moldy import MoldySummary
+    from app.models.organization import Organization
+    from app.services.moldy_history import boundary_summary, reconcile, recorded
+    from tests.authz.unit_scope_fixture import unit_context
+    from tests.conftest import TEST_USER_ID
+    from tests.test_moldy_admission import seed_main
+
+    ctx = unit_context(TEST_USER_ID)
+    main, _ = await seed_main(db)
+    rows = [frame(i, f"토론 주제 {i}") for i in range(8)]
+    policy = (await read_private_text_policy(db, ctx.tenant_id)).version
+    older, latest = Boundary(2, ("0", "1")), Boundary(4, ("3", "1", "2"))
+
+    async def found(boundary, *, user=ctx, chat=main.execution_conversation_id):
+        return await recorded(db, user, chat, boundary)
+
+    assert not await found(older)
+    await reconcile(db, ctx, main, rows, policy)
+    for boundary in (older, latest):
+        await boundary_summary(db, ctx, main, rows, policy, boundary)
+    await db.commit()
+    assert await found(latest)
+    assert not await found(older) and not await found(Boundary(4, ("1", "2", "3", "4")))
+    assert not await found(latest, chat=uuid4())
+    assert not await found(latest, user=replace(ctx, user_id=uuid4()))
+
+    summary = (await db.scalars(select(MoldySummary).filter_by(status="ready"))).one()
+    summary.policy_version = "another"
+    await db.commit()
+    assert not await found(latest)
+    summary.policy_version = policy
+    main.context_revision += 1
+    await db.commit()
+    assert not await found(latest)
+    main.context_revision -= 1
+    await db.commit()
+    assert await found(latest)
+    org = await db.get_one(Organization, ctx.org_id)
+    org.settings = with_feature(org.settings, CHAT_PAST_CONVERSATIONS, False)
+    await db.commit()
+    with pytest.raises(AppError):
+        await found(latest)
+
+
 @pytest.mark.parametrize("count", [11, 50, 100, 101])
 def test_timeline_page_order_after_interruption(count):
     rows = [frame(i, f"보관한 근거 {i}") for i in range(count)]

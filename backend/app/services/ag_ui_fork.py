@@ -151,10 +151,12 @@ async def accept_fork(
         metadata[moldy_access_run.KEY] = access.branch(
             source, attachments=bool(attachment_ids)
         ).model_dump(mode="json")
+        metadata["moldy_fork_main"] = main.model_dump(mode="json")
         if choice:
             metadata["moldy_fork_input"] = str(choice.input_id)
-            metadata["moldy_fork_main"] = main.model_dump(mode="json")
             metadata["moldy_fork_origin"] = choice.origin.model_dump(mode="json")
+            if question := _asked_message(input_payload, source):
+                metadata["moldy_fork_question"] = question
     accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
@@ -204,6 +206,14 @@ async def accept_fork(
         source="ag_ui",
     )
     return binding
+
+
+def _asked_message(input_payload: dict[str, JsonValue], producer: ConversationRun) -> JsonValue:
+    """The message that asks the inherited choice: an edit sends it under a new id."""
+    messages = input_payload.get("messages")
+    if isinstance(messages, list) and messages and isinstance(messages[0], dict):
+        return messages[0].get("id")
+    return (producer.metadata_json or {}).get("moldy_fork_question")
 
 
 async def prepare_fork_delivery(

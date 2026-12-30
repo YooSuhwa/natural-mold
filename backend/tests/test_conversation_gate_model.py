@@ -965,6 +965,63 @@ async def test_assignee_description_in_system_prompt_keeps_person_checks(private
         assert seen[-1].content == question
 
 
+class _Refusing(AgentMiddleware):
+    """Answers a call together with the reply, as a main chat does for a tool it cannot use."""
+
+    def __init__(self, *answers: BaseMessage) -> None:
+        self.answers = answers
+
+    async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
+        response = await handler(request)
+        if any(isinstance(message, ToolMessage) for message in request.messages):
+            return response
+        return replace(response, result=[*response.result, *self.answers])
+
+
+async def _refused(*answers: BaseMessage) -> dict[str, Any]:
+    @tool
+    def deliver(text: str) -> str:
+        """Deliver a message."""
+        raise AssertionError("a refused call must not run")
+
+    call = {"name": "deliver", "args": {"text": "hello"}, "id": "call1"}
+    model = _RecordingModel(
+        responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
+    )
+    policy = GatePolicy(uuid4(), "enforce", prohibit_original=True, surface="web_chat")
+    graph = _build_agent(
+        model, [deliver], "System", middleware=[_Refusing(*answers)], conversation_gate=policy
+    )
+    asked = HumanMessage(id=str(uuid4()), content="hello")
+    return await graph.ainvoke({"messages": [asked]}, _config())
+
+
+async def test_a_refusal_given_with_the_reply_is_checked_like_a_tool_result() -> None:
+    answer = ToolMessage(f"Refused {EMAIL}", id=str(uuid4()), name="deliver", tool_call_id="call1")
+    state = await _refused(answer)
+    kept = [message for message in state["messages"] if isinstance(message, ToolMessage)]
+    assert len(kept) == 1 and kept[0].text.startswith("Refused ") and EMAIL not in repr(state)
+    assert state["messages"][-1].text == "done"
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        [ToolMessage("no", id=str(uuid4()), name="deliver", tool_call_id="other")],
+        [ToolMessage("no", id=str(uuid4()), name="other", tool_call_id="call1")],
+        [ToolMessage("no", id=str(uuid4()), name="deliver", tool_call_id="call1")] * 2,
+        [AIMessage("more", id=str(uuid4()))],
+    ],
+    ids=["another call", "another tool", "twice", "another reply"],
+)
+async def test_only_answers_to_the_calls_of_the_reply_may_come_with_it(
+    answers: list[BaseMessage],
+) -> None:
+    with pytest.raises(GateRejected) as exc:
+        await _refused(*answers)
+    assert exc.value.reason == GateReason.UNSUPPORTED_FIELD
+
+
 @pytest.mark.parametrize("action", ["redact", "block"])
 async def test_a_quarter_in_the_instructions_is_not_a_person(action: Any) -> None:
     prompt = "사용자의 질문에 답합니다. 요청한 분기의 매출과 비용 자료를 먼저 확인합니다."

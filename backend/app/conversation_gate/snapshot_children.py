@@ -14,7 +14,7 @@ from app.agent_runtime.ag_ui_v1_activities import public_activity_message_id
 from app.agent_runtime.ag_ui_v1_activity_payloads import canonical_uuid, public_usage
 from app.agent_runtime.ag_ui_v1_issuance import public_tool_result_id
 from app.agent_runtime.protocol_redaction import redact_protocol_data
-from app.agent_runtime.write_failure import WRITE_NOTICE, saved_write_failure, write_metadata
+from app.agent_runtime.write_failure import saved_write_failure, write_metadata, write_notice
 from app.conversation_gate.approval_ids import ApprovalIssuance
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.policy import GatePolicy
@@ -354,7 +354,7 @@ async def _add_result_and_usage(
                 )
             metadata = None
             if outcome and issuer[1] != DELEGATION_TOOL:
-                content = WRITE_NOTICE
+                content = write_notice(outcome)
                 metadata = write_metadata(outcome)
             result.messages[message.id] = ToolMessage(
                 id=message.id,

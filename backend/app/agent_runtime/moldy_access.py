@@ -5,6 +5,7 @@ from langchain_core.tools import BaseTool
 from app.approvals.moldy_access import observe, reviewed_read
 from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
 
+READ_ONLY = '{"code":"ACCESS_READ_ONLY","executed":false}'
 READ_RULE = (
     "읽기 전용 대화입니다. 대화로 직접 답하고 제공된 내부 조회만 사용하세요. "
     "글쓰기와 문장 수정은 도구 없이 질문과 같은 언어로 글을 완성하세요. "
@@ -57,5 +58,5 @@ async def denial(request: ToolCallRequest) -> ToolMessage | None:
         name=call.get("name"),
         tool_call_id=str(call.get("id") or ""),
         status="error",
-        content='{"code":"ACCESS_READ_ONLY","executed":false}',
+        content=READ_ONLY,
     )

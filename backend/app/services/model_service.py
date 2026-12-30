@@ -16,10 +16,10 @@ import uuid
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from fastapi import HTTPException, Request
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,6 +43,7 @@ from app.models.model import Model
 from app.schemas.model import ModelCreate, ModelUpdate
 from app.services import audit_service
 from app.services.model_connections import connection_model
+from app.services.model_input_limits import known_input_limit
 from app.services.model_metadata import enrich_model
 
 
@@ -230,6 +231,9 @@ async def create_model(db: AsyncSession, *, data: ModelCreate) -> Model:
         )
     check_kind(data.kind, data.embedding_dimensions, is_default=data.is_default)
 
+    context_window = data.context_window
+    if context_window is None and data.kind == "chat":
+        context_window = known_input_limit(data.provider, data.model_name)
     model = Model(
         provider=data.provider,
         model_name=data.model_name,
@@ -244,7 +248,7 @@ async def create_model(db: AsyncSession, *, data: ModelCreate) -> Model:
         cost_per_cache_read_token=data.cost_per_cache_read_token,
         cost_per_cache_write_token=data.cost_per_cache_write_token,
         retires_on=data.retires_on,
-        context_window=data.context_window,
+        context_window=context_window,
         max_output_tokens=data.max_output_tokens,
         input_modalities=data.input_modalities,
         output_modalities=data.output_modalities,
@@ -319,6 +323,7 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     if updated.get("kind", model.kind) != model.kind:
         await ensure_model_unused(db, model.id)
     await check_successor(db, model, data)
+    updated |= known_limit_after(model, updated)
     for key, value in updated.items():
         setattr(model, key, value)
 
@@ -333,10 +338,23 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     return sorted(updated.keys())
 
 
+def known_limit_after(model: Model, changes: dict[str, Any]) -> dict[str, int | None]:
+    """The input limit on record, when it is left blank or was only that of the old name."""
+    old = (model.provider, model.model_name)
+    new = (changes.get("provider", old[0]), changes.get("model_name", old[1]))
+    if "context_window" in changes:
+        typed = changes["context_window"] is not None
+    else:
+        typed = new == old or model.context_window != known_input_limit(*old)
+    if typed or changes.get("kind", model.kind) != "chat":
+        return {}
+    return {"context_window": known_input_limit(*new)}
+
+
 async def fill_catalog_facts(db: AsyncSession) -> int:
-    """Give registered models the cache prices and last day they lack; keep what is set."""
+    """Give registered models the cache prices, last day and input limit they lack."""
     changed = 0
-    for model in await db.scalars(select(Model).where(Model.kind == "chat")):
+    for model in await db.scalars(select(Model).where(Model.kind == "chat").order_by(Model.id)):
         found = enrich_model(f"{model.provider}/{model.model_name}")
         facts: dict[str, object] = {
             name: Decimal(str(found[name]))
@@ -345,10 +363,20 @@ async def fill_catalog_facts(db: AsyncSession) -> int:
         }
         if day := found.get("retires_on"):
             facts["retires_on"] = date.fromisoformat(day)
-        missing = {name: value for name, value in facts.items() if getattr(model, name) is None}
-        for name, value in missing.items():
-            setattr(model, name, value)
-        changed += bool(missing)
+        if limit := known_input_limit(model.provider, model.model_name):
+            facts["context_window"] = limit
+        filled = [
+            await db.scalar(
+                update(Model)
+                .where(Model.id == model.id, getattr(Model, name).is_(None))
+                .values({name: value})
+                .returning(Model.id)
+                .execution_options(synchronize_session="fetch")
+            )
+            for name, value in facts.items()
+            if getattr(model, name) is None
+        ]
+        changed += any(filled)
     return changed
 
 

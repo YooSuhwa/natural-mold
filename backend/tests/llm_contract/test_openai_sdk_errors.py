@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx2
@@ -9,8 +10,11 @@ import openai
 import pytest
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
 
+from app.agent_runtime.runtime_agent_builder import build_agent
 from app.llm_gateway.contracts import LLMErrorKind
 from app.llm_gateway.errors import classify
 from app.services.model_test import _classify
@@ -66,6 +70,44 @@ async def test_a_prompt_over_the_limit_lets_the_agent_summarize(
             with pytest.raises(ContextOverflowError) as failed:
                 await ask(model)
     assert classify(failed.value).kind is LLMErrorKind.CONTEXT
+
+
+@every_path
+async def test_a_gateway_that_takes_less_than_the_saved_limit_gets_a_summary(
+    leased: bool | str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refused: list[int] = []
+    taken: list[list[dict[str, Any]]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        size = len(str(body["messages"]))
+        if size > 600_000:
+            refused.append(size)
+            error = {"message": "too long", "code": "context_length_exceeded"}
+            return httpx2.Response(400, json={"error": error})
+        taken.append(body["messages"])
+        whole = {"role": "assistant", "content": f"{len(taken)}번째 답"}
+        choice = {"index": 0, "message": whole, "finish_reason": "stop"}
+        kind = {"id": "chatcmpl-1", "object": "chat.completion", "created": 1}
+        return httpx2.Response(200, json={**kind, "model": body["model"], "choices": [choice]})
+
+    asked = [HumanMessage(f"{n}번째 질문 " + "가나다라 " * 20_000) for n in range(8)]
+    history = [m for question in asked for m in (question, AIMessage("확인했습니다."))]
+    with one_wire_for_both_paths(monkeypatch, answer):
+        async with model_for(
+            leased, "openai_compatible", BASE_URL, context_window=1_000_000
+        ) as model:
+            graph = build_agent(model, [], "System", checkpointer=InMemorySaver())
+            result = await graph.ainvoke(
+                {"messages": [*history, HumanMessage("이어서 답해 주세요")]},
+                {"configurable": {"thread_id": "smaller-limit"}},
+                durability="sync",
+            )
+    assert len(refused) == 1
+    assert result["messages"][-1].text == f"{len(taken)}번째 답"
+    assert "1번째 답" in str(taken[-1]) and "이어서 답해 주세요" in str(taken[-1])
+    assert "0번째 질문" not in str(taken[-1])
 
 
 @every_path

@@ -133,3 +133,13 @@ def enrich_model(model_name: str, base: dict[str, Any] | None = None) -> dict[st
         result["display_name"] = bare or model_name
 
     return result
+
+
+def listed_input_limit(provider: str, model_name: str) -> int | None:
+    """The input limit under this very name: prefixes, suffixes and aliases are not resolved."""
+    catalog = _load_catalog()
+    for layer, name in (("provider_models", f"{provider}/{model_name}"), ("models", model_name)):
+        limit = ((catalog.get(layer) or {}).get(name) or {}).get("context_window")
+        if isinstance(limit, int) and limit > 0:
+            return limit
+    return None

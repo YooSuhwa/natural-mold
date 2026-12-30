@@ -32,6 +32,7 @@ from app.services.model_filtering import (
     is_custom_openai_endpoint,
     should_include_model,
 )
+from app.services.model_input_limits import known_input_limit
 from app.services.model_metadata import enrich_model, get_anthropic_models
 
 logger = logging.getLogger(__name__)
@@ -259,7 +260,7 @@ async def _discover_google(
             continue
         enriched = enrich_model(model_id)
         display = enriched.get("display_name") or item.get("displayName") or model_id
-        context = enriched.get("context_window") or item.get("inputTokenLimit")
+        context = known_input_limit("google_genai", model_id) or item.get("inputTokenLimit")
         max_output = enriched.get("max_output_tokens") or item.get("outputTokenLimit")
         cost_in = _to_decimal(enriched.get("cost_per_input_token"))
         cost_out = _to_decimal(enriched.get("cost_per_output_token"))
@@ -392,7 +393,7 @@ async def _discover_openai_compatible(
                 display_name=enriched.get("display_name") or model_id,
                 provider="openai_compatible",
                 source=source,
-                context_window=enriched.get("context_window"),
+                context_window=known_input_limit("openai_compatible", model_id),
                 max_output_tokens=enriched.get("max_output_tokens"),
                 cost_per_input_token=cost_in,
                 cost_per_output_token=cost_out,
@@ -445,7 +446,7 @@ def _from_enriched(
         display_name=enriched.get("display_name") or model_id,
         provider=provider,
         source=source,
-        context_window=enriched.get("context_window"),
+        context_window=known_input_limit(provider, model_id),
         max_output_tokens=enriched.get("max_output_tokens"),
         cost_per_input_token=cost_in,
         cost_per_output_token=cost_out,

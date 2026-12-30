@@ -1,10 +1,19 @@
+from itertools import pairwise
+
 import pytest
 from langchain.agents.middleware.types import ModelRequest
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from app.agent_runtime.moldy_budget import calculate, cap, estimate, reduce_history
+from app.agent_runtime.moldy_budget import (
+    MainHistory,
+    MainInputLimitExceeded,
+    calculate,
+    cap,
+    estimate,
+    reduce_history,
+)
 
 
 def prompt(messages, *, limit=128000, **kw):
@@ -55,6 +64,70 @@ def test_multiple_restarts_keep_question_and_tool_pairs():
         assert len(r.messages) == 20 * (n + 1) + 2
         assert estimate(one.request) < cap(r) * 0.9
         assert one.request.system_message == r.system_message
+
+
+def test_ninety_turns_keep_the_cut_until_a_whole_step_is_added():
+    history, sent, turns = [], [], []
+    for i in range(90):
+        turns.append(len(history))
+        history.append(HumanMessage(id=f"u{i}", content=f"요청{i}"))
+        sent.append(reduce_history(prompt([*history])).request.messages)
+        call = {"name": "lookup", "id": f"t{i}", "args": {}}
+        history += [
+            AIMessage(id=f"c{i}", content="", tool_calls=[call]),
+            ToolMessage(id=f"r{i}", content="결과" * 500, tool_call_id=f"t{i}"),
+        ]
+        selection = reduce_history(prompt([*history]))
+        sent.append(selection.request.messages)
+        last_three = history[turns[max(0, i - 2)] :]
+        assert selection.request.messages[-len(last_three) :] == last_three
+        history.append(AIMessage(id=f"a{i}", content="답변" * 700))
+    continued = [later[: len(earlier)] == earlier for earlier, later in pairwise(sent)]
+    assert len(sent[-1]) < len(history) // 2
+    assert len(continued) == 179 and sum(continued) >= 174
+
+
+async def test_results_between_ninety_turns_keep_the_start_of_the_chat(monkeypatch):
+    """A result turn records nothing, so it can only miss the start that it would move itself."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.moldy_budget import prepare
+    from app.agent_runtime.moldy_platform import PlatformRead, tool
+    from app.chat_recovery import fence
+
+    run = SimpleNamespace(contract_version=1, turn_input_id=None, reference_input_id=None)
+    kept = []
+
+    async def record(_, boundary):
+        kept.append(boundary.topics)
+        return True
+
+    async def recorded(_, boundary):
+        return kept[-1:] == [boundary.topics]
+
+    monkeypatch.setattr(fence, "current_run_fence", lambda: run)
+    monkeypatch.setattr(fence, "earlier_materials", AsyncMock(return_value={}))
+    monkeypatch.setattr(fence, "visible_main_messages", AsyncMock(return_value=None))
+    monkeypatch.setattr(fence, "boundary_recorded", recorded)
+    monkeypatch.setattr(PlatformRead, "record", record)
+    reads = tool(AsyncMock())
+    turns = [(i, result) for i in range(90) for result in (False, True)[: 1 + (i % 5 == 4)]]
+
+    async def moved(*, delivered: bool) -> set[int]:
+        history, sent = [], []
+        for i, result in turns:
+            run.result_notice = result and delivered
+            history.append(HumanMessage(id=f"u{i}{result}", content=f"요청{i}"))
+            sent.append((await prepare(prompt([*history]).override(tools=[reads]))).messages)
+            history.append(AIMessage(id=f"a{i}{result}", content="답변" * 1400))
+        steps = enumerate(pairwise(sent), 1)
+        return {n for n, (earlier, later) in steps if later[: len(earlier)] != earlier}
+
+    asked, delivered = await moved(delivered=False), await moved(delivered=True)
+    results = {n for n, (_, result) in enumerate(turns) if result}
+    assert asked and any(n > min(asked) for n in results - asked)
+    assert asked <= delivered and delivered - asked <= {n + 1 for n in asked & results}
 
 
 def test_large_tool_excerpt_does_not_replace_checkpoint_or_latest_instruction():
@@ -147,6 +220,7 @@ async def test_overflow_records_rotation_only_if_latest_will_fit(monkeypatch, to
         contract_version=1, turn_input_id=None, reference_input_id=None, result_notice=False
     )
     monkeypatch.setattr(fence, "current_run_fence", lambda: stub)
+    monkeypatch.setattr(fence, "earlier_materials", AsyncMock(return_value={}))
     monkeypatch.setattr(fence, "visible_main_messages", AsyncMock(return_value=None))
     record = AsyncMock(return_value=True)
     monkeypatch.setattr(PlatformRead, "record", record)
@@ -211,7 +285,7 @@ async def test_default_retries_check_the_final_main_prompt_after_compaction(
         return
     await graph.ainvoke({"messages": [*history, question]}, config)
     assert len(model.seen) == 1
-    assert len(model.seen[0]) < 12
+    assert len(model.seen[0]) < 20
     assert model.seen[0][-1].text == question.text
     state = await graph.aget_state(config)
     assert [m.id for m in state.values["messages"][:-1]] == [m.id for m in [*history, question]]
@@ -302,6 +376,33 @@ async def test_main_first_turn_overflow_survives_protection_without_dispatch(lim
     )
     assert request.messages == [ask]
     assert len(request.tools) == 15
+
+
+@pytest.mark.parametrize(
+    ("turns", "error", "lengths"),
+    [
+        (3, ContextOverflowError("too long"), [7, 2]),
+        (0, ContextOverflowError("too long"), [1]),
+        (3, MainInputLimitExceeded("too long"), [7]),
+        (3, ValueError("bad tool"), [7]),
+    ],
+    ids=["long chat", "long question", "own limit", "another error"],
+)
+async def test_only_a_chat_that_the_model_finds_too_long_is_sent_again_shorter(
+    turns, error, lengths
+):
+    asked = HumanMessage("이어서 정리해 주세요", id="asked")
+    messages = [*(m for i in range(turns) for m in exchange(i)), asked]
+    sent = []
+
+    async def refuse(request):
+        sent.append(request.messages)
+        raise error
+
+    with pytest.raises(type(error)):
+        await MainHistory().awrap_model_call(prompt(messages), refuse)
+    assert [len(m) for m in sent] == lengths
+    assert all(m[-1] is asked for m in sent)
 
 
 def test_provider_overflow_is_not_a_local_limit_decision():
