@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
+from functools import partial
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -20,7 +23,9 @@ from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 
-from app.agent_runtime import moldy_refused_calls
+from app.agent_runtime import moldy_refused_calls, prepared_run_tool_inputs
+from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
+from app.agent_runtime.prepared_run_registry import LEASE_MISSING, PreparedRunRegistry
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import (
     ReferencePolicyV1,
@@ -29,23 +34,32 @@ from app.agent_runtime.runtime_policy import (
 )
 from app.async_tasks import results
 from app.config import settings
+from app.credentials.creation import CredentialCreation
 from app.models.agent import Agent
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.memory import AgentMemorySettings
 from app.models.model import Model
 from app.schemas.conversation_gate import ConversationGateConfig
+from app.services import conversation_run_prepared_denied_recovery as denied_recovery
 from app.services import conversation_run_queue_worker as queue_worker
 from app.services import conversation_run_worker
 from app.services import conversation_stream_service as stream_service
 from app.services.ag_ui_fork_checkpoints import _load_checkpoint_messages
 from app.services.conversation_branch_service import with_regeneration_guidance
+from app.services.conversation_run_prepared_recovery import terminalize_orphaned_prepared_runs
 from app.services.conversation_run_queue_claim import claim_next_input
 from app.services.conversation_run_queue_launch import launch_claimed_input_here
+from app.services.conversation_run_recovery import recover_stale_chat_runs
 from app.services.conversation_run_state import transition_run
+from app.services.conversation_run_task_registry import RunTaskRegistry
 from tests.anthropic_wire import AnthropicWire, direct_claude, text, tool_use
 from tests.authz.g03_support import ag_ui_run_input
-from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
+from tests.authz.unit_scope_fixture import (
+    TEST_TENANT_ID,
+    create_test_credential,
+    unit_context,
+)
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.feature_setting_helpers import company_allows_independent_work
 from tests.login_fixture import fixture_access
@@ -62,6 +76,9 @@ CTX = unit_context(TEST_USER_ID)
 
 type Blocks = Sequence[dict[str, Any]]
 SAID = [text("확인했습니다.")]
+ALONE = runtime_policy_to_json(
+    RuntimePolicyV1(version=1, reference=ReferencePolicyV1(past_conversations=False))
+)
 
 
 def regeneration_notice(answer: str) -> str:
@@ -237,8 +254,7 @@ async def talk(
     address = opened.json()
     if request.param == "prepared":
         agent = await db.get_one(Agent, UUID(address["agent_id"]))
-        alone = RuntimePolicyV1(version=1, reference=ReferencePolicyV1(past_conversations=False))
-        agent.runtime_policy = runtime_policy_to_json(alone)
+        agent.runtime_policy = ALONE
         db.add(AgentMemorySettings(agent_id=agent.id, memory_policy_override="off"))
         await db.commit()
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", False)
@@ -344,6 +360,80 @@ async def test_a_chat_goes_on_when_the_model_takes_less_than_its_saved_limit(tal
     assert "주제 발췌입니다" in str(topics) and "2번째 질문" in str(topics)
     assert "이어서 정리해 주세요" in str(question)
     assert [m.text for m in (await talk.heads())[0][1]][-1] == "정리했습니다."
+
+
+@contextmanager
+def before_the_same_tools(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """An answer used to get only the tools that it could use."""
+    tools = prepared_run_tool_inputs.append_main_tools
+    with monkeypatch.context() as patched:
+        fewer = partial(tools, main_proposals=False, main_draft=True)
+        patched.setattr(
+            prepared_run_tool_inputs,
+            "append_main_tools",
+            lambda *given, **_: fewer(*given),
+        )
+        yield
+
+
+@pytest.mark.parametrize(
+    ("call", "decision"),
+    [(QUESTION, {"type": "respond", "message": "4분기"}), (DRAFT_CALL, {"type": "approve"})],
+    ids=["question", "approval"],
+)
+async def test_a_run_that_waited_with_fewer_tools_goes_on(talk, monkeypatch, call, decision):
+    with before_the_same_tools(monkeypatch):
+        (waited,) = await talk.post("매출을 정리해 주세요", [call])
+    assert (await talk.last()).status == "interrupted"
+    resumed = await talk.reply(decision, answers=[[text("정리했습니다.")]])
+    assert (await talk.last()).status == "completed"
+    (later,) = await talk.post("고마워요", SAID)
+    assert waited["tools"] != later["tools"]
+    assert all(body["tools"] == later["tools"] for body in resumed)
+
+
+async def test_an_answer_cut_off_with_fewer_tools_stops_and_can_be_asked_again(
+    talk, db, monkeypatch
+):
+    monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
+    if talk.path == "ordinary":
+        find_key = resolve_llm_api_key_for_agent
+        monkeypatch.setattr(stream_service, "resolve_llm_api_key_for_agent", find_key)
+        key = CredentialCreation("anthropic", "키", {"api_key": "sk-ant-fixture"})
+        agent = await db.get_one(Agent, UUID(talk.address["agent_id"]))
+        agent.llm_credential_id = (await create_test_credential(db, key, CTX)).id
+        agent.runtime_policy = ALONE
+        await db.commit()
+    await talk.post("안녕하세요")
+    asked, never = asyncio.Event(), asyncio.Event()
+
+    async def silence() -> None:
+        asked.set()
+        await never.wait()
+
+    with before_the_same_tools(monkeypatch), monkeypatch.context() as silent:
+        silent.setattr(Claude, "__call__", lambda *_: silence())
+        lost = asyncio.create_task(talk.post("이어서 정리해 주세요"))
+        async with asyncio.timeout(30):
+            await asked.wait()
+    other = RunTaskRegistry(worker_instance_id="another-server")
+    due = {"session_factory": TestSession, "stale_before": utc_now_naive() + timedelta(hours=1)}
+    with monkeypatch.context() as restarted:
+        restarted.setattr(conversation_run_worker, "get_run_task_registry", lambda: other)
+        restarted.setattr(denied_recovery, "get_prepared_run_registry", PreparedRunRegistry)
+        await terminalize_orphaned_prepared_runs(**due)
+    await recover_stale_chat_runs(**due, registry=other, company_session=lambda _: TestSession())
+    await asyncio.gather(*(task for run in other.active_run_ids() if (task := other.get(run))))
+    never.set()
+    await asyncio.gather(lost, return_exceptions=True)
+    async with TestSession() as own:
+        query = select(ConversationRun).where(ConversationRun.conversation_id == talk.chat)
+        run = (await own.scalars(query.order_by(ConversationRun.created_at))).all()[-1]
+    stopped = "recovery_policy_changed" if talk.path == "ordinary" else LEASE_MISSING
+    assert (run.status, run.error_code) == ("failed", stopped)
+    assert len(talk.wire.requests) == 1
+    await talk.again()
+    assert (await talk.last()).status == "completed"
 
 
 @pytest.mark.parametrize("found", ["redact", "block"])
