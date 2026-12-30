@@ -355,7 +355,7 @@ def limit_after_rename(model: Model, changes: dict[str, Any]) -> dict[str, int |
 async def fill_catalog_facts(db: AsyncSession) -> int:
     """Give registered models the cache prices, last day and input limit they lack."""
     changed = 0
-    for model in await db.scalars(select(Model).where(Model.kind == "chat")):
+    for model in await db.scalars(select(Model).where(Model.kind == "chat").order_by(Model.id)):
         found = enrich_model(f"{model.provider}/{model.model_name}")
         facts: dict[str, object] = {
             name: Decimal(str(found[name]))

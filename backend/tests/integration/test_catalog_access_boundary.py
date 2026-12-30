@@ -11,16 +11,20 @@ from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.authz.tuple_types import RelationTuple
 from app.config import settings
+from app.database import platform_session
 from app.dependencies import get_db
 from app.migrations.org_authz_v1.rls_activation import set_rls
 from app.models import Agent, Model, Organization, OrganizationMember, TenantMember, User
 from app.models.audit_event import AuditEvent
 from app.models.marketplace import MarketplaceItem
 from app.models.organization import TenantRoleGrant
+from app.services.model_service import fill_catalog_facts
 from tests.authz.i06_rls_lab import async_url, rls_lab
 from tests.authz.openfga_fixture import openfga_url as openfga_url
 from tests.authz.platform_tenant_suspension_native_fixture import _client
 from tests.integration.test_room_membership_projection_recovery import live_config as live_config
+from tests.test_model_input_limits import catalog as catalog
+from tests.test_model_input_limits import libraries as libraries
 
 pytestmark = pytest.mark.integration
 
@@ -266,4 +270,63 @@ async def test_concurrent_model_and_policy_edits_require_current_versions(
                 assert summary.status_code == 200, summary.text
                 assert summary.json()["runs"] == 0
         finally:
+            await engine.dispose()
+
+
+@pytest.mark.usefixtures("libraries", "catalog")
+async def test_two_servers_fill_limits_in_one_order_and_keep_what_was_typed(monkeypatch):
+    monkeypatch.setattr(settings, "db_rls_enabled", True)
+    typed, empty = sorted((uuid4(), uuid4()))
+    models = sa.select(Model.id, Model.context_window).where(Model.id.in_((typed, empty)))
+    with rls_lab() as lab:
+        with lab.admin.begin() as db:
+            for key, name in ((empty, "plain"), (typed, "shared")):
+                db.execute(
+                    sa.insert(Model).values(
+                        id=key, provider="openai", model_name=name, display_name="Fixture"
+                    )
+                )
+        engine = create_async_engine(async_url(lab.app_url))
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+        async def fill() -> int:
+            async with platform_session("scheduler.model_catalog", maker=sessions) as db:
+                filled = await fill_catalog_facts(db)
+                await db.commit()
+                return filled
+
+        def waiting() -> int:
+            """Read in a transaction of its own: PostgreSQL keeps the first answer until it ends."""
+            with lab.admin.begin() as watcher:
+                return watcher.scalar(
+                    sa.text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                    )
+                )
+
+        fills = []
+        try:
+            with lab.admin.begin() as writer:
+                writer.execute(
+                    sa.update(Model).where(Model.id == typed).values(context_window=50_000)
+                )
+                fills = [asyncio.create_task(fill()) for _ in range(2)]
+                async with asyncio.timeout(30):
+                    while waiting() < 2:
+                        assert not any(task.done() for task in fills)
+                        await asyncio.sleep(0.02)
+                with lab.admin.begin() as other:
+                    free = models.where(Model.id == empty).with_for_update(skip_locked=True)
+                    assert other.execute(free).all() == [(empty, None)], (
+                        "a server took a later model first; two servers can then block each other"
+                    )
+            async with asyncio.timeout(30):
+                assert sorted(await asyncio.gather(*fills)) == [0, 1]
+            with lab.admin.begin() as db:
+                assert dict(db.execute(models).tuples().all()) == {typed: 50_000, empty: 128_000}
+        finally:
+            for task in fills:
+                task.cancel()
+            await asyncio.gather(*fills, return_exceptions=True)
             await engine.dispose()
