@@ -308,6 +308,18 @@ async def load(
             id="two receipts of one size",
         ),
         pytest.param(
+            [charge(CALL, "0.5"), charge(OTHER_CALL, "0.5")],
+            [(FOREIGN, 100), ("another_from_the_provider", 100)],
+            [0.5, 0.5],
+            id="answers of one size and price",
+        ),
+        pytest.param(
+            [charge(CALL, "0.5"), charge(OTHER_CALL, "0.7")],
+            [(FOREIGN, 100), ("another_from_the_provider", 100)],
+            [9.0, 9.0],
+            id="answers of one size at two prices",
+        ),
+        pytest.param(
             [charge(CALL, "0.5"), charge(OTHER_CALL, "0.7", tokens=50)],
             [(FOREIGN, 150)],
             [1.2],

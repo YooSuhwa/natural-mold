@@ -13,7 +13,7 @@ CLAUDE_VERSION: Final = re.compile(
 CLAUDE_CURRENT: Final = re.compile(
     r"claude[-_ ](?!instant|v\d)[a-z]+|claude\D*$"
     r"|(?<![^/])(?:opus|sonnet|haiku|fable|mythos)"
-    r"(?:[-_ :](?:latest|preview|thinking))*(?:\[1m\])?$"
+    r"(?:[-_ :](?:latest|preview|thinking|1m))*(?:\[1m\])?$"
 )
 
 

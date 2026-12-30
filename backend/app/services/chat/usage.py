@@ -159,8 +159,8 @@ async def _restore_by_tokens(
     answers: Mapping[str, TokenUsageBreakdown],
     taken: Collection[uuid.UUID],
 ) -> None:
-    """An id from elsewhere names no charge. Its run must have one answer and one charge with
-    these tokens, or the answer must have the tokens of the whole run."""
+    """An id from elsewhere names no charge. Its run must have as many charges as answers
+    with these tokens, all of one amount, or the answer must have the tokens of the whole run."""
     rows = await db.execute(
         _select(
             TokenUsage.run_id,
@@ -196,8 +196,9 @@ async def _restore_by_tokens(
         whole = [_Charge.total(charges)] if len(charges) > 1 else []
         size = prompt, completion
         same = [c for c in (*charges, *whole) if (c.tokens_in, c.tokens_out) == size]
-        if len(ids) == len(same) == 1:
-            candidates[ids.pop()].append(same[0])
+        if len(ids) == len(same) and len({(c.cost, c.source) for c in same}) == 1:
+            for mid in ids:
+                candidates[mid].append(same[0])
     for mid, charges in candidates.items():
         if len(charges) == 1:
             _show_charge(answers[mid], charges[0].cost, charges[0].source)

@@ -637,6 +637,7 @@ def test_a_connection_check_sends_a_temperature_only_to_a_model_that_takes_it(
         ("claude_haiku_5_5", False),
         ("opus", False),
         ("anthropic/sonnet-latest", False),
+        ("opus-1m", False),
         ("haiku-latest", False),
         ("opus-mt-en-ko", True),
         ("vendor/opus-coder", True),

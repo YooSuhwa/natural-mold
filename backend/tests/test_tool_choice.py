@@ -75,6 +75,7 @@ QUESTION = {"kind": "question", "message": "어느 단계를 바꿀까요?", "pl
         ("claude-opus-coder", False),
         ("sonnet:thinking", False),
         ("opus[1m]", False),
+        ("sonnet-1m", False),
         ("haiku-latest", True),
         ("claude-opus-5", True),
         ("claude-sonnet-5-20260101", True),
