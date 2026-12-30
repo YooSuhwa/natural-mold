@@ -344,6 +344,8 @@ def known_limit_after(model: Model, changes: dict[str, Any]) -> dict[str, int | 
     new = (changes.get("provider", old[0]), changes.get("model_name", old[1]))
     if "context_window" in changes:
         typed = changes["context_window"] is not None
+    elif model.kind != "chat":
+        typed = model.context_window is not None
     else:
         typed = new == old or model.context_window != known_input_limit(*old)
     if typed or changes.get("kind", model.kind) != "chat":

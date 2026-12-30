@@ -152,6 +152,29 @@ async def test_a_changed_model_takes_the_known_limit_unless_one_was_typed(
     assert saved.context_window == after
 
 
+@pytest.mark.parametrize("typed", [None, 50_000], ids=["blank", "typed"])
+@pytest.mark.usefixtures("libraries", "catalog")
+async def test_only_a_chat_model_takes_the_known_limit(
+    client: AsyncClient, db: AsyncSession, typed: int | None
+) -> None:
+    body = {"provider": "openai", "model_name": "plain", "display_name": "V"}
+    vectors = {**body, "kind": "embedding", "embedding_dimensions": 8, "context_window": typed}
+    created = await client.post("/api/models", json=vectors)
+    assert created.status_code == 201, created.text
+    saved = await db.get_one(Model, UUID(created.json()["id"]))
+    to_chat = {"kind": "chat", "embedding_dimensions": None}
+    for change, limit in (
+        ({}, typed),
+        ({"model_name": "listed"}, typed),
+        ({"model_name": "shared", "context_window": typed}, typed),
+        ({**to_chat, "model_name": "listed"}, typed or 64_000),
+    ):
+        changed = await client.patch(f"/api/models/{saved.id}", json=change)
+        assert changed.status_code == 200, changed.text
+        await db.refresh(saved)
+        assert saved.context_window == limit
+
+
 @pytest.mark.parametrize("fill", [fill_catalog_facts, backfill_default_model_context_windows])
 @pytest.mark.usefixtures("libraries", "catalog")
 async def test_registered_models_get_the_limit_they_lack(db: AsyncSession, fill: Any) -> None:

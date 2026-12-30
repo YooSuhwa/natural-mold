@@ -91,6 +91,24 @@ async def test_a_company_model_gets_the_known_input_limit_until_one_is_typed(
         assert (await client.delete(f"{MODELS}/{row.id}")).status_code == 204
 
 
+async def test_a_company_vector_model_takes_an_input_limit_once_it_chats(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    listed = {"qwen-known": {"max_input_tokens": 200_000}}
+    monkeypatch.setattr(model_input_limits, "_LIBRARIES", {"openai": listed})
+    vectors = {"model_name": "qwen-known", "kind": "embedding", "embedding_dimensions": 8}
+    created = await client.post(MODELS, json={**NEW, **vectors})
+    assert created.status_code == 201, created.text
+    row = await db.get_one(Model, UUID(created.json()["id"]))
+    assert row.context_window is None
+    to_chat = {"kind": "chat", "embedding_dimensions": None}
+    changed = await client.patch(f"{MODELS}/{row.id}", json=to_chat)
+    assert changed.status_code == 200, changed.text
+    await db.refresh(row)
+    assert row.context_window == 200_000
+
+
 async def test_platform_models_only_take_a_designation(
     client: AsyncClient, db: AsyncSession
 ) -> None:
