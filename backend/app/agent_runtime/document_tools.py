@@ -27,6 +27,12 @@ from app.tool_gateway.catalog import sent_tools
 if TYPE_CHECKING:
     from app.agent_runtime.attachment_contract import AttachmentFile, AttachmentInputs
 
+TEXT_ONLY_VIEW = (
+    "개인정보 보호를 켠 대화에서는 쪽이나 그림을 이미지로 볼 수 없습니다. "
+    "read_document로 글을 읽으세요."
+)
+_LETTERS = str.maketrans("0123456789", "ghijklmnop")
+
 
 def bounded_excerpt(
     text: str, limit: int, marker: str, *, incomplete: bool = False
@@ -130,7 +136,7 @@ def matching_lines(source: str, question: str, limit: int) -> tuple[str, str] | 
         if len("\n".join(lines[a : b + 1]).encode()) > limit:
             break
         start, end = a, b
-    return "\n".join(lines[start : end + 1]), f"L{start + 1}–{end + 1}"
+    return "\n".join(lines[start : end + 1]), f"L{start + 1}–L{end + 1}"
 
 
 def requested_page(messages: list[Any]) -> int | None:
@@ -290,8 +296,9 @@ class Delivery:
 
 
 class DocumentTools:
-    def __init__(self, inputs: AttachmentInputs):
+    def __init__(self, inputs: AttachmentInputs, *, text_only: bool = False):
         self.inputs = inputs
+        self.text_only = text_only
         self.restricted: set[str] = set()
         self.aliases: dict[str, str] = {}
         self.handles: dict[str, tuple[str, str, int | None, str | None, bool]] = {}
@@ -327,7 +334,7 @@ class DocumentTools:
         selection: str | None = None,
         image: bool = False,
     ) -> str:
-        handle = f"document-result-{uuid.uuid4().hex}"
+        handle = f"document-result-{uuid.uuid4().hex.translate(_LETTERS)}"
         if image:
             existing = [h for h, data in self.handles.items() if data[-1]]
             if len(existing) >= 2:
@@ -829,7 +836,7 @@ class DocumentTools:
                 file,
                 text,
                 first if pdf else None,
-                (f"pp. {first}–{last}" if first != last else None) if pdf else f"L{first}–{last}",
+                (f"p{first}–p{last}" if first != last else None) if pdf else f"L{first}–L{last}",
             )
 
         @tool
@@ -854,6 +861,8 @@ class DocumentTools:
         @tool
         async def render_page(alias: str, page: int) -> str:
             """Render one PDF page for visual inspection. Page numbering starts at 1."""
+            if self.text_only:
+                return TEXT_ONLY_VIEW
             if (
                 self.inputs.render is None
                 or self.inputs.supports_vision is not True
@@ -883,6 +892,8 @@ class DocumentTools:
             For small details, logos, or a specific area use the corresponding zoomed region.
             Check each distinct color and shape in the requested area.
             """
+            if self.text_only:
+                return TEXT_ONLY_VIEW
             regions = {
                 "full": "",
                 "top_left": "왼쪽 위",

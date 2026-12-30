@@ -26,7 +26,7 @@ def test_block_severe_render_defects_before_issuing_review():
         authored.check_layout([{"page": 5, "issues": ["image_overlap"]}])
     with pytest.raises(SourceError, match="3쪽"):
         authored.check_layout([{"page": 3, "issues": ["duplicate_unit"]}])
-    with pytest.raises(SourceError, match="7쪽.*문단"):
+    with pytest.raises(SourceError, match="7쪽.*글이 겹칩니다"):
         authored.check_layout([{"page": 7, "issues": ["cell_text_overlap"]}])
     with pytest.raises(SourceError, match="6쪽.*영역"):
         authored.check_layout([{"page": 6, "issues": ["page_overflow"]}])

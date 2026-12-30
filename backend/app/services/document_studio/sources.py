@@ -155,7 +155,7 @@ async def read_inputs(
             row = await _masked_studio_image(db, ctx, cid, name, lock=lock)
         if row is None:
             raise SourceError(
-                "현재 채팅에 저장한 원본의 파일 이름과 확장자를 확인해 주세요."
+                "이 대화에 저장한 원본 파일의 이름을 확장자까지 확인해 주세요."
                 " 같은 이름의 파일이 여러 개면 사용할 수 없습니다."
             )
         if (
@@ -182,13 +182,13 @@ def snapshot(draft: Draft, refs: dict[str, Revision], raw: dict[str, bytes]):
         try:
             _, sheet = workbook.parse(office_checks.check_office(raw[doc.workbook], "xlsx"))
         except (ValueError, KeyError) as exc:
-            raise SourceError("엑셀 스튜디오로 만든 분석표의 최신 파일을 지정해 주세요.") from exc
+            raise SourceError("엑셀 스튜디오로 만든 최신 파일을 지정해 주세요.") from exc
         if isinstance(doc, Deck):
             try:
                 brief = report.read(raw[doc.report], sheet, doc.workbook)
             except (ValueError, KeyError, IndexError) as exc:
                 raise SourceError(
-                    "보고서와 분석표의 표와 차트가 일치하는지 확인해 주세요."
+                    "보고서의 표와 차트가 엑셀 파일과 일치하는지 확인해 주세요."
                 ) from exc
             if doc.image:
                 pictures["cover"] = photos.prepare(raw[doc.image], "cover")

@@ -205,7 +205,7 @@ def composer(kinds: set[str]):
             or b"save_and_validate(" in draft.code
         ):
             return {
-                "error": "LibreOffice와 기본 OUTPUT_PATH 변수가 없습니다. "
+                "error": "LibreOffice와 OUTPUT_PATH는 이 환경에 없습니다. "
                 "import os 후 wb.save(os.environ['OUTPUT'])로 저장하세요. "
                 "몰디가 수식 결과를 계산하고 검증합니다."
             }
@@ -235,7 +235,7 @@ def composer(kinds: set[str]):
         return {
             **details,
             "before_review": (
-                "표지와 본문을 포함해 요청한 분량을 확인한 뒤 완성된 초안만 검토하세요."
+                "요청한 분량을 표지부터 본문까지 확인한 뒤 완성된 초안만 검토하세요."
                 if draft.job.kind == "hwpx"
                 else "요청한 내용을 모두 작성한 뒤 완성된 초안만 검토하세요."
             ),

@@ -425,7 +425,7 @@ async def read_evidence_excerpt(
         data = await asyncio.to_thread(file.path.read_bytes)
         if hashlib.sha256(data).hexdigest() != ref["content_sha256"]:
             raise file_not_found()
-        if match := re.fullmatch(r"L([1-9]\d*)–([1-9]\d*)", selected):
+        if match := re.fullmatch(r"L([1-9]\d*)–L?([1-9]\d*)", selected):
             first, last = map(int, match.groups())
             if ref["form"] == "document":
                 await asyncio.to_thread(document_mime, file.filename, file.mime_type, data)

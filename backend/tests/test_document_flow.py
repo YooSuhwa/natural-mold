@@ -499,7 +499,10 @@ async def test_old_approval_checks_the_original_attachment(db: AsyncSession, tmp
 
 
 @pytest.mark.asyncio
-async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession, tmp_path: Path):
+@pytest.mark.parametrize("selection", ["L2–2", "L2–L2"])
+async def test_range_link_reads_only_the_pinned_excerpt(
+    client, db: AsyncSession, tmp_path: Path, selection: str
+):
     from app.models.conversation_run import ConversationRun
     from app.services.documents import message_evidence
     from tests.integration._seed import seed_conversation_with_agent
@@ -524,7 +527,7 @@ async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession
     item = {
         "ref": ref,
         "partial": False,
-        "selection": "L2–2",
+        "selection": selection,
         "alias": "doc2",
         "page": None,
         "cited": True,
@@ -533,7 +536,7 @@ async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession
     run.metadata_json = {"document_evidence": [item]}
     await db.flush()
     source = (await message_evidence(db, context, cid, rid))["items"][0]
-    assert source["marker"] == "[doc2:L2–2]"
+    assert source["marker"] == f"[doc2:{selection}]"
     from app.services.chat.document_inputs import read_evidence_excerpt
 
     with pytest.raises(NotFoundError):

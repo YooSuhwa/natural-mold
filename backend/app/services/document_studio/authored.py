@@ -87,7 +87,7 @@ def check_layout(pages: list[dict]) -> None:
             problems.append(f"{page['page']}쪽 그림 겹침. 캡션을 앞에 놓고 그림을 맨 끝에 두세요.")
         if "cell_text_overlap" in issues:
             problems.append(
-                f"{page['page']}쪽 표 안의 문단이 겹칩니다. 제목과 설명을 다른 열에 넣으세요."
+                f"{page['page']}쪽 표 안의 글이 겹칩니다. 제목과 설명을 다른 열에 넣으세요."
             )
         if "page_overflow" in issues:
             problems.append(f"{page['page']}쪽 인쇄 영역을 넘습니다. 표나 본문을 나눠 주세요.")
@@ -96,17 +96,17 @@ def check_layout(pages: list[dict]) -> None:
         if "body_clip" in issues:
             if page["page"] == 1:
                 problems.append(
-                    "출력 1쪽 하단이 잘립니다. 표지가 있으면 cover를 고치세요. "
-                    "사진과 핵심 숫자를 함께 넣었다면 사진을 유지하고 figures와 figures_note를 "
-                    "다음 쪽 본문으로 옮기세요. 표지 다음 page(1)은 출력 2쪽입니다. "
-                    "표지가 없으면 첫 쪽의 표나 문단을 나누세요."
+                    "출력 1쪽 하단이 잘립니다. 표지(cover)가 있으면 cover를 고치세요. "
+                    "핵심 숫자와 사진을 함께 넣었다면 사진은 두고 figures와 figures_note를 "
+                    "다음 쪽 본문으로 옮기세요. cover 다음의 page(1)은 출력 2쪽입니다. "
+                    "cover가 없으면 첫 쪽의 표나 본문을 나누세요."
                 )
             else:
-                problems.append(f"출력 {page['page']}쪽 본문이 잘립니다. 표나 문단을 나눠 주세요.")
+                problems.append(f"출력 {page['page']}쪽 본문이 잘립니다. 표나 글을 나눠 주세요.")
         if "placeholder" in issues:
-            problems.append(f"{page['page']}쪽 빈칸 기호를 '미정'이나 '확인 필요'로 적어 주세요.")
+            problems.append(f"{page['page']}쪽 빈칸 표시를 '미정'이나 '확인 필요'로 바꿔 주세요.")
         if "duplicate_unit" in issues:
-            problems.append(f"{page['page']}쪽 단위 중복. unit에 단위명만 넣으세요.")
+            problems.append(f"{page['page']}쪽 단위 중복. unit에는 단위만 넣으세요.")
     if problems:
         raise SourceError(" ".join(problems[:8]) + " 저장하지 않았습니다. 수정 후 다시 검사하세요.")
 
@@ -265,7 +265,7 @@ async def create(
         not re.fullmatch(r"[^/\\\x00-\x1f]{1,180}\.(xlsx|hwpx|pptx|png|jpe?g|csv|txt|md)", n, re.I)
         for n in names
     ):
-        raise SourceError("같은 대화에서 만든 입력 파일의 이름과 확장자를 확인해 주세요.")
+        raise SourceError("같은 대화에서 만든 입력 파일의 이름을 확장자까지 확인해 주세요.")
     from app.skills.execution.skill_dispatch import active
 
     dispatch = active()
@@ -320,10 +320,12 @@ async def create(
     if not job.review:
         if stats and stats.get("uncached"):
             issues = calculated.formula_issues(office_checks.read_package(data))
-            detail = f"지원하지 않는 수식이 있는 셀은 {', '.join(issues)}입니다. " if issues else ""
+            detail = (
+                f"지원하지 않는 계산식이 있는 셀은 {', '.join(issues)}입니다. " if issues else ""
+            )
             raise SourceError(
-                detail + "수식 결과가 비어 있습니다. 단일 시트에서 숫자를 셀에 두고 "
-                "C7*D7, SUM(E7:E9), IFERROR(E7/$E$10,0) 형태를 사용하세요. "
+                detail + "수식 결과가 비어 있습니다. 한 시트의 셀에 숫자를 두고 "
+                "C7*D7, SUM(E7:E9), IFERROR(E7/$E$10,0)처럼 쓰세요. "
                 "계산 엔진이나 폴더를 검색할 필요가 없습니다."
             )
         if job.kind == "hwpx" and stats is not None:

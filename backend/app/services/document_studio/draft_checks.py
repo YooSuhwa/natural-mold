@@ -82,7 +82,7 @@ def _book_issue(tree: ast.Module) -> str | None:
             required = ("cols", "header", "rows")[len(call.args) :]
             if not keys.issuperset(required):
                 return (
-                    f"{call.lineno}번째 줄에 표 인자가 빠졌습니다. "
+                    f"{call.lineno}번째 줄의 table 호출에 필요한 값이 빠졌습니다. "
                     "자동 폭은 table(None, header, rows)로 지정하세요."
                 )
     if changed:
@@ -90,8 +90,8 @@ def _book_issue(tree: ast.Module) -> str | None:
         return f"{line}번째 줄에서 저장한 뒤에 본문이 추가됐습니다. save를 본문 끝으로 옮기세요."
     if charts:
         return (
-            f"{', '.join(charts[:8])}번째 줄의 colchart는 caption과 source 인자를 받지 않습니다. "
-            "제목은 차트 앞의 별도 caption(제목) 호출로, 출처는 차트의 note 인자로 옮기세요."
+            f"{', '.join(charts[:8])}번째 줄의 colchart에는 caption과 source를 넣을 수 없습니다. "
+            "제목은 차트 앞에 caption(제목)으로 따로 쓰고, 출처는 colchart의 note에 넣으세요."
         )
     return None
 

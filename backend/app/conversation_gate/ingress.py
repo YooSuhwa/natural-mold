@@ -35,6 +35,7 @@ from app.conversation_gate.policy import (
 )
 from app.conversation_gate.reviewed_edits import reviewed_arguments
 from app.conversation_gate.server_ids import server_ids
+from app.conversation_gate.shipped_skills import in_shipped_guide
 from app.conversation_gate.web_names import declared_names
 from app.exceptions import AppError
 from app.guardrails.actions import apply
@@ -579,13 +580,12 @@ async def inspect_with_observations(
                     finding.web_conditional or (len(found) == 1 and finding.single_work_term)
                 ):
                     return True
-                return finding.possible_non_name or (
-                    allow_contextual_nouns
-                    and (
-                        finding.contextual_noun
-                        or document_request
-                        or (policy.surface == "web_chat" and finding.web_contextual_noun)
-                    )
+                if finding.possible_non_name or in_shipped_guide(text, finding):
+                    return True
+                return allow_contextual_nouns and (
+                    finding.contextual_noun
+                    or document_request
+                    or (policy.surface == "web_chat" and finding.web_contextual_noun)
                 )
 
             corroborated_names = {

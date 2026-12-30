@@ -210,9 +210,7 @@ class HttpExecutor:
                         )
             if self.tool.risk.risk_level != ToolRiskLevel.READ_ONLY:
                 return ToolResult("unknown", MAY_HAVE_RUN, may_have_run=True)
-            return ToolResult(
-                "tool_error", "도구를 실행하지 못했습니다. 도구 설정을 확인해 주세요."
-            )
+            return ToolResult("tool_error", "실행하지 못했습니다. 설정을 확인해 주세요.")
 
 
 def _status(output: Any) -> int | None:

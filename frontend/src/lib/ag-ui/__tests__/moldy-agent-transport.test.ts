@@ -5,9 +5,9 @@ import { beginOrgSwitch, finishOrgSwitch } from '@/lib/org-scope/org-scope-signa
 import { MoldyAgUiAgent } from '../moldy-agent'
 
 const threadId = 'af17af43-5337-41c0-a578-e541b1eca95b'
-const publicRunId = 'ddc6e709-37d2-4c6b-971d-42b51006907f'
+const publicRunId = 'moldy-bcdfghjklmnpqrtvbcdfghjklmnpqrtv'
 const physicalRunId = '8172cd72-4d91-4623-b113-5581652ca445'
-const nextRunId = 'd1756062-fb43-497d-a9bf-aab3cc472b04'
+const nextRunId = 'moldy-vtrqpnmlkjhgfdcbvtrqpnmlkjhgfdcb'
 const base = `/api/conversations/${threadId}/ag-ui`
 const message = { id: 'user-1', role: 'user' as const, content: '현재 상태를 알려줘' }
 
@@ -362,7 +362,7 @@ describe('MoldyAgUiAgent HTTP contract', () => {
       protocolVersion: '1.0',
       runId: publicRunId,
       threadId,
-      messages: [message],
+      messages: [{ ...message, id: publicRunId }],
     })
   })
 
@@ -391,7 +391,7 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     const body = JSON.parse(String(calls[0].init.body))
     expect(body).toMatchObject({
       runId: publicRunId,
-      messages: [message],
+      messages: [{ ...message, id: publicRunId }],
       state: {},
       context: [],
       tools: [],
@@ -407,7 +407,7 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     const reference = {
       kind: 'artifact',
       id: physicalRunId,
-      version_id: nextRunId,
+      version_id: '7c0b6c6e-0f39-4bb5-9f0a-0d6b7d2b5a11',
       label: '참조 파일',
     }
     const part = {
@@ -426,7 +426,7 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     })
     expect(body.messages).toEqual([
       {
-        id: 'attachment-only',
+        id: publicRunId,
         role: 'user',
         content: [
           {
@@ -508,6 +508,64 @@ describe('MoldyAgUiAgent HTTP contract', () => {
           expectedHead: 'source-head',
         },
       },
+    })
+  })
+
+  describe.each([
+    [
+      'an approval',
+      {
+        resume: [
+          {
+            interruptId: 'approval',
+            status: 'resolved' as const,
+            payload: { decisions: [{ type: 'approve' }] },
+          },
+        ],
+      },
+    ],
+    ['an edit', { forwardedProps: { moldy: { operation: 'edit', checkpointId: 'before' } } }],
+    ['a regeneration', { forwardedProps: { moldy: { operation: 'regenerate' } } }],
+  ])('%s started with an SDK ID', (_, parameters) => {
+    const sent = (init: RequestInit) => JSON.parse(String(init.body))
+
+    it('is sent, accepted, streamed and reread under one ID without digits', async () => {
+      const onAccepted = vi.fn()
+      const onPublicEvent = vi.fn()
+      let runId = ''
+      const calls = intercept(({ method, init }) => {
+        if (method === 'GET') return Response.json(snapshot(runId))
+        runId = sent(init).runId
+        return stream(answer(runId), runId)
+      })
+      const agent = new MoldyAgUiAgent({ conversationId: threadId, onAccepted, onPublicEvent })
+      agent.messages = [{ ...message, id: 'raev3kg' }]
+
+      const result = await agent.runAgent({ runId: 'aT2kG6M', ...parameters })
+
+      const body = sent(calls[0].init)
+      const messageIds = body.messages.map(({ id }: { id: string }) => id)
+      expect([body.runId, ...messageIds].join()).not.toMatch(/\d/)
+      expect(messageIds.every((id: string) => id === body.runId)).toBe(true)
+      expect(onAccepted).toHaveBeenCalledWith(expect.objectContaining({ publicRunId: body.runId }))
+      expect(onPublicEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'RUN_FINISHED', runId: body.runId }),
+        { source: 'run', runId: body.runId },
+      )
+      expect(result.newMessages).toMatchObject([{ content: '확인했습니다' }])
+      expect((await agent.readSnapshot({ runId: body.runId })).activeRunId).toBe(body.runId)
+    })
+
+    it('rejects an acceptance or a stream for another ID', async () => {
+      const agent = agentWithMessage()
+      intercept(() => stream(answer(nextRunId), nextRunId))
+      await expect(agent.runAgent({ runId: 'aT2kG6M', ...parameters })).rejects.toThrow(
+        'Unexpected chat run receipt.',
+      )
+      intercept(({ init }) => stream(answer(nextRunId), sent(init).runId))
+      await expect(agent.runAgent({ runId: 'aT2kG6M', ...parameters })).rejects.toThrow(
+        'Chat stream belongs to another run.',
+      )
     })
   })
 

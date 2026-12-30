@@ -365,6 +365,8 @@ export function installChatApi({
     expect(init?.credentials).toBe('include')
     expect(new Headers(init?.headers).get('X-CSRF-Token')).toBe('synthetic-csrf')
     const command: RunAgentInput = JSON.parse(String(init?.body))
+    expect(command.runId).not.toMatch(/\d/)
+    expect(command.messages.map(({ id }) => id)).toEqual(command.messages.map(() => command.runId))
     commands.push(command)
     const isFirst = commands.length === 1
     if (isFirst) userId = command.messages.at(-1)?.id ?? ''

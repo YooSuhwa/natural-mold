@@ -25,6 +25,7 @@ class ExecutionText:
     agent_ids: tuple[UUID, ...]
     product: bool
     sender: RoomPeerSender | None = None
+    earlier_body: str | None = None
 
 
 async def read_execution_text(

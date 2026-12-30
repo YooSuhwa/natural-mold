@@ -427,8 +427,9 @@ async def _supplemented_input(
 
 
 async def _delivery_value(
-    db: AsyncSession, context: RoomExecutionContext, delivery_id: UUID
+    db: AsyncSession, context: RoomExecutionContext, delivery_id: UUID, *, earlier: bool = False
 ) -> _DeliveryValue:
+    """``earlier`` reads an input that was accepted before the wording of a handoff changed."""
     from app.authz.organization_execution_gateway import lock_room_command, room_command_held
     from app.authz.room_execution_scope import recheck_room_execution_locked, room_preflight_authz
 
@@ -503,6 +504,8 @@ async def _delivery_value(
     policy, command_id, source = await assignment_message_policy(
         db, context, assignment, task, message, room_preflight_authz(db, context)
     )
+    if earlier and source.earlier_body is not None:
+        source = replace(source, body=source.earlier_body)
     from app.services.ag_ui_start_input import start_message_id
 
     graph_id = (
@@ -558,7 +561,9 @@ async def _delivery_value(
         }
     )
     if delivery.status == "accepted" and digest != delivery.input_digest:
-        raise GateRejected(GateReason.INVALID_ADMISSION)
+        if earlier or source.earlier_body is None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        return await _delivery_value(db, context, delivery_id, earlier=True)
     return _DeliveryValue(delivery, payload, policy, digest, source.sender)
 
 

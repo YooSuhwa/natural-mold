@@ -44,7 +44,9 @@ def model_instructions(
         )
     ]
     latest = named[-1] if named else None
-    matches = len(exact) == 1 and latest is exact[0] and latest.type == "human"
+    matches = (
+        latest is not None and len(exact) == 1 and latest is exact[0] and latest.type == "human"
+    )
     record("room_instruction_matches", int(matches))
 
 

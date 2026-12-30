@@ -48,6 +48,7 @@ tests/test_branding.py
 tests/test_codeql_results.py::test_every_reviewed_line_is_still_in_its_file
 tests/test_contracts.py
 tests/test_conversation_gate_boundary.py
+tests/test_conversation_gate_fixed_texts.py
 tests/test_db_session_scope_ratchet.py
 tests/test_deepagents_private_boundary.py
 tests/test_default_document_skill_seed.py::test_system_skills_have_no_line_that_is_slow_to_inspect

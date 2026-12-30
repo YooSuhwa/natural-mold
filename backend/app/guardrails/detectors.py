@@ -47,6 +47,7 @@ from app.guardrails.ordinary_values import (
     open_list,
     ordinary_signature,
 )
+from app.guardrails.work_nouns import WORK_NOUNS, is_work_noun, work_noun_spans
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
 
 
@@ -612,6 +613,12 @@ def _named_people(text: str) -> Iterable[Finding]:
         prefix = surname_prefix_len(name)
         if not prefix or not 1 <= len(name) - prefix <= 2:
             continue
+        if (
+            name in WORK_NOUNS
+            and match["particle"]
+            and is_work_noun(text, match.start("name"), match.end("name"))
+        ):
+            continue
         if _ambiguous_assignee(match):
             ambiguous.append((name, match.start("name")))
             continue
@@ -696,6 +703,52 @@ def _without_hash_digits(text: str, findings: list[Finding]) -> list[Finding]:
     ]
 
 
+_LINE_NUMBER = re.compile(
+    r"^[ \t]*(?!\d{6}(?:  |\t)\d{7}(?!\d)|\d{4}(?:  \d{4}){3}(?!\d))"
+    r"(?P<shown>(?P<line>[1-9]\d{0,6})(?P<rest>\.\d+)?)(?:  |\t)",
+    re.MULTILINE,
+)
+_READ_LINES = re.compile(
+    r"^@@ lines (?P<shown>(?P<first>[1-9]\d{0,6})-(?P<last>\d{1,7}))(?: of (?P<total>\d{1,7}))?"
+    r"(?: \| [^\n]*)? @@$",
+    re.MULTILINE,
+)
+_UNIT_VALUES = frozenset({"AGE", "HEIGHT", "WEIGHT"})
+_UNIT_ENDS = re.compile(
+    r"(?:입니|이다|이고|이며|이라|이었|였|인데|쯤|짜리)|"
+    r"(?:은|는|이|가|을|를|의|에|에서|부터|까지|와|과|도|만|인|으로|(?<!세)로"
+    r"|정도|이상|이하|미만|초과)?(?![가-힣A-Za-z0-9])"
+)
+
+
+def _without_line_numbers(text: str) -> tuple[str, set[int]]:
+    """``text`` with spaces for the line numbers of a file, and where other lines that begin with a
+    number do.
+
+    The numbers go up by one from a line to the next, though JSON of one line has no next, or
+    ``read_file`` tells them above the lines: ``@@ lines 101-200 of 640 @@``.
+    """
+    rows = [*_LINE_NUMBER.finditer(text)]
+    counted = {at for at, row in enumerate(rows) if text.startswith(("{", "["), row.end())}
+    for at, (row, below) in enumerate(pairwise(rows)):
+        step = 0 if below["rest"] else 1
+        if (
+            int(below["line"]) - int(row["line"]) == step
+            and text.find("\n", row.end()) + 1 == below.start()
+        ):
+            counted |= {at, at + 1}
+    letters = list(text)
+    numbers = [rows[at].span("shown") for at in counted]
+    for header in _READ_LINES.finditer(text):
+        first, last = int(header["first"]), int(header["last"])
+        if first <= last <= int(header["total"] or last):
+            numbers.append(header.span("shown"))
+    for start, end in numbers:
+        letters[start:end] = " " * (end - start)
+    alone = {row.start("shown") for at, row in enumerate(rows) if at not in counted}
+    return "".join(letters), alone
+
+
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
     weak_names = pack == "kr" and not any(cue in text for cue in _OUTPUT_NAME_CUES)
     document = pack == "kr" and _document_request(text, results)
@@ -704,6 +757,7 @@ def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Fi
         if pack == "kr"
         else set()
     )
+    work_nouns = work_noun_spans(text, results)
     findings = [
         Finding(
             d.label,
@@ -711,7 +765,7 @@ def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Fi
             d.end,
             float(d.confidence),
             pack,
-            possible_non_name=_possible_non_name(text, d),
+            possible_non_name=_possible_non_name(text, d) or (d.start, d.end) in work_nouns,
             contextual_noun=_document_marker(text, d) or _purpose_modifier(text, d),
             single_work_term=pack == "kr" and len(results) == 1 and _work_term(text, d),
             web_conditional=pack == "kr" and _web_conditional(text, d),
@@ -720,6 +774,7 @@ def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Fi
             and ((d.start, d.end) in web_nouns or (weak_names and _weak_name(d))),
         )
         for d in results
+        if d.text == "도구" or d.label != "PERSON" or (d.start, d.end) not in work_nouns
     ]
     if pack != "kr":
         return findings
@@ -760,13 +815,14 @@ def end_of_stream(text: str, longest: int) -> tuple[str, bool]:
     with are kept, however long it is.
     """
     since = max(0, len(text) - longest)
-    for reading, places in _readings(text):
+    readings = [*_readings(text)]
+    for reading, places in readings:
         kept = _open_list(reading)
         if kept is None:
             continue
         cut = reading.find("\n", max(kept[-1][1], bisect_left(places, since)))
         if places[kept[0][0]] < since and cut >= 0:
-            lines = [text[places[start] : places[end]] for start, end in kept]
+            lines = [readings[0][0][places[start] : places[end]] for start, end in kept]
             return "".join((*lines, text[places[cut] :])), True
         return text[since:], True
     return text[since:], names_secret(text[text.rfind("\n") + 1 :])
@@ -806,8 +862,9 @@ def last_word_start(text: str) -> int:
 
 
 def _readings(text: str) -> Iterator[tuple[str, Sequence[int]]]:
-    """A stream as it stands and with each layer of escapes read, as ``_judged`` looks at it, and
-    where each character stood in the first."""
+    """A stream without line numbers and with each layer of escapes read, as ``_judged`` looks at
+    it, and where each character stood in the first."""
+    text, _ = _without_line_numbers(text)
     places: Sequence[int] = range(len(text) + 1)
     yield text, places
     for _ in range(_DEEPEST_JSON):
@@ -1196,8 +1253,7 @@ def number_text(value: int | float) -> str:
     return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
 
 
-def detect(text: str, packs: Sequence[str]) -> list[Finding]:
-    """Run the named rule packs. The ``kr_model`` pack is async: ``model_pack.detect_texts``."""
+def _scan(text: str, packs: Sequence[str]) -> list[Finding]:
     shared = {}
     if (
         "common" in packs
@@ -1212,3 +1268,18 @@ def detect(text: str, packs: Sequence[str]) -> list[Finding]:
         for finding in (shared[name] if name in shared else PACKS[name].detect(text))
     )
     return _without_hash_digits(text, found)
+
+
+def detect(text: str, packs: Sequence[str]) -> list[Finding]:
+    """Run the named rule packs. The ``kr_model`` pack is async: ``model_pack.detect_texts``.
+
+    A file with numbered lines is read without the numbers: they part a password from its label
+    and run into the digits of a card. It is read once, as a long one takes most of the time that
+    an inspection is given.
+    """
+    clear, alone = _without_line_numbers(text)
+    return [
+        f
+        for f in _scan(clear, packs)
+        if f.entity not in _UNIT_VALUES or f.start not in alone or _UNIT_ENDS.match(text, f.end)
+    ]

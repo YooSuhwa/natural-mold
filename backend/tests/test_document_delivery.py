@@ -2,12 +2,15 @@ import hashlib
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AnyMessage, ToolMessage
 
-from app.agent_runtime.document_tools import DocumentTools, verify_citations
+from app.agent_runtime.document_tools import DocumentTools, citation, verify_citations
+from app.conversation_gate.ingress import inspect_text
+from app.conversation_gate.policy import GatePolicy
 from app.services.document_jobs import ExtractedText
 from tests.test_attachment_inputs import (
     AIMessage,
@@ -375,9 +378,34 @@ async def test_last_document_range_uses_actual_end_and_empty_range_is_recoverabl
     read = docs.tools()[1]
     alias = docs.alias(f.id)
     handle = await read.ainvoke({"alias": alias, "first": 2, "last": 101})
-    assert docs.handles[handle][1:4] == ("second\nlast", None, "L2–3")
+    assert docs.handles[handle][1:4] == ("second\nlast", None, "L2–L3")
     message = await read.ainvoke({"alias": alias, "first": 4, "last": 101})
     assert "3" in message and message not in docs.handles
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_a_range_reaches_the_model_unmasked_in_a_protected_run(tmp_path, action):
+    data = _pdf(*("page" for _ in range(134)))
+    pdf = replace(
+        _file(tmp_path, "book.pdf", "application/pdf", data),
+        digest=hashlib.sha256(data).hexdigest(),
+    )
+    note = _file(tmp_path, "note.txt", "text/plain", b"line\n" * 300)
+    files = {pdf.id: pdf, note.id: note}
+    docs = DocumentTools(AttachmentInputs(files, False, load=AsyncMock(return_value=files)))
+    read = docs.tools()[1]
+    policy = GatePolicy(uuid4(), "enforce", action=action, surface="web_chat")
+    for file, first, last, expected in (
+        (note, 200, 203, "L200–L203"),
+        (pdf, 125, 134, "p125–p134"),
+    ):
+        alias = docs.alias(file.id)
+        handle = await read.ainvoke({"alias": alias, "first": first, "last": last})
+        page, selection = docs.handles[handle][2:4]
+        assert selection == expected
+        text = f"Cite {citation(alias, page, selection)}"
+        assert await inspect_text(policy, text) == text
 
 
 @pytest.mark.asyncio
@@ -418,7 +446,7 @@ async def test_long_form_delivers_requested_table_units_and_exact_range(tmp_path
     assert handler.await_args and "매출계획 | 백만원" in str(handler.await_args.args[0].messages)
     assert receipt.await_args
     item = receipt.await_args.args[0][0]
-    assert item["selection"].endswith("–301")
+    assert item["selection"].endswith("–L301")
     assert item["range_sha256"]
 
 

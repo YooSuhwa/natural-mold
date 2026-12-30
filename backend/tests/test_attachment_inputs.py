@@ -550,14 +550,18 @@ async def test_deep_agent_graph_sends_the_image_but_checkpoints_the_reference(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("protected", [False, True])
 @pytest.mark.parametrize("with_inputs", [True, False])
 async def test_prepare_agent_installs_the_middleware_only_with_inputs(
-    monkeypatch: pytest.MonkeyPatch, with_inputs: bool
+    monkeypatch: pytest.MonkeyPatch, with_inputs: bool, protected: bool
 ) -> None:
     from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
     from app.agent_runtime import runtime_component_builder as builder
+    from app.agent_runtime.document_tools import TEXT_ONLY_VIEW
     from app.agent_runtime.runtime_config import AgentConfig
+    from app.conversation_gate.policy import GatePolicy
 
     components = SimpleNamespace(
         model=object(),
@@ -584,7 +588,9 @@ async def test_prepare_agent_installs_the_middleware_only_with_inputs(
     monkeypatch.setattr(builder, "_prepare_runtime_components", fake_components)
     monkeypatch.setattr(builder, "build_agent", fake_build_agent)
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: None)
-    inputs = AttachmentInputs({}, True) if with_inputs else None
+    inputs = AttachmentInputs(
+        {}, True, load=AsyncMock(return_value={}), receipt=AsyncMock(), render=AsyncMock()
+    )
     cfg = AgentConfig(
         org_context=unit_context(TEST_USER_ID),
         provider="openai",
@@ -594,7 +600,10 @@ async def test_prepare_agent_installs_the_middleware_only_with_inputs(
         system_prompt="p",
         tools_config=[],
         thread_id=str(uuid.uuid4()),
-        attachment_inputs=inputs,
+        attachment_inputs=inputs if with_inputs else None,
+        conversation_gate=GatePolicy(
+            TEST_USER_ID, "enforce" if protected else "off", surface="web_chat"
+        ),
     )
 
     await builder._prepare_agent(cfg, messages_history=[], run_id="run-1")
@@ -604,6 +613,9 @@ async def test_prepare_agent_installs_the_middleware_only_with_inputs(
     assert components.middleware == ["existing"]
     if with_inputs:
         assert isinstance(middleware[-1], AttachmentInputMiddleware)
+        render_page = next(tool for tool in middleware[-1].tools if tool.name == "render_page")
+        shown = await render_page.ainvoke({"alias": "doc1", "page": 1})
+        assert (shown == TEXT_ONLY_VIEW) is protected
     else:
         assert not any(isinstance(item, AttachmentInputMiddleware) for item in middleware)
 
