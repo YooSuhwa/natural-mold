@@ -136,6 +136,8 @@ def _calls(name: str) -> dict[str, int]:
 
 def test_direct_checkpointer_reads_are_pinned() -> None:
     assert _calls("get_checkpointer") == UNGATED_CHECKPOINTER_SITES
+    assert set(_calls("committed_thread")) == {"agent_runtime/own_history.py"}
+    assert set(_calls("own_history")) == {"chat_recovery/fence.py", "services/moldy_platform.py"}
 
 
 def test_conversation_reads_pass_the_gate() -> None:

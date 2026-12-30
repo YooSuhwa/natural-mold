@@ -8,23 +8,26 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from functools import partial
+from itertools import pairwise
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import httpx2
 import pytest
-from langchain_core.messages import AIMessage
+from deepagents.graph import DeepAgentState
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import moldy_refused_calls, prepared_run_tool_inputs
+from app.agent_runtime import checkpointer, moldy_refused_calls, prepared_run_tool_inputs
 from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
 from app.agent_runtime.prepared_run_registry import LEASE_MISSING, PreparedRunRegistry
 from app.agent_runtime.runtime_config import AgentConfig
@@ -48,6 +51,7 @@ from app.services import conversation_run_queue_worker as queue_worker
 from app.services import conversation_run_worker
 from app.services import conversation_stream_service as stream_service
 from app.services.ag_ui_fork_checkpoints import _load_checkpoint_messages
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_branch_service import with_regeneration_guidance
 from app.services.conversation_run_prepared_recovery import terminalize_orphaned_prepared_runs
 from app.services.conversation_run_queue_claim import claim_next_input
@@ -55,6 +59,7 @@ from app.services.conversation_run_queue_launch import launch_claimed_input_here
 from app.services.conversation_run_recovery import recover_stale_chat_runs
 from app.services.conversation_run_state import transition_run
 from app.services.conversation_run_task_registry import RunTaskRegistry
+from app.tenancy.checkpoint_audit import run_configurable
 from tests.anthropic_wire import AnthropicWire, direct_claude, text, tool_use
 from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import (
@@ -62,12 +67,14 @@ from tests.authz.unit_scope_fixture import (
     create_test_credential,
     unit_context,
 )
+from tests.claude_requests import rewritten, spoken, texts
 from tests.conftest import TEST_USER_ID, TestSession, override_get_current_user
 from tests.feature_setting_helpers import company_allows_independent_work
 from tests.login_fixture import fixture_access
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_conversation_gate_web_input_shapes import _publish_policy
 from tests.test_conversations_router import completed_local_run as completed_local_run
+from tests.test_moldy_handover import follow
 from tests.test_moldy_self_task import WORK
 from tests.test_moldy_sessions import HOME, SESSIONS
 from tests.test_moldy_sessions import configured as configured
@@ -186,6 +193,41 @@ class Talk:
         turn = {"operation": "edit", "checkpointId": before, "expectedHead": heads[0][0]}
         return await self.post(words, *answers, moldy=turn)
 
+    async def remember(self, numbers: Iterable[int], answer: str) -> None:
+        """Turns that the chat had before, as they are stored."""
+        builder = StateGraph(DeepAgentState)
+        builder.add_node("answer", lambda state: {"messages": [AIMessage(answer, id=str(uuid4()))]})
+        builder.add_edge(START, "answer")
+        builder.add_edge("answer", END)
+        graph = builder.compile(checkpointer=self.saver)
+        agent = UUID(self.address["agent_id"])
+        for question in (f"요청{number}" for number in numbers):
+            asked = OwnedExecutionRequest(self.chat, agent, CTX, "chat", question)
+            async with TestSession() as own:
+                run_id = (await admit_chat_execution(own, asked)).run_id
+                run = await own.get_one(ConversationRun, run_id)
+                await transition_run(own, run, "running", worker_instance_id="sent-requests")
+                await transition_run(own, run, "completed")
+                await own.commit()
+            await graph.ainvoke(
+                {"messages": [HumanMessage(question, id=str(uuid4()))]},
+                {"configurable": run_configurable(str(self.chat), run_id, CTX.tenant_id)},
+                durability="sync",
+            )
+
+    async def move(self) -> None:
+        """The main chat goes on in a new conversation, as after a changed privacy rule."""
+        last = (await self.last()).id
+        async with TestSession() as own:
+            run = await own.get_one(ConversationRun, last)
+            run.metadata_json = {**(run.metadata_json or {}), "moldy_context_policy": "old"}
+            await own.commit()
+        follows = follow({"conversation_id": str(self.chat), "main": await self.main()})
+        opened = await self.client.post(SESSIONS, json=follows)
+        assert opened.status_code == 200, opened.text
+        self.address = {**self.address, **opened.json()}
+        self.chat = UUID(self.address["execution_conversation_id"])
+
     async def result(self, *answers: Blocks) -> list[dict[str, Any]]:
         """Give away a task, and deliver its result to this chat."""
         async with TestSession() as own:
@@ -231,13 +273,12 @@ async def talk(
     concurrent_sqlite_sessions,
     completed_local_run,
 ):
-    saver = InMemorySaver()
+    saver = checkpointer._checkpointer
+    assert isinstance(saver, InMemorySaver)
     for path in ("agent_runtime.runtime_component_builder", "agent_runtime.runtime_config"):
         monkeypatch.setattr(f"app.{path}._DATA_DIR", tmp_path / "data")
     for path in ("database", "agent_runtime.runtime.usage_guard", "agent_runtime.tools.memory"):
         monkeypatch.setattr(f"app.{path}.async_session", TestSession)
-    for path in ("agent_runtime.checkpointer", "services.conversation_run_worker"):
-        monkeypatch.setattr(f"app.{path}.get_checkpointer", lambda: saver)
     monkeypatch.setattr(queue_worker, "async_session", TestSession)
     monkeypatch.setattr(
         stream_service, "resolve_llm_api_key_for_agent", AsyncMock(return_value="sk-ant-fixture")
@@ -407,6 +448,39 @@ async def test_a_shortened_chat_starts_the_same_before_and_after_a_result(talk, 
     start, *_ = before["messages"]
     assert "주제 발췌입니다" in str(start)
     assert delivered["messages"][0] == after["messages"][0] == start
+
+
+@pytest.mark.parametrize("kind", ["history", "decisions"])
+async def test_a_chat_reads_what_was_said_before_and_in_the_chat_it_continues(talk, kind):
+    await talk.post("결정: 봄마당 배송 = 문 앞")
+    call = tool_use("moldy_platform_read", {"kind": kind, "query": "봄마당"})
+    for moved in (False, True):
+        if moved:
+            await talk.move()
+        _, read = await talk.post("전에 어떻게 정했나요?", [call], SAID)
+        assert "봄마당 배송 = 문 앞" in told(read)
+
+
+async def ask_ninety_times(talk: Talk, db: AsyncSession, model_id: UUID) -> None:
+    """The start of the chat moves only when the excerpt that replaces it covers more."""
+    model = await db.get_one(Model, model_id)
+    model.context_window = 200_000
+    await db.commit()
+    await talk.post("요청0")
+    await talk.remember(range(1, 86), "답변" * 700)
+    sent = []
+    for number in range(86, 90):
+        call = tool_use("current_datetime", {}, f"toolu_{number}")
+        sent += await talk.post(f"요청{number}", [call], [text("답변" * 2000)])
+    starts = [spoken(body)[0][1] for body in sent]
+    assert all("주제 발췌입니다" in start for start in starts)
+    cuts = {n for n, (before, after) in enumerate(pairwise(starts), 1) if before != after}
+    assert set(rewritten(sent)) == cuts and 0 < len(cuts) < 3
+    assert texts(sent[-1])[-3:] == ["요청87", "요청88", "요청89"]
+
+
+async def test_a_chat_of_ninety_turns_goes_to_the_end(talk, db, configured):
+    await ask_ninety_times(talk, db, configured)
 
 
 @pytest.mark.parametrize("found", [None, "redact", "block"])

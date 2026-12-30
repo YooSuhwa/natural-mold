@@ -96,9 +96,11 @@ async def read(
         "decisions",
         "summary",
     ):
+        from app.agent_runtime.own_history import own_history
         from app.services.moldy_history import lookup
 
-        return await lookup(db, ctx, conversation, main, request)
+        with own_history():
+            return await lookup(db, ctx, conversation, main, request)
     kind = request.kind
     if kind == "active_work":
         from uuid import UUID

@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.own_history import own_thread
 from app.database import TenantScoped
 from app.error_codes import conversation_not_found
 from app.models.conversation import Conversation
@@ -122,9 +123,15 @@ async def conversation_checkpointer[S](
     """The checkpointer for one conversation thread, after the company gate.
 
     Callers that bind ``get_checkpointer`` at module level pass that binding (the
-    patch surface their tests use); it is only called once the gate passed.
+    patch surface their tests use); it is only called once the gate passed. Inside
+    ``own_history`` a prepared run gets a reader of its own thread in place of the default saver.
     """
     await require_conversation_thread(db, thread_id, ctx)
+    history = await own_thread(db, thread_id, ctx)
+    if history is not None and saver is default_saver:
+        return cast(S, history)
+    if history is not None and saver is deferred_saver:
+        return cast(S, lambda: history)
     return saver()
 
 

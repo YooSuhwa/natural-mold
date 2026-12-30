@@ -451,7 +451,7 @@ class Branches:
 @pytest.fixture
 async def branches(chat, monkeypatch, detached_reader, concurrent_sqlite_sessions) -> Branches:
     saver, started = InMemorySaver(), AsyncMock()
-    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
+    monkeypatch.setattr("app.agent_runtime.checkpointer._checkpointer", saver)
     monkeypatch.setattr("app.services.ag_ui_deferred_delivery.dispatch_ag_ui_run", started)
     builder = StateGraph(DeepAgentState, input_schema=ForkGraphInput)
     builder.add_node("answer", ask_fork)

@@ -472,6 +472,7 @@ async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
     """Use committed branch ownership to discard withdrawn turns before selecting context."""
     from langchain_core.messages import HumanMessage
 
+    from app.agent_runtime.own_history import own_history
     from app.authz.conversation_scope import require_private_conversation
     from app.services.ag_ui_snapshot_history import load_snapshot_history
     from app.services.returned_turns import returned_turns
@@ -504,7 +505,8 @@ async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
             raise ExecutionPermissionChanged("Task result permission changed")
         conversation = await require_private_conversation(db, cid, ctx)
         branch = conversation.active_branch_checkpoint_id
-        history = await load_snapshot_history(db, conversation, ctx)
+        with own_history():
+            history = await load_snapshot_history(db, conversation, ctx)
         visible: set[str] = set()
         tainted = False
         for ref in history.messages:

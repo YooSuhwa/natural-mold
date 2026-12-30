@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from psycopg_pool import AsyncConnectionPool
 
     from app.agent_runtime.lease_checkpoint_saver import LeaseCheckpointSaver
+    from app.agent_runtime.own_history import ThreadReader
 
 logger = logging.getLogger(__name__)
 
@@ -145,9 +146,20 @@ async def shutdown_checkpointer() -> None:
 def get_checkpointer() -> AsyncPostgresSaver:
     """checkpointer 싱글턴 반환. 초기화 전 호출 시 RuntimeError."""
     assert_pre_marker("get_checkpointer")
+    return _initialized()
+
+
+def _initialized() -> AsyncPostgresSaver:
     if _checkpointer is None:
         raise RuntimeError("Checkpointer not initialized. Call init_checkpointer() first.")
     return _checkpointer
+
+
+def committed_thread(thread_id: str) -> ThreadReader:
+    """Only for ``own_history``, which decides whether a prepared run may read this thread."""
+    from app.agent_runtime.own_history import ThreadReader
+
+    return ThreadReader(_initialized(), thread_id)
 
 
 async def create_lease_checkpointer(
