@@ -252,7 +252,16 @@ class AgentConfig:
                     middleware_model_providers(kind, config.get("params"))
                 ):
                     return None, None
-        return self.cost_per_input_token, self.cost_per_output_token
+        from app.agent_runtime.protocol_usage_normalization import InputRate
+
+        return (
+            InputRate.of(
+                self.cost_per_input_token,
+                cache_read=self.model_catalog.get("cost_per_cache_read_token"),
+                cache_write=self.model_catalog.get("cost_per_cache_write_token"),
+            ),
+            self.cost_per_output_token,
+        )
 
     def __post_init__(self) -> None:
         if self.agent_id and not self.user_id:

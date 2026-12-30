@@ -15,7 +15,7 @@ from app.schemas.conversation_graph_input import PRIVATE_STEER_CHANNELS, THINKIN
 
 REDACTED_MEMORY_FIELD: Final = "<redacted>"
 REDACTED_SENSITIVE_FIELD: Final = "<redacted>"
-_PRIVATE_KEYS: Final = PRIVATE_STEER_CHANNELS | {THINKING_PREFIX}
+_PRIVATE_KEYS: Final = PRIVATE_STEER_CHANNELS | {THINKING_PREFIX, "moldy_cost_usd_e8"}
 
 SAFE_TOKEN_METRIC_KEYS: Final = frozenset(
     {

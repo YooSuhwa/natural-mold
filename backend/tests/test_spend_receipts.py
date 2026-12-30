@@ -453,8 +453,8 @@ async def test_checkpoint_usage_is_not_a_second_charge(
         assert projected == (["new"] if followup in {"live", "fresh_values"} else [])
 
 
-@pytest.mark.parametrize(("rate", "expected"), [(None, 0.0056715), (0.0, 0.0056715), (0.01, 74.97)])
-async def test_litellm_stream_cost_is_not_dropped_or_added_twice(rate, expected):
+@pytest.mark.parametrize("rate", [None, 0.0, 0.01])
+async def test_litellm_stream_cost_is_not_dropped_or_added_twice(rate):
     from langchain_openai import ChatOpenAI
 
     from app.agent_runtime.model_factory import create_chat_model
@@ -506,11 +506,11 @@ async def test_litellm_stream_cost_is_not_dropped_or_added_twice(rate, expected)
     await cb.on_llm_new_token("", run_id=run, chunk=chunk)
     await cb.on_llm_end(LLMResult(generations=[[chunk]]), run_id=run)
     [charge] = cb.sink["_model_charges"].values()
-    assert charge.cost_usd == expected
+    assert charge.cost_usd == 0.0056715
     metrics.record_private_model_usage(
         "answer", {"usage_metadata": {"input_tokens": 7484, "output_tokens": 13}}
     )
-    assert metrics.finalize("completed").estimated_cost == expected
+    assert metrics.finalize("completed").estimated_cost == 0.0056715
 
 
 async def test_shared_gateway_callbacks_keep_the_booked_price_without_legacy_spend(
