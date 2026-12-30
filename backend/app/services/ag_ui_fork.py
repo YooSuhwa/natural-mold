@@ -143,11 +143,16 @@ async def accept_fork(
     if origin is not None and main:
         from app.services.moldy_context import stale_context
         from app.services.moldy_forks import inherited_choice, producer_run
+        from app.services.returned_turns import withdrawn_result_runs
 
         choice = await inherited_choice(db, context, conversation, main, origin.producer, preview)
         if access is None or not origin.producer:
             raise stale_context()
         source = await producer_run(db, context, conversation, uuid.UUID(origin.producer))
+        if operation == "regenerate" and source.id in await withdrawn_result_runs(
+            db, context, conversation.id
+        ):
+            raise stale_context()
         metadata[moldy_access_run.KEY] = access.branch(
             source, attachments=bool(attachment_ids)
         ).model_dump(mode="json")
