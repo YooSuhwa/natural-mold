@@ -121,7 +121,7 @@ agent_runtime/prepared_run_compile.py	compile_root	private_chat_summarizer(model
 agent_runtime/prepared_run_digest.py	canonical_digest_bytes	room is not None	room-lineage
 agent_runtime/prepared_run_digest.py	canonical_digest_bytes	{'room': room_execution_identity(room)} if room is not None else {}	room-lineage
 agent_runtime/prepared_run_input_builder.py	_freeze_agents_md	not cfg.agent_id or memo_governed()	switch
-agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	MemoryRecallMiddleware(cfg.memory_recall_block)	switch
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	MemoryRecallMiddleware(cfg.memory_recalls_placed)	switch
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	allow_children = not (cfg.goal_followup or cfg.independent_job)	switch
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	bindings.ask_user_tool if interactive else None	room-instructions
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.room_execution is not None or (isinstance(cfg, OrganizationChatConfig) and cfg.run_path == 'chat')	archive
@@ -349,7 +349,7 @@ agent_runtime/runtime_config.py	AgentConfig.room_text_only	self.conversation_gat
 agent_runtime/runtime_config.py	AgentConfig.stream_token_rates	self.room_execution is not None	billing
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	fence and fence.main_tool_owner is not None and (fence.contract_version == 1) and include_agent_memory_file and (not is_trigger_mode) and (cfg.run_path == 'chat') and (not cfg.independent_job) and (not cfg.goal_followup) and (not cfg.room_execution) and (not cfg.usage_root_agent_id) and (cfg.agent_id == str(fence.main_tool_owner)) and (cfg.user_id == str(fence.tenant.user_id)) and fence.matches_thread(cfg, run_id)	no-child
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	planned and fence and fence.matches_thread(cfg, run_id) and (cfg.runtime_policy == resolve_runtime_policy({'version': 1})) and (cfg.runtime_profile == 'standard') and (not is_trigger_mode) and (not cfg.goal_followup) and (not cfg.goal_context) and cfg.agent_id and (cfg.user_id == str(fence.tenant.user_id))	room-runtime
-agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	MemoryRecallMiddleware(cfg.memory_recall_block)	switch
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.memory_search_scopes is not None	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.memory_search_scopes is not None	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate)	room-question
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id and execute_skills and (not planned)	room-sandbox
@@ -363,6 +363,7 @@ agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not governe
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not is_trigger_mode and (not cfg.room_execution)	no-child
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	(not stored_policy or managed) and (cfg.room_execution is None or settings.skill_sandbox_enabled)	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	(not stored_policy or managed) and cfg.room_execution is None and (not is_trigger_mode) and (cfg.run_path == 'chat') and (cfg.usage_root_agent_id is None)	room-runtime
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	MemoryRecallMiddleware(cfg.memory_recalls_placed)	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	planned and fence and cfg.agent_skills	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	planned and settings.skill_image_consent and ('image-generation' in skill_ctx.descriptors) and any((s.get('slug') == 'image-generation' and s.get('_execution_adapter') == 'image' for s in cfg.agent_skills or []))	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	room_guard = RoomCallGuard.for_config(cfg)	switch
@@ -1635,7 +1636,6 @@ services/chat/runtime_context.py	build_tools_config	db is not None and identity 
 services/chat/secrets.py	_chat_identity	source=AgentRunSource.CHAT	credential
 services/chat/transcript.py	read_transcript	conv.source in DEDICATED_CHAT_SOURCES	private-read
 services/chat/transcript.py	read_transcript	conv.source in PRIVATE_CHAT_SOURCES	private-read
-services/chat/usage.py	restore_settled_costs	not missing or conversation.source != 'ui'	private-only
 services/chat_notification_access.py	_authorized_destinations	Conversation.source != ROOM_SOURCE	notification
 services/chat_notification_access.py	_authorized_destinations	or_(and_(goal.conversation_id == ref.conversation_id, same_private_scope(goal, ref), goal.version == ref.goal_version, goal.revision == ref.goal_revision, intent.goal_id == ref.goal_id, intent.goal_version == ref.goal_version, intent.goal_revision == ref.goal_revision, intent.run_id == ref.run_id, intent.kind == goal.status, or_(and_(ref.kind == 'chat_goal.completed', goal.status == 'completed'), and_(ref.kind == 'chat_goal.blocked', goal.status == 'blocked'))), and_(ref.kind == 'chat_task.completed', Conversation.source == 'independent_job', ConversationRun.status == 'completed', or_(ref.artifact_id.is_(None), and_(artifact.agent_id == ConversationRun.agent_id, artifact_authored_by_run(ConversationRun.id)))))	notification
 services/chat_notification_access.py	accessible_work_targets	Conversation.source != ROOM_SOURCE	notification
@@ -1665,6 +1665,7 @@ services/conversation_agent_context.py	_started_by	run_path == 'workflow'	mapper
 services/conversation_agent_context.py	async_subagent_targets	not chosen or not subagents or conv.source not in {'ui', 'draft'} or (conv.side_chat_parent_id is not None) or (not settings.inbox_agent_sources_enabled) or ((await effective_setting(db, AGENTS_ASYNC_SUBAGENTS, context)).value is not True)	no-child
 services/conversation_agent_context.py	resolve_agent_context	agent is None or (room and agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD)	room-actor
 services/conversation_agent_context.py	resolve_agent_context	archive_days = 0	switch
+services/conversation_agent_context.py	resolve_agent_context	await earlier_instructions(db, context) if room else ()	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	await read_run_instructions(db, context) if room else None	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	cfg.run_path = run_path	room-runtime
 services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.conversation_messages and settings.inbox_agent_sources_enabled and ((await effective_setting(db, CONVERSATION_MESSAGES, context)).value is True)	private-only
@@ -1957,6 +1958,7 @@ services/private_chat_authority.py	require_dedicated_chat_authority	conversation
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == ASSISTANT_EDIT_SOURCE	panel
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == WORKFLOW_EDIT_SOURCE	panel
 services/readiness_service.py	chat_identity	source=AgentRunSource.CHAT	origin
+services/regeneration_resume.py	continue_regeneration	run.source == 'resume'	private-only
 services/retention/conversations.py	delete_conversation_row	Conversation.source == 'side_chat'	retain
 services/retention/conversations.py	delete_conversation_row	source='ui'	retain
 services/returned_turns.py	returned_turns	source == 'chat' and (not parent) and (rid not in receipts) and (not meta.get('inbox_source'))	private-only
@@ -2757,6 +2759,7 @@ agent_runtime/room_credentials.py	room_actor_policy	str(ctx.human_caller) if ctx
 agent_runtime/room_model_connections.py	require_room_model_catalog	'TRIGGER' if allowed_root == AgentRunSource.TRIGGER else 'CHAT'	room-automation
 agent_runtime/room_model_connections.py	require_room_model_catalog	ctx.root_source if isinstance(ctx, RoomExecutionContext) else AgentRunSource.CHAT	room-automation
 agent_runtime/runtime/room_quota_stop.py	record_room_quota_stop	run.run_source == room.attribution_source	room-automation
+agent_runtime/runtime/root_context.py	RoomInstructionMiddleware.for_config	cfg.room_instructions_placed if cfg.room_text_only else ()	room-instructions
 agent_runtime/subagents.py	_child_source	cfg.room_execution is not None	room-automation
 authz/room_execution_context.py	RoomExecutionContext.attribution_source	'TRIGGER' if self.automation_event_id is not None else 'CHAT'	room-automation
 authz/room_execution_context.py	RoomExecutionContext.attribution_source	Literal['TRIGGER', 'CHAT']	room-automation

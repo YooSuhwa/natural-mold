@@ -43,7 +43,8 @@ def model_instructions(
             hmac.digest(key, msg.content.encode(), "sha256").hex(), expected["hmac"]
         )
     ]
-    matches = len(named) == len(exact) == 1 and named[0] is exact[0] and named[0].type == "human"
+    latest = named[-1] if named else None
+    matches = len(exact) == 1 and latest is exact[0] and latest.type == "human"
     record("room_instruction_matches", int(matches))
 
 
