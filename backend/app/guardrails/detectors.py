@@ -726,7 +726,8 @@ def _without_line_numbers(text: str) -> tuple[str, set[int]]:
     number do.
 
     The numbers go up by one from a line to the next, though JSON of one line has no next, or
-    ``read_file`` tells them above the lines: ``@@ lines 101-200 of 640 @@``.
+    ``read_file`` tells them above the lines: ``@@ lines 101-200 of 640 @@``. The two halves of a
+    resident registration number are at least 8,769 apart, more lines than one call reads.
     """
     rows = [*_LINE_NUMBER.finditer(text)]
     counted = {at for at, row in enumerate(rows) if text.startswith(("{", "["), row.end())}
@@ -741,7 +742,7 @@ def _without_line_numbers(text: str) -> tuple[str, set[int]]:
     numbers = [rows[at].span("shown") for at in counted]
     for header in _READ_LINES.finditer(text):
         first, last = int(header["first"]), int(header["last"])
-        if first <= last <= int(header["total"] or last):
+        if first <= last <= int(header["total"] or last) and last - first < 8_000:
             numbers.append(header.span("shown"))
     for start, end in numbers:
         letters[start:end] = " " * (end - start)

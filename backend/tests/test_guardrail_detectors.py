@@ -266,6 +266,7 @@ def test_a_work_noun_that_opens_with_a_surname_is_not_a_person(text: str) -> Non
         ("승인자는 산정, 장소는 3층", "산정"),
         ("팀장은 표기", "표기"),
         ("팀장은 표기 (3층)", "표기"),
+        ("팀장은 표기 (3층) (내선 12)", "표기"),
         ("부장은 산정.\n장소는 3층", "산정"),
         ("전 형식이 보낸 메일을 전달합니다.", "형식"),
         ("한 표기가 발표를 맡기로 했다.", "표기"),
@@ -447,12 +448,30 @@ def test_a_phone_number_outside_the_header_of_a_file_is_found(text: str) -> None
     ]
 
 
+def test_lines_past_the_end_of_a_file_are_a_phone_number() -> None:
+    text = "@@ lines 1588-1800 of 1700 @@"
+    assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [
+        ("PHONE", "1588-1800")
+    ]
+
+
 @pytest.mark.parametrize(
     ("entity", "value"), [("PHONE", "010-1234 5678"), ("CARD", "4111-1111 1111 1111")]
 )
 def test_a_longer_number_in_the_place_of_the_lines_read_is_found(entity: str, value: str) -> None:
     text = f"@@ lines {value} @@"
     assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [(entity, value)]
+
+
+@pytest.mark.parametrize(
+    "after", ["", " of 2000", " of 1234567", " | next offset 9", " of 1234567 | next offset 9"]
+)
+@pytest.mark.parametrize("value", ["900101-1234567", "900101-5234567", "991231-1000000"])
+def test_a_registration_number_in_the_place_of_the_lines_read_is_found(
+    value: str, after: str
+) -> None:
+    text = f"@@ lines {value}{after} @@"
+    assert value in [text[f.start : f.end] for f in detect(text, PACKS)]
 
 
 @pytest.mark.parametrize(
@@ -491,11 +510,17 @@ def test_spaced_numbers_that_go_up_by_one_are_not_line_numbers(
     ]
 
 
-def test_such_numbers_are_found_before_a_word_too() -> None:
-    text = "900101  1234567입니다\n900102  1234568입니다"
+@pytest.mark.parametrize(
+    ("entity", "values"),
+    [
+        ("RRN", ["900101  1234567", "900102  1234568"]),
+        ("CARD", ["4111  1111  1111  1111", "4112  1111  1111  1110"]),
+    ],
+)
+def test_such_numbers_are_found_before_a_word_too(entity: str, values: list[str]) -> None:
+    text = "\n".join(f"{value}입니다" for value in values)
     assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [
-        ("RRN", "900101  1234567"),
-        ("RRN", "900102  1234568"),
+        (entity, value) for value in values
     ]
 
 
