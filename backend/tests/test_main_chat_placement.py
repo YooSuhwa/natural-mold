@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -20,6 +21,7 @@ from app.agent_runtime import moldy_budget
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.placed_context import PlacedRecall
 from app.async_tasks import results
+from app.chat_recovery.fence import current_run_fence, visible_main_messages
 from app.config import settings
 from app.conversation_runs.sources import SUBAGENT_RESULT
 from app.models.conversation_run import ConversationRun
@@ -292,6 +294,31 @@ async def test_a_branch_that_waits_for_approval_reads_on_after_it(
         assert WITHDRAWN not in str(body) and "숨길 답변" not in str(body)
     assert not misfit_thinking(main_chat.requests)
     assert {run.llm_path == "lease" for run in await main_chat.runs()} == {prepared}
+
+
+async def test_only_a_run_that_branches_reads_on_from_where_it_left_the_chat(
+    main_chat: MainChat, db: AsyncSession
+) -> None:
+    """A run that goes on after an approval names a checkpoint too, and reads the selected one."""
+    await main_chat.ask(KEPT)
+    await _withdraw(db, await main_chat.ask(WITHDRAWN))
+    await main_chat.ask(NEXT)
+    await main_chat.regenerate(NEXT)
+    selected = {message.id for message in await main_chat.stored()}
+    seen: list[frozenset[str] | None] = []
+
+    async def look() -> None:
+        fence = current_run_fence()
+        assert fence and fence.fork_source == "regenerate"
+        for run in (fence, replace(fence, fork_source=None)):
+            seen.append(await visible_main_messages(run))
+
+    main_chat.wire.meanwhile[len(main_chat.requests) + 1] = look
+    await main_chat.regenerate(NEXT)
+    branch = {message.id for message in await main_chat.stored()}
+    branching, other = seen
+    assert branching and branching & (branch - selected) and not branching & (selected - branch)
+    assert other and other & (selected - branch) and not other & (branch - selected)
 
 
 @pytest.mark.parametrize("prepared", [False, True])

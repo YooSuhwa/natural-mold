@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from itertools import pairwise
 
 import pytest
@@ -9,6 +10,8 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from app.agent_runtime.moldy_budget import (
     MainHistory,
     MainInputLimitExceeded,
+    TakenLength,
+    _sending,
     calculate,
     cap,
     estimate,
@@ -403,6 +406,25 @@ async def test_only_a_chat_that_the_model_finds_too_long_is_sent_again_shorter(
         await MainHistory().awrap_model_call(prompt(messages), refuse)
     assert [len(m) for m in sent] == lengths
     assert all(m[-1] is asked for m in sent)
+
+
+@pytest.mark.parametrize("last", [None, ValueError("bad tool")], ids=["answered", "failed"])
+async def test_what_was_sent_is_forgotten_once_the_call_ends(last):
+    """A protected chat reads it further inside, where a later call must not find an older one."""
+    length = TakenLength()
+    ends = [ContextOverflowError("too long"), last]
+    seen = []
+
+    async def call():
+        sending = _sending.get()
+        assert sending
+        seen.append(sending.shorter)
+        if error := ends.pop(0):
+            raise error
+
+    with pytest.raises(ValueError, match="bad tool") if last else nullcontext():
+        await length.send(call)
+    assert seen == [False, True] and _sending.get() is None
 
 
 def test_provider_overflow_is_not_a_local_limit_decision():

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
@@ -105,6 +105,17 @@ async def test_the_rest_of_the_saver_stays_closed(chats: Chats, other: str) -> N
     ctx = SessionTenant(TEST_TENANT_ID) if other == "context" else OWN
     with _prepared(fence, lease), reading, pytest.raises(HydrationDeniedError):
         await _open(chats.other if other == "chat" else chats.own, ctx)
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["read", "failed read"])
+async def test_the_chat_closes_again_after_the_read(chats: Chats, fails: bool) -> None:
+    with _prepared(chats.fence, chats.fence.run_id):
+        with suppress(LookupError), own_history():
+            assert await _open(chats.own)
+            if fails:
+                raise LookupError
+        with pytest.raises(HydrationDeniedError):
+            await _open(chats.own)
 
 
 async def test_a_direct_read_of_the_saver_stays_closed(chats: Chats) -> None:
