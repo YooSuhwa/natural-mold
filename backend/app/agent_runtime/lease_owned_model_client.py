@@ -143,6 +143,23 @@ class LeaseChatOpenAI(LeaseBoundChatModelMixin, ConversationCacheChatOpenAI):
     _lease_guard: LeaseSendGuard | None = PrivateAttr(default=None)
 
 
+def _cache_write_lengths(split: Any, total: int | None) -> Any:
+    """Carry the five-minute and one-hour split over to a later total that comes without one.
+
+    Claude takes one-hour blocks before five-minute ones, so writes that were added since belong
+    to five minutes unless every earlier write was kept for an hour.
+    """
+    if split is None or total is None:
+        return split
+    hour, five = split.ephemeral_1h_input_tokens or 0, split.ephemeral_5m_input_tokens or 0
+    if hour + five == total:
+        return split
+    hour = total if hour and not five else min(hour, total)
+    return split.model_copy(
+        update={"ephemeral_1h_input_tokens": hour, "ephemeral_5m_input_tokens": total - hour}
+    )
+
+
 class _AnthropicUsage(OptionalToolChoice, ChatAnthropic):
     """Carry forward optional inputs, then emit only the increase in cumulative usage."""
 
@@ -170,10 +187,11 @@ class _AnthropicUsage(OptionalToolChoice, ChatAnthropic):
                 )
                 if getattr(event.usage, key, None) is None
             }
-            if "cache_creation_input_tokens" in missing and not getattr(
-                event.usage, "cache_creation", None
-            ):
-                missing["cache_creation"] = getattr(self._previous, "cache_creation", None)
+            if not getattr(event.usage, "cache_creation", None):
+                missing["cache_creation"] = _cache_write_lengths(
+                    getattr(self._previous, "cache_creation", None),
+                    getattr(event.usage, "cache_creation_input_tokens", None),
+                )
             self._previous = event.usage.model_copy(update=missing)
             event = event.model_copy(update={"usage": self._previous})
 
