@@ -6,8 +6,11 @@ import re
 from collections.abc import Mapping
 from typing import Any, Final
 
-CLAUDE_VERSION: Final = re.compile(r"claude-(?:[a-z]+-)?(\d+)(?:[-.](\d{1,2}))?(?![\da-z])")
-CLAUDE_CURRENT: Final = re.compile(r"claude-(?!instant|v\d)[a-z]+|claude\D*$")
+CLAUDE_VERSION: Final = re.compile(
+    r"(?:claude(?:[-_ ][a-z]+)?|(?<![a-z\d])(?:opus|sonnet|haiku|fable|mythos))"
+    r"[-_ ]?(\d+)(?:[-_ .](\d{1,2}))?(?![\da-uw-z])"
+)
+CLAUDE_CURRENT: Final = re.compile(r"claude[-_ ](?!instant|v\d)[a-z]+|claude\D*$")
 
 
 def supports_forced_tool(model_name: str) -> bool:
@@ -18,7 +21,7 @@ def supports_forced_tool(model_name: str) -> bool:
     name without a version is an alias of the current model.
     """
     name = model_name.lower()
-    if "claude" not in name or "haiku" in name:
+    if "haiku" in name:
         return True
     version = CLAUDE_VERSION.search(name)
     if version is None:
