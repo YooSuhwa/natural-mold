@@ -22,6 +22,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import moldy_refused_calls, prepared_run_tool_inputs
 from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
@@ -283,6 +284,12 @@ def told(body: dict[str, Any]) -> str:
     return str([block["content"] for block in blocks])
 
 
+async def protect(db: AsyncSession, found: str) -> None:
+    policy = {"web_mode": "enforce", "on_detection": found}
+    await _publish_policy(db, ConversationGateConfig.model_validate(policy))
+    await db.commit()
+
+
 async def test_every_run_sends_the_same_tools_and_instructions(talk):
     (first,) = await talk.post("안녕하세요")
     stopped = await talk.post("매출은 얼마인가요?", [QUESTION])
@@ -350,16 +357,24 @@ async def test_a_shortened_chat_starts_the_same_before_and_after_a_result(talk, 
     assert delivered["messages"][0] == after["messages"][0] == start
 
 
-async def test_a_chat_goes_on_when_the_model_takes_less_than_its_saved_limit(talk):
+@pytest.mark.parametrize("found", [None, "redact", "block"])
+async def test_a_chat_goes_on_when_the_model_takes_less_than_its_saved_limit(talk, db, found):
+    if found:
+        await protect(db, found)
     for number in range(3):
         await talk.post(f"{number}번째 질문", [text("답변 " * 5000)])
     talk.wire.limit = 20_000
-    (sent,) = await talk.post("이어서 정리해 주세요", [text("정리했습니다.")])
+    read, sent = await talk.post(
+        "이어서 정리해 주세요", [tool_use("current_datetime", {})], [text("정리했습니다.")]
+    )
     assert talk.wire.refusals == 1
-    topics, question = sent["messages"]
-    assert "주제 발췌입니다" in str(topics) and "2번째 질문" in str(topics)
-    assert "이어서 정리해 주세요" in str(question)
+    for body in (read, sent):
+        topics, question, *_ = body["messages"]
+        assert "주제 발췌입니다" in str(topics) and "2번째 질문" in str(topics)
+        assert "이어서 정리해 주세요" in str(question)
     assert [m.text for m in (await talk.heads())[0][1]][-1] == "정리했습니다."
+    await talk.post("고마워요")
+    assert talk.wire.refusals == 2
 
 
 @contextmanager
@@ -438,8 +453,7 @@ async def test_an_answer_cut_off_with_fewer_tools_stops_and_can_be_asked_again(
 
 @pytest.mark.parametrize("found", ["redact", "block"])
 async def test_the_reasons_for_a_refusal_pass_the_privacy_checks(talk, db, found):
-    await _publish_policy(db, ConversationGateConfig(web_mode="enforce", on_detection=found))
-    await db.commit()
+    await protect(db, found)
     await talk.post("3분기 매출을 조사해 주세요")
     _, after = await talk.result([DRAFT_CALL], SAID)
     assert moldy_refused_calls.RESULT_TURN in told(after)

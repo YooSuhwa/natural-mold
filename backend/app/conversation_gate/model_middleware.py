@@ -35,6 +35,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from app.agent_runtime.message_ids import is_unnamed
+from app.agent_runtime.moldy_budget import TakenLength, is_main
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
 from app.agent_runtime.runtime.model_response_content import (
     has_cut_tool_call,
@@ -103,6 +104,10 @@ def irreversible_guard(guard: Guard) -> Guard:
     )
     run_guard.pseudonyms.scope = None
     return run_guard
+
+
+def _is_main(policy: GatePolicy, room: RoomExecutionContext | None, request: ModelRequest) -> bool:
+    return room is None and policy.surface == "web_chat" and is_main(request.tools)
 
 
 async def _check_blocks(guard: Guard | None, texts: list[str], stage: Stage) -> None:
@@ -280,6 +285,7 @@ class _TextHistory(AgentMiddleware):
         self.policy = policy
         self.blocks = blocks
         self.private_guard: Guard | None = blocks
+        self.length = TakenLength()
 
     @property
     def name(self) -> str:
@@ -294,7 +300,10 @@ class _TextHistory(AgentMiddleware):
         with delegated_input_scope(self.delegated):
             checked = await _request(self.policy, request, self.blocks, self.room)
         offered = {tool.name for tool in checked.tools if isinstance(tool, BaseTool)}
-        response = await handler(checked)
+        if _is_main(self.policy, self.room, request):
+            response = await self.length.send(lambda: handler(checked))
+        else:
+            response = await handler(checked)
         if isinstance(response, ExtendedModelResponse):
             if response.command is not None:
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
@@ -510,9 +519,9 @@ class _TextProvider(ModelRefusalMiddleware):
             for k, v in request.model_settings.items()
         ):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        from app.agent_runtime.moldy_budget import is_main, prepare, recheck
+        from app.agent_runtime.moldy_budget import prepare, recheck
 
-        main = self.room is None and self.policy.surface == "web_chat" and is_main(request.tools)
+        main = _is_main(self.policy, self.room, request)
         if main:
             request = await prepare(request)
         with delegated_input_scope(self.delegated):

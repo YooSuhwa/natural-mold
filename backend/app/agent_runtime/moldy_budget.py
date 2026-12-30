@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,6 +28,18 @@ class MainInputLimitMissing(ContextOverflowError):
 
 class MainInputLimitExceeded(ContextOverflowError):
     """The main request cannot fit within the reserved context window."""
+
+
+@dataclass
+class _Sending:
+    """One model call of the main chat, which may be sent a second time."""
+
+    shorter: bool
+    sent: ModelRequest | None = None
+    refusal: Exception | None = None
+
+
+_sending: ContextVar[_Sending | None] = ContextVar("moldy_main_sending", default=None)
 
 
 @dataclass(frozen=True)
@@ -244,7 +257,7 @@ def _with_materials(message: AnyMessage, suffix: str) -> AnyMessage:
     )
 
 
-async def prepare(request: ModelRequest, *, refused: bool = False) -> ModelRequest:
+async def prepare(request: ModelRequest) -> ModelRequest:
     from app.agent_runtime.moldy_platform import NAME, Boundary, PlatformRead
     from app.chat_recovery.fence import (
         ExecutionPermissionChanged,
@@ -293,8 +306,9 @@ async def prepare(request: ModelRequest, *, refused: bool = False) -> ModelReque
                 for m in asked
             ]
         )
+    sending = _sending.get() or _Sending(shorter=False)
     try:
-        selection = reduce_history(request, asked, refused=refused)
+        selection = reduce_history(request, asked, refused=sending.shorter)
     except ContextOverflowError:
         latest = current_inputs(request.messages)
         if (
@@ -311,6 +325,9 @@ async def prepare(request: ModelRequest, *, refused: bool = False) -> ModelReque
                         await tool.record(Boundary(0, (), overflow=True))
                         break
         raise
+    if sending.refusal and sending.sent and estimate(selection.request) >= estimate(sending.sent):
+        raise sending.refusal
+    sending.sent = selection.request
     verified = False
     if selection.topics and fence and fence.contract_version == 1:
         boundary = Boundary(selection.cutoff, selection.topics)
@@ -353,8 +370,39 @@ class MainProviderBudget(ToolResultBoundary):
         return await super().awrap_model_call(request, handler)
 
 
+class TakenLength:
+    """A model can take less than its saved limit. One that says so gets short requests for the
+    rest of the run: the topics and the latest turn.
+    """
+
+    def __init__(self) -> None:
+        self.short = False
+
+    async def send[T](self, call: Callable[[], Awaitable[T]]) -> T:
+        sending = _Sending(self.short)
+        token = _sending.set(sending)
+        try:
+            return await call()
+        except Exception as error:
+            if (
+                sending.shorter
+                or isinstance(error, (MainInputLimitMissing, MainInputLimitExceeded))
+                or classify(error).kind is not LLMErrorKind.CONTEXT
+            ):
+                raise
+            self.short = sending.shorter = True
+            sending.refusal = error
+            return await call()
+        finally:
+            _sending.reset(token)
+
+
 class MainHistory(AgentMiddleware):
     state_schema = SummarizationState
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.length = TakenLength()
 
     @property
     def name(self) -> str:
@@ -366,15 +414,7 @@ class MainHistory(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        sent = await prepare(request)
-        try:
-            return await handler(sent)
-        except Exception as error:
-            if isinstance(error, (MainInputLimitMissing, MainInputLimitExceeded)):
-                raise
-            if classify(error).kind is not LLMErrorKind.CONTEXT:
-                raise
-            shorter = await prepare(request, refused=True)
-            if estimate(shorter) >= estimate(sent):
-                raise
-            return await handler(shorter)
+        async def send() -> Any:
+            return await handler(await prepare(request))
+
+        return await self.length.send(send)
