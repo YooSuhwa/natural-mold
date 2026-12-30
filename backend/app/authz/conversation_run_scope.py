@@ -1,5 +1,6 @@
 """Run metadata and creation inherit the conversation's exact private boundary."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -54,6 +55,18 @@ def settled_chat_charge_predicate(conversation: Conversation) -> ColumnElement[b
         SpendEvent.org_id == TokenUsage.org_id,
         SpendEvent.user_id == TokenUsage.caller_user_id,
         SpendEvent.agent_id == TokenUsage.agent_id,
+        SpendEvent.settled_at.is_not(None),
+    )
+
+
+def settled_answer_charge_predicate(
+    conversation: Conversation, receipts: Collection[UUID]
+) -> ColumnElement[bool]:
+    return and_(
+        SpendEvent.tenant_id == conversation.tenant_id,
+        SpendEvent.org_id == conversation.org_id,
+        SpendEvent.user_id == conversation.user_id,
+        SpendEvent.event_id.in_(receipts),
         SpendEvent.settled_at.is_not(None),
     )
 

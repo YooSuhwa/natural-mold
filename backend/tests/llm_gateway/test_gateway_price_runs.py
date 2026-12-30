@@ -102,6 +102,16 @@ class Site:
             headers=ORIGIN,
         )
 
+    async def replace_model(self) -> None:
+        """Give the agent a cheaper model than the one that answered."""
+        async with TestSession() as db:
+            cheap = Model(provider="openai", model_name="cheap", display_name="싼 모델")
+            cheap.cost_per_input_token = cheap.cost_per_output_token = Decimal("0.0000001")
+            db.add(cheap)
+            await db.flush()
+            (await db.get_one(Agent, self.agent_id)).model_id = cheap.id
+            await db.commit()
+
     async def shown(self, text: str) -> str:
         """Everything that a reader can load afterwards, a shared link included."""
         async with TestSession() as db:
@@ -211,6 +221,7 @@ async def test_every_place_shows_the_same_price(
             else:
                 await site.api("/v1/runs/stream" if way == "api stream" else "/v1/runs/wait")
     assert gateway.streamed == [way in ("chat", "api stream")]
+    await site.replace_model()
     text = await site.shown(text)
     costs = {float(cost) for cost in re.findall(r'estimated_cost": ?([\d.e-]+)', text)}
     async with TestSession() as db:
