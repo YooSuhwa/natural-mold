@@ -178,47 +178,26 @@ def test_explicit_person_fields_are_consistent_across_korean_scans(
 
 
 @pytest.mark.parametrize(
-    "noun",
-    [
-        "분기",
-        "분기초",
-        "분기말",
-        "반기",
-        "반기말",
-        "당기",
-        "단기",
-        "초기",
-        "초기값",
-        "초기화",
-        "초안",
-        "매주",
-        "매수",
-        "회수",
-        "회기",
-        "산정",
-        "산식",
-        "외주",
-        "외화",
-        "토지",
-        "필지",
-        "촉진",
-        "충전",
-        "비전",
-        "표기",
-        "약관",
-        "약정",
-    ],
-)
-@pytest.mark.parametrize(
     "text",
     [
-        "요청한 {}의 매출과 비용 자료를 먼저 확인합니다.",
-        "사용자가 요청한 {}의 매출과 비용 자료를 먼저 확인합니다.",
-        "담당자는 {}를 확인하고 고객에게 {}에 관해 알립니다.",
+        "사용자가 요청한 분기의 매출과 비용 자료를 먼저 확인합니다.",
+        "담당자는 분기초와 분기말의 재고를 비교하고 고객에게 알립니다.",
+        "반기 실적은 표로 쓰고, 반기말에는 담당자가 당기와 단기 자산을 나눠 적습니다.",
+        "고객이 초기를 물으면 초기값과 초기화를 구분해 답합니다.",
+        "초안은 두 쪽을 넘기지 않고, 고객에게 보내기 전에 초안을 다시 읽습니다.",
+        "담당자는 매주 매수와 회수를 정리하고 회기가 끝나면 알립니다.",
+        "산정이 끝나면 산식을 함께 적어 담당자의 확인을 받습니다.",
+        "외주와 외화는 직원별로 적고, 표에서 토지와 필지를 뺍니다.",
+        "판매 촉진을 물으면 충전과 비전을 사용자에게 설명합니다.",
+        "직원 자료의 표기를 약관에 맞추고 약정은 그대로 둡니다.",
+        "분당 호출 한도를 넘으면 사용자에게 알립니다.",
+        "이 형식은 아직 모델에 보낼 수 없다고 고객에게 답합니다.",
+        "시트 이름: 분기\n분기의 매출을 담당자에게 보냅니다.",
+        "파일 이름은 초안\n컬럼 이름: 표기\n담당자는 표기를 통일합니다.",
     ],
 )
-def test_a_work_noun_that_opens_with_a_rare_surname_is_not_a_person(noun: str, text: str) -> None:
-    assert not detect(text.format(noun, noun), PACKS)
+def test_a_work_noun_that_opens_with_a_surname_is_not_a_person(text: str) -> None:
+    assert not detect(text, PACKS)
 
 
 @pytest.mark.parametrize(
@@ -231,7 +210,38 @@ def test_a_work_noun_that_opens_with_a_rare_surname_is_not_a_person(noun: str, t
         ("이름은 분기입니다.", "분기"),
         ("성명: 초안", "초안"),
         ("분기 씨에게 자료를 전달합니다.", "분기"),
+        ("담당자 표기에게 알립니다.", "표기"),
+        ("고객 반기의 연락처를 확인합니다.", "반기"),
+        ("이름은 표기로 등록해 주세요.", "표기"),
+        ("참석자: 김민수, 반기, 박서준", "반기"),
+        ("이름\t전화\n표기\t010-1234-5678", "표기"),
+        ("이름\t부서\n반기은\t영업", "반기"),
+        ("표기 010-1234-5678", "표기"),
+        ("반기 <reader@example.com>", "반기"),
+        ("반기를 어제 만났습니다.", "반기"),
+        ("표기은 님께 자료를 전달했습니다.", "표기"),
+        ("반기은 자료를 보냈습니다.", "반기"),
+        ("필지은 씨가 확인했습니다.", "필지"),
+        ("단기은, 당기은 참석", "당기"),
+        ("매주은 님께 전화해 주세요.", "매주"),
+        ("담당자 토지은", "토지은"),
+        ("초안이, 010-1234-5678", "초안"),
+        ("산정은 부장이 승인했습니다.", "산정"),
+        ("영업팀 산정은", "산정"),
+        ("산정은 이력서", "산정"),
+        ("시트 이름: 분기, 담당자: 표기은", "표기은"),
     ],
 )
 def test_a_name_that_looks_like_a_work_noun_is_still_a_person(text: str, name: str) -> None:
     assert ("PERSON", name) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
+
+
+def test_a_work_noun_after_a_name_label_is_hidden_only_there() -> None:
+    text = "이름: 분기\n분기의 매출을 담당자에게 보냅니다."
+    assert [(f.entity, f.start, f.end) for f in detect(text, PACKS)] == [("PERSON", 4, 6)]
+
+
+def test_a_name_that_reads_like_a_noun_and_a_particle_is_hidden_everywhere() -> None:
+    text = "참석자: 김민수, 산정은\n산정은 발표를 맡고 김민수는 기록합니다."
+    found = [f.start for f in detect(text, PACKS) if text.startswith("산정", f.start)]
+    assert found == [text.index("산정"), text.rindex("산정")]

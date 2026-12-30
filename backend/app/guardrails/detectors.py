@@ -47,6 +47,7 @@ from app.guardrails.ordinary_values import (
     open_list,
     ordinary_signature,
 )
+from app.guardrails.work_nouns import WORK_NOUNS, is_work_noun, work_noun_spans
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
 
 
@@ -593,58 +594,6 @@ def _ambiguous_assignee(match: re.Match[str]) -> bool:
     return particle not in ("에게", "께서")
 
 
-_RARE_SURNAME_NOUNS = frozenset(
-    {
-        "분기",
-        "분기초",
-        "분기말",
-        "반기",
-        "반기말",
-        "당기",
-        "단기",
-        "초기",
-        "초기값",
-        "초기화",
-        "초안",
-        "매주",
-        "매수",
-        "회수",
-        "회기",
-        "산정",
-        "산식",
-        "외주",
-        "외화",
-        "토지",
-        "필지",
-        "촉진",
-        "충전",
-        "비전",
-        "표기",
-        "약관",
-        "약정",
-    }
-)
-_NAMING_EVIDENCE = (
-    "pos:field_label",
-    "pos:title",
-    "pos:embedded_title",
-    "pos:age_gender_after",
-    "pattern:",
-)
-
-
-def _without_nouns(results: Sequence[DetectionResult], declared: set[str]) -> list[DetectionResult]:
-    """Drop everyday nouns that open with a rare surname, unless the text uses one as a name."""
-    named = declared | {
-        r.text for r in results if any(e.startswith(_NAMING_EVIDENCE) for e in r.evidence)
-    }
-    return [
-        r
-        for r in results
-        if r.label != "PERSON" or r.text not in _RARE_SURNAME_NOUNS or r.text in named
-    ]
-
-
 def _named_people(text: str) -> Iterable[Finding]:
     if not any(label in text for label in ("이름", "성명", "성함", "담당자")):
         return
@@ -656,7 +605,11 @@ def _named_people(text: str) -> Iterable[Finding]:
         prefix = surname_prefix_len(name)
         if not prefix or not 1 <= len(name) - prefix <= 2:
             continue
-        if name in _RARE_SURNAME_NOUNS and match["particle"]:
+        if (
+            name in WORK_NOUNS
+            and match["particle"]
+            and is_work_noun(text, match.start("name"), match.end("name"))
+        ):
             continue
         if _ambiguous_assignee(match):
             ambiguous.append((name, match.start("name")))
@@ -743,8 +696,6 @@ def _without_hash_digits(text: str, findings: list[Finding]) -> list[Finding]:
 
 
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
-    explicit = {hit.start: hit for hit in _named_people(text)} if pack == "kr" else {}
-    results = _without_nouns(results, {text[hit.start : hit.end] for hit in explicit.values()})
     weak_names = pack == "kr" and not any(cue in text for cue in _OUTPUT_NAME_CUES)
     document = pack == "kr" and _document_request(text, results)
     web_nouns = (
@@ -752,6 +703,7 @@ def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Fi
         if pack == "kr"
         else set()
     )
+    work_nouns = work_noun_spans(text, results)
     findings = [
         Finding(
             d.label,
@@ -759,7 +711,7 @@ def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Fi
             d.end,
             float(d.confidence),
             pack,
-            possible_non_name=_possible_non_name(text, d),
+            possible_non_name=_possible_non_name(text, d) or (d.start, d.end) in work_nouns,
             contextual_noun=_document_marker(text, d) or _purpose_modifier(text, d),
             single_work_term=pack == "kr" and len(results) == 1 and _work_term(text, d),
             web_conditional=pack == "kr" and _web_conditional(text, d),
@@ -768,7 +720,11 @@ def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Fi
             and ((d.start, d.end) in web_nouns or (weak_names and _weak_name(d))),
         )
         for d in results
+        if d.text == "도구" or d.label != "PERSON" or (d.start, d.end) not in work_nouns
     ]
+    if pack != "kr":
+        return findings
+    explicit = {hit.start: hit for hit in _named_people(text)}
     if not explicit:
         return findings
     return list(explicit.values()) + [
