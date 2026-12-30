@@ -23,8 +23,11 @@ from app.agent_runtime.runtime_policy import (
     runtime_policy_to_json,
 )
 from app.config import settings
+from app.conversation_runs import site
 from app.database import Base
+from app.jobs import registry
 from app.models.agent import Agent
+from app.models.approval_request import ApprovalRequest
 from app.models.conversation_goal import ConversationGoal
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -42,9 +45,11 @@ from tests.claude_chat import ClaudeChat, open_claude_chat, summarize_at
 from tests.claude_requests import Request, kept_thinking, misfit_thinking, rewritten, texts
 from tests.conftest import TestSession
 from tests.feature_setting_helpers import set_company_default
+from tests.test_approval_inbox import _url
 from tests.test_chat_steer_routes import steer_envelope
 from tests.test_conversation_run_queue_protocol import queued_turn
 from tests.test_conversations_router import completed_local_run as completed_local_run
+from tests.test_legacy_run_handoff import _run_worker
 from tests.test_memory_recall import _save
 
 SALES = "매출 단위를 알려 줘"
@@ -179,6 +184,31 @@ async def test_an_answer_written_again_that_waits_twice_for_approval(
         assert said[2] == COST
     assert not any("## 재생성 요청" in text for text in texts(chat.requests[4]))
     assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
+
+
+@pytest.mark.parametrize("by_worker", [False, True])
+async def test_an_answer_written_again_that_is_approved_from_the_approval_inbox(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, by_worker: bool
+) -> None:
+    await chat.ask(COST)
+    await chat.ask_before("current_datetime")
+    assert (await chat.regenerate(COST)).status == "interrupted"
+    async with TestSession() as db:
+        (row,) = (await db.scalars(select(ApprovalRequest))).all()
+    monkeypatch.setattr(registry, "_TYPES", dict(registry._TYPES))
+    monkeypatch.setattr(site, "_seen", {})
+    monkeypatch.setattr(settings, "chat_run_execution", "worker" if by_worker else "api")
+    worker = await _run_worker() if by_worker else None
+    choice = {"decisions": [{"type": "approve"}]}
+    sent = await chat.client.post(_url(row), json=choice)
+    assert sent.status_code == 200, sent.text
+    if worker:
+        assert await worker.run_once() == 1
+        await worker.drain()
+    assert (await chat.last_run()).status == "completed"
+
+    assert [_notes(request) for request in chat.requests] == [0, 0, 1, 1]
+    _changed_from(chat, 2)
 
 
 @pytest.mark.parametrize("known", ["nothing", "a lost answer"])
