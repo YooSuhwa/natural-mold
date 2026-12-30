@@ -182,7 +182,7 @@ async def test_physical_retry_requires_live_version_and_matching_worker(
     db: AsyncSession, selection: Selection
 ) -> None:
     room, policy, (v1, _), content, reads = selection
-    async with materials.room_materials(room, policy) as docs:
+    async with materials.room_materials(room, policy, ()) as docs:
         assert "Selected V1 material" in str(docs)
         await materials.recheck_material_bytes(db, room)
         await recheck_room_execution(db, room)
@@ -198,6 +198,33 @@ async def test_physical_retry_requires_live_version_and_matching_worker(
     assert reads == [v1.id] * 3
     with pytest.raises(GateRejected):
         await materials.recheck_locked_materials(db, room)
+
+
+async def test_a_file_kept_from_an_earlier_turn_is_checked_again_at_each_send(
+    db: AsyncSession, selection: Selection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    room, policy, (chosen, kept), content, _ = selection
+    earlier = AsyncMock(return_value=[("asked before", frozenset([kept.id]))])
+    monkeypatch.setattr(materials, "earlier_turn_files", earlier)
+    async with materials.room_materials(room, policy, ()) as docs:
+        assert [doc.question_id for doc in docs] == [None]
+    async with materials.room_materials(room, policy, {"asked before"}) as docs:
+        assert {doc.question_id: doc.selected for doc in docs} == {
+            None: True,
+            "asked before": False,
+        }
+        await recheck_room_execution(db, room)
+        await acquire_execution_proof(db, room)
+        await materials.recheck_material_bytes(db, room)
+        await materials.recheck_locked_materials(db, room)
+        kept.revoked_at = datetime.now(UTC)
+        await db.flush()
+        with pytest.raises(GateRejected):
+            await materials.recheck_locked_materials(db, room)
+        content[kept.id] = b"changed"
+        with pytest.raises(GateRejected):
+            await materials.recheck_material_bytes(db, room)
+    assert chosen.revoked_at is None
 
 
 async def test_existing_agent_pii_masks_material_input_with_company_filter_off(

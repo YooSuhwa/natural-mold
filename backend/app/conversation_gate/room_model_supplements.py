@@ -135,6 +135,29 @@ async def _verify_held(
             raise GateRejected(GateReason.INVALID_ADMISSION)
 
 
+async def told_supplements(
+    room: RoomExecutionContext, *, answered: frozenset[str]
+) -> list[tuple[str, HumanMessage]]:
+    """What earlier requests of this Room chat added, each with the answer it was sent for.
+
+    A later turn has a new assignment but the same chat, so its requests carry them too.
+    """
+    from app.conversation_gate.room_supplements import read_answered_room_supplements
+
+    if not answered:
+        return []
+    async with tenant_session(room) as db:
+        rows = await read_answered_room_supplements(db, room)
+    return [
+        (reply_id, HumanMessage(content=row.body))
+        for row in rows
+        if row.dispatched_run_id is not None and row.dispatched_model_call_id is not None
+        for reply_id in answered
+        if supplement_reply_digest(row.dispatched_run_id, row.dispatched_model_call_id, reply_id)
+        == row.confirmed_reply_digest
+    ]
+
+
 @asynccontextmanager
 async def room_supplements(
     room: RoomExecutionContext,

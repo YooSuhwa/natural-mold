@@ -8,7 +8,7 @@ bytes of the request before it.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 from uuid import UUID
@@ -95,21 +95,22 @@ def still_told[T](
     ]
 
 
+def in_front[T: AnyMessage](
+    messages: Iterable[T], placed: Mapping[str | None, Sequence[T]]
+) -> list[T]:
+    """``messages`` with the ``placed`` ones each in front of the message of that id."""
+    return [item for message in messages for item in (*placed.get(message.id, ()), message)]
+
+
 def put_back(
     request: ModelRequest, texts: Iterable[tuple[str | None, str]], name: str
 ) -> ModelRequest:
     """Each text in front of its question; the one of ``None`` right after the summary."""
-    at = dict(texts)
-    after_summary = at.pop(None, None)
+    at = {ident: [HumanMessage(content=text, name=name)] for ident, text in texts}
+    after_summary = at.pop(None, [])
     start = _summaries(request)
-    messages = list(request.messages[:start])
-    if after_summary is not None:
-        messages.append(HumanMessage(content=after_summary, name=name))
-    for message in request.messages[start:]:
-        if (text := at.get(message.id)) is not None:
-            messages.append(HumanMessage(content=text, name=name))
-        messages.append(message)
-    return request.override(messages=messages)
+    head, tail = request.messages[:start], request.messages[start:]
+    return request.override(messages=[*head, *after_summary, *in_front(tail, at)])
 
 
 class RootContextMiddleware(AgentMiddleware):
@@ -161,6 +162,7 @@ __all__ = [
     "PlacedRecall",
     "RootContextMiddleware",
     "current_question",
+    "in_front",
     "latest_question",
     "put_back",
     "still_told",

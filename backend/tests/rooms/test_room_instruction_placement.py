@@ -61,8 +61,8 @@ class RoomWork:
     wire: ChatWire
     versions: int = 0
 
-    async def instruct(self, words: str) -> None:
-        fields = {"text": words, "expectedVersion": self.versions}
+    async def instruct(self, words: str, **more: object) -> None:
+        fields = {"text": words, "expectedVersion": self.versions, **more}
         await self.send("room_instructions", **fields)
         self.versions += 1
 
@@ -71,12 +71,12 @@ class RoomWork:
         assert "http" not in receipt, receipt
         return receipt
 
-    async def ask(self, words: str) -> UUID:
+    async def ask(self, words: str, *, ends: str = "completed", **fields: object) -> UUID:
         agent = {"kind": "agent", "id": str(self.scene.agents[0].id)}
-        receipt = await self.send("room_post", text=words, recipientIds=[agent])
+        receipt = await self.send("room_post", text=words, recipientIds=[agent], **fields)
         ids = receipt["assignmentIds"]
         assert isinstance(ids, list)
-        return await self.run(UUID(str(ids[0])))
+        return await self.run(UUID(str(ids[0])), ends=ends)
 
     async def ask_for_opinions(self) -> UUID:
         """Both agents give their opinion; the attempt of the first one."""
@@ -105,7 +105,7 @@ class RoomWork:
         receipt = await self.send("room_followup", **fields)
         return await self.run(UUID(str(receipt["assignmentId"])))
 
-    async def run(self, attempt_id: UUID) -> UUID:
+    async def run(self, attempt_id: UUID, *, ends: str = "completed") -> UUID:
         async with TestSession() as db:
             delivery = await dispatch_room_assignment(db, attempt_id, authz=self.scene.authz)
             assert delivery.input_id
@@ -118,15 +118,18 @@ class RoomWork:
             )
             assert claim
             await db.commit()
-        self.wire.script = [[THINKING, text("답변")]]
-        await launch_claimed_input_here(delivery.input_id)
-        task = conversation_run_worker.get_run_task_registry().get(claim.run.id)
+        await self.finish(delivery.input_id, claim.run.id, ends=ends)
+        return attempt_id
+
+    async def finish(self, input_id: UUID, run_id: UUID, *, ends: str = "completed") -> None:
+        self.wire.script = self.wire.script or [[THINKING, text("답변")]]
+        await launch_claimed_input_here(input_id)
+        task = conversation_run_worker.get_run_task_registry().get(run_id)
         if task:
             await task
         async with TestSession() as db:
-            run = await db.get_one(ConversationRun, claim.run.id)
-            assert run.status == "completed", run.error_code
-        return attempt_id
+            run = await db.get_one(ConversationRun, run_id)
+            assert run.status == ends, run.error_code
 
     async def set_role(self, role: str) -> None:
         async with TestSession() as db:
@@ -166,6 +169,7 @@ async def work(
 ) -> AsyncIterator[RoomWork]:
     may = allow(
         ("can_edit_room", f"room:{scene.room.id}"),
+        ("can_revoke", f"room:{scene.room.id}"),
         ("can_use", f"llm_model:{scene.agents[0].model_id}"),
     )
     scene = replace(scene, authz=direct_work_authz(scene.room, scene.agents, extra=may))

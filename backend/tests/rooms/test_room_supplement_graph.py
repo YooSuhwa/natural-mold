@@ -65,6 +65,7 @@ def receiver(monkeypatch: pytest.MonkeyPatch) -> Receiver:
     monkeypatch.setattr(model_middleware, "tenant_session", lambda _: nullcontext(db))
     monkeypatch.setattr(room_followup_runtime, "register_followup_runtime", register)
     monkeypatch.setattr(room_model_materials, "room_materials", lambda *_: nullcontext([]))
+    monkeypatch.setattr(room_model_supplements, "told_supplements", AsyncMock(return_value=[]))
     return room, db, register
 
 

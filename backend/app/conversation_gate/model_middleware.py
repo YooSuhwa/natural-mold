@@ -42,6 +42,7 @@ from app.agent_runtime.runtime.model_response_content import (
     has_visible_ai_content,
     hit_output_limit,
 )
+from app.agent_runtime.runtime.placed_context import in_front
 from app.agent_runtime.runtime.tool_result_boundary import mark_tool_results
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -467,14 +468,31 @@ class _TextProvider(ModelRefusalMiddleware):
     ) -> ModelResponse:
         from app.conversation_gate.room_model_materials import room_materials, with_materials
 
-        async with room_materials(room, self.policy) as documents:
-            if documents and (self.material_guard is not None or self.legacy_input):
-                documents = await self._guard_materials(documents, request)
+        asked = {message.id for message in request.messages}
+        async with room_materials(room, self.policy, asked) as materials:
+            documents: dict[str | None, list[HumanMessage]] = {}
+            for item in materials:
+                told = item.documents
+                if self.material_guard is not None or self.legacy_input:
+                    check = self._guard_materials if item.selected else self._still_allowed
+                    told = await check(told, request)
+                documents.setdefault(item.question_id, []).extend(told)
             prompt = with_materials(request, documents)
             if supplements:
                 instructions = await self._guard_materials(list(supplements), request)
                 prompt = prompt.override(messages=[*prompt.messages, *instructions])
             return await self._send(prompt, handler, call_id=call_id)
+
+    async def _still_allowed(
+        self, documents: list[HumanMessage], request: ModelRequest
+    ) -> list[HumanMessage]:
+        """Texts of earlier requests as they were sent, or none once a rule refuses them."""
+        try:
+            return await self._guard_materials(documents, request)
+        except GateRejected as refused:
+            if refused.reason is not GateReason.POLICY_BLOCKED:
+                raise
+            return []
 
     async def _guard_materials(
         self, documents: list[HumanMessage], request: ModelRequest
@@ -615,6 +633,7 @@ class _RoomTextProvider(_TextProvider):
             confirm_supplement_reply,
             current_supplement_send,
             room_supplements,
+            told_supplements,
         )
 
         room = self.room
@@ -627,6 +646,10 @@ class _RoomTextProvider(_TextProvider):
         unused, self._unused = self._unused, None
         if unused is not None and unused[0] == step:
             send_id = unused[1].call_id
+        placed: dict[str | None, list[HumanMessage]] = {}
+        for reply_id, told in await told_supplements(room, answered=answered):
+            placed.setdefault(reply_id, []).extend(await self._still_allowed([told], request))
+        request = request.override(messages=in_front(request.messages, placed))
         async with room_supplements(room, self.policy, answered=answered, call_id=send_id) as rows:
             response = await self._room_send(
                 room, request, handler, supplements=rows, call_id=call_id

@@ -326,13 +326,12 @@ async def _admitted_bodies(
     return admitted
 
 
-async def earlier_instructions(
+async def earlier_turns(
     db: AsyncSession, context: RoomExecutionContext
-) -> tuple[tuple[str, str], ...]:
-    """What each earlier turn of this Room chat was told, with the id of its question.
+) -> list[tuple[RoomAssignment, str]]:
+    """Each earlier turn of this Room chat with the id of its question, the first one first.
 
-    Nothing extra is stored: an assignment keeps its instruction version and its input keeps
-    the id. A version that the current policy no longer admits is left out.
+    Nothing extra is stored: an assignment keeps what it was given and its input keeps the id.
     """
     from app.models.conversation_run_input import ConversationRunInput
     from app.models.room_work_execution import RoomDelivery
@@ -350,7 +349,20 @@ async def earlier_instructions(
         )
         .order_by(RoomAssignment.attempt_no)
     )
-    turns = rows.tuples().all()
+    return [
+        (attempt, str(cast(Any, payload["messages"])[0]["id"]))
+        for attempt, payload in rows.tuples()
+    ]
+
+
+async def earlier_instructions(
+    db: AsyncSession, context: RoomExecutionContext
+) -> tuple[tuple[str, str], ...]:
+    """What each earlier turn of this Room chat was told, with the id of its question.
+
+    A version that the current policy no longer admits is left out.
+    """
+    turns = await earlier_turns(db, context)
     if not turns:
         return ()
     bodies = await _admitted_bodies(
@@ -358,12 +370,12 @@ async def earlier_instructions(
     )
     directions = await _directions(db, context, [attempt for attempt, _ in turns])
     told: list[tuple[str, str]] = []
-    for attempt, payload in turns:
+    for attempt, question_id in turns:
         version_id = attempt.instruction_version_id
         if attempt.id not in directions or (version_id and version_id not in bodies):
             continue
         body = bodies[version_id] if version_id else None
         text = "\n\n".join(filter(None, (body, directions[attempt.id])))
         if text and text != (told[-1][1] if told else None):
-            told.append((str(cast(Any, payload["messages"])[0]["id"]), text))
+            told.append((question_id, text))
     return tuple(told)
