@@ -53,16 +53,21 @@ WORK_NOUNS = frozenset(
     }
 )
 
-_TAIL = r"의|도|만|까지|부터|보다|처럼"
+_TAIL = r"의|에(?:서|는|도|만)?|에서(?:는|도|만|의)|도|만|까지|부터|보다|처럼"
 _CLOSED_TAIL = re.compile(rf"(?:은|이|을|과|(?:으)?로|이(?:며|고|면|나|지만|라서|라면)|{_TAIL})?")
 _OPEN_TAIL = re.compile(rf"(?:는|가|를|와|로|며|고|면|나|지만|라서|라면|{_TAIL})?")
 _SUBJECT = ("은", "이", "가", "는")
 _HANGUL_RUN = re.compile(r"[가-힣]*")
 
-_NEVER_A_NAME = re.compile(r"별(?:로|의)?|마다|에(?:서|는|도|만)?|에서(?:는|도|만|의)")
-_SPACED_SURNAME = re.compile(r"(?<![가-힣A-Za-z0-9])([가-힣])[ \t]+\Z")
-_DETERMINERS = frozenset("이전한매당제두내위")
-_DETERMINED = ("현 분기", "현 반기", "표 형식")
+_NEVER_A_NAME = re.compile(r"별(?:로|의)?|마다")
+_WIDE_SPACE = re.compile(r"[^\S \t\r\n]")
+_SPACED_SURNAME = re.compile(
+    r"(?<![가-힣A-Za-z0-9])(?!(?<=[가-힣] )[시후] |(?<=[`\"'”’)\]])[은가을] )([가-힣]{1,2})[ \t]+\Z"
+)
+_DETERMINERS = frozenset("이매당제두내위")
+_DETERMINED = re.compile(
+    r"[전한] (?:분기[초말]?|반기말?|회기|도구)|현 [분반]기|표 형식|월 한도|빈 초안"
+)
 
 _NAME_LABEL = r"(?:이[ \t]?름|성[ \t]?명|성함|실명)(?:은|는|이|가)?[ \t]*(?:[:：=]\s*)?"
 _THING_LABEL = re.compile(
@@ -74,6 +79,7 @@ _ROLE = "|".join(
         FIELD_LABELS_NAME
         | {"고객", "담당자", "본인", "직원", "회원", "사용자", "작성자", "받는 분", "학생"}
         | {"계약자", "승인자", "예금주", "수령인", "매도인", "매수인", "임대인", "임차인", "저자"}
+        | {"책임자", "대표자", "발표자"}
         | {"지은이", "아들", "딸", "남편", "아내", "친구", "동생"},
         reverse=True,
     )
@@ -82,6 +88,7 @@ _NAMED_BEFORE = re.compile(
     rf"(?:{_NAME_LABEL}|(?:{_ROLE})(?:[ \t]*[:：=(]\s*|(?:으?로)?[ \t]+)"
     r"|(?<!\S)@|\d:\d\d[ \t]+)[\"'“‘(]?\Z"
 )
+_TOPIC_BEFORE = re.compile(rf"(?:{_ROLE})[은는이가][ \t]+[\"'“‘(]?\Z")
 _ITEM_START = re.compile(
     r"(?m)(?:\A|[\n\t|,、·/;:：(\[\"'“‘]|^[ \t]*(?:[-*•]|\d{1,3}[.)]))[ \t]*\Z"
 )
@@ -151,8 +158,8 @@ def _surname_before(text: str, left: int, start: int, end: int) -> bool:
     return bool(
         surname
         and surname[1] not in _DETERMINERS
-        and surname_prefix_len(surname[1])
-        and f"{surname[1]} {text[start:end]}" not in _DETERMINED
+        and (surname[1] == "좌" or surname_prefix_len(surname[1]) == len(surname[1]))
+        and not _DETERMINED.fullmatch(f"{surname[1]} {text[start:end]}")
     )
 
 
@@ -205,11 +212,15 @@ def is_work_noun(
         return False
     if tail:
         return _CLAUSE.match(text, stop) is not None
-    return not (_ITEM_END.match(text, stop) and _ITEM_START.search(text, left, start))
+    return not (
+        _ITEM_END.match(text, stop)
+        and (_ITEM_START.search(text, left, start) or _TOPIC_BEFORE.search(text, left, start))
+    )
 
 
 def work_noun_spans(text: str, results: Sequence[DetectionResult]) -> set[tuple[int, int]]:
     """Where the results take a work noun for a person that the text does not name."""
+    text = _WIDE_SPACE.sub(" ", text)
     nouns = [r for r in results if r.label == "PERSON" and r.text in WORK_NOUNS]
     people: set[int] = set()
     values: set[int] = set()

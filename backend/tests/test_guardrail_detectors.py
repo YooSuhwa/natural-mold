@@ -201,6 +201,10 @@ def test_explicit_person_fields_are_consistent_across_korean_scans(
         "당 분기와 두 초안은 위 형식을 따르고, 내 초안은 고객에게 보냅니다.",
         "담당자 분기별 매출표와 고객 분기마다 바뀐 한도를 정리합니다.",
         "기준일은 3월 31일이고 매출표의 합계는 담당자가 확인합니다.",
+        "전 분기말과 한 회기를 비교하고 전 반기는 고객에게 따로 알립니다.",
+        "작성 시 형식을 맞추고 저장 후 초안을 담당자에게 보냅니다.",
+        "월 한도를 넘거나 빈 초안이 남으면 고객에게 알립니다.",
+        "`render`가 모델을 부르고 '요약'은 초안에 넣어 고객에게 보냅니다.",
     ],
 )
 def test_a_work_noun_that_opens_with_a_surname_is_not_a_person(text: str) -> None:
@@ -248,10 +252,41 @@ def test_a_work_noun_that_opens_with_a_surname_is_not_a_person(text: str) -> Non
         ("성명\n초안", "초안"),
         ("010-1234-5678 산정", "산정"),
         ("대표 분기", "분기"),
+        ("담당자 표기에 대한 인사 평가를 적습니다.", "표기"),
+        ("이름: 표기에 대한 평가", "표기"),
+        ("담당자 표기에서 이서연으로 바꿉니다.", "표기"),
+        ("팀장 형식에 의하면 일정이 바뀌었습니다.", "형식"),
+        ("책임자 산정에 대한 평가를 적습니다.", "산정"),
+        ("박 형식에 대한 평가를 적습니다.", "형식"),
+        ("직원은 표기", "표기"),
+        ("승인자는 산정, 장소는 3층", "산정"),
+        ("전 형식이 보낸 메일을 전달합니다.", "형식"),
+        ("한 표기가 발표를 맡기로 했다.", "표기"),
+        ("남궁 형식이 보낸 메일을 전달합니다.", "형식"),
+        ("제갈 표기가 발표를 맡기로 했다.", "표기"),
+        ("좌 형식이 보낸 메일을 전달합니다.", "형식"),
+        ("시 형식이 보낸 메일을 전달합니다.", "형식"),
+        ("박\u00a0형식이 보낸 메일을 전달합니다.", "형식"),
+        ("박\u3000형식이 보낸 메일을 전달합니다.", "형식"),
+        ("담당자\u3000표기가 자료를 보냈습니다.", "표기"),
     ],
 )
 def test_a_name_that_looks_like_a_work_noun_is_still_a_person(text: str, name: str) -> None:
     assert ("PERSON", name) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
+
+
+@pytest.mark.parametrize(
+    ("text", "ordinary"),
+    [
+        ("한 도구를 두 번 부르고 고객에게 알립니다.", True),
+        ("전 도구와 비교해 고객에게 알립니다.", True),
+        ("강 도구가 고객에게 알립니다.", False),
+    ],
+)
+def test_a_tool_is_a_name_only_after_a_surname(text: str, ordinary: bool) -> None:
+    assert [(text[f.start : f.end], f.possible_non_name) for f in detect(text, PACKS)] == [
+        ("도구", ordinary)
+    ]
 
 
 def test_a_work_noun_after_a_name_label_is_hidden_only_there() -> None:
