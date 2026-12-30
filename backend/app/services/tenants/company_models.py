@@ -126,6 +126,10 @@ async def create_company_model(
     tenant = (await lock_for_write(mutation, tenant_id)).tenant
     orgs = await require_company_orgs(mutation.db, tenant.id, payload.allowed_org_ids)
     fields = payload.model_dump(exclude={"allowed_org_ids"})
+    if payload.context_window is None and payload.kind == "chat":
+        fields["context_window"] = model_service.known_input_limit(
+            payload.provider, payload.model_name
+        )
     model = Model(id=uuid4(), tenant_id=tenant.id, **fields)
     await _check_fields(mutation.db, tenant, model)
     mutation.db.add(model)

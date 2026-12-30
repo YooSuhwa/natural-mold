@@ -401,19 +401,20 @@ class PreparedRunResolver:
                 db, ReferenceScope(request.context, agent.id, run.conversation_id, run_id=run.id)
             )
         from app.agent_runtime.basic_tools import basic_tools_scope
-        from app.services.moldy_access_run import draft_mode
         from app.services.moldy_platform import authorized_source, read
 
+        meta = run.metadata_json or {}
+        notice = meta.get("moldy_main_view_v1") is True
+        main_shown = notice or meta.get("moldy_main_tools_v1") is True
         with basic_tools_scope(run.metadata_json):
             prepared = build_preparation_inputs(
                 PreparedRunSources(
-                    main_draft=draft_mode(run) is not None,
-                    main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True,
-                    main_tools=(run.metadata_json or {}).get("moldy_main_tools_v1") is True,
+                    main_draft=main_shown,
+                    main_proposals=main_shown,
+                    main_tools=main_shown,
                     main_read=read
                     if (
-                        (run.metadata_json or {}).get("moldy_platform_read")
-                        and authorized_source(run)
+                        (notice or meta.get("moldy_platform_read") and authorized_source(run))
                         and run.run_source == "CHAT"
                         and run.execution_contract_version == 1
                         and not (trigger or room or cfg.independent_job or cfg.goal_followup)

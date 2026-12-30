@@ -221,7 +221,7 @@ async def prepare_runtime_components_impl(
     before_builtin_helpers = len(langchain_tools)
     if (
         fence
-        and fence.main_tool_owner is not None
+        and (main_agent := fence.main_tool_owner or fence.main_view) is not None
         and fence.contract_version == 1
         and include_agent_memory_file
         and not is_trigger_mode
@@ -230,7 +230,7 @@ async def prepare_runtime_components_impl(
         and not cfg.goal_followup
         and not cfg.room_execution
         and not cfg.usage_root_agent_id
-        and cfg.agent_id == str(fence.main_tool_owner)
+        and cfg.agent_id == str(main_agent)
         and cfg.user_id == str(fence.tenant.user_id)
         and fence.matches_thread(cfg, run_id)
     ):
@@ -244,8 +244,8 @@ async def prepare_runtime_components_impl(
                 reader,
                 True,
                 cfg.tool_risk,
-                main_proposals=fence.main_proposals,
-                main_draft=fence.main_draft is not None,
+                main_proposals=True,
+                main_draft=True,
             )
             if any(origin.name == NAME for origin in available):
                 system_prompt += "\n\n" + PROMPT

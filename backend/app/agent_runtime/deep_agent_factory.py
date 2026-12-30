@@ -384,6 +384,9 @@ def build_agent_impl(
 
     fence = current_run_fence()
     approval_step = approval_step or bool(fence and fence.approval_step)
+    refuses_all = bool(fence and fence.result_notice)
+    if refuses_all:
+        tool_approval = None
     conversation_gate = current_model_build_policy()
     if (
         guard is not None
@@ -537,6 +540,8 @@ def build_agent_impl(
                 middleware=list(compatible_middleware),
                 subagents=compatible_subagents,
             )
+    if refuses_all:
+        interrupt_on = None
     if main and unattended is None:
         from app.agent_runtime.moldy_draft_tool import apply_access
 

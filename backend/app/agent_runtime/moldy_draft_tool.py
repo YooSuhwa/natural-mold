@@ -173,6 +173,14 @@ def apply_access(
 ) -> dict[str, Any] | bool | None:
     fence = current_run_fence()
     if (
+        fence
+        and fence.main_tool_owner
+        and fence.main_draft is None
+        and isinstance(interrupts, dict)
+        and any(type(t) is DraftTool for t in tools)
+    ):
+        return {name: value for name, value in interrupts.items() if name != DRAFT}
+    if (
         not fence
         or fence.main_draft != "full"
         or not fence.main_tool_owner

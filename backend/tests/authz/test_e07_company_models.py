@@ -64,6 +64,19 @@ async def test_admin_creates_a_designated_company_model(
     assert await model_service.resolve_model(db, "사내 Qwen", strict=True) is None
 
 
+async def test_a_company_model_gets_the_known_input_limit_only_when_none_is_typed(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    monkeypatch.setattr(model_service, "known_input_limit", lambda provider, name: 200_000)
+    for typed, saved in ((None, 200_000), (50_000, 50_000)):
+        body = {**NEW, "model_name": f"qwen-{typed}", "context_window": typed}
+        created = await client.post(MODELS, json=body)
+        assert created.status_code == 201, created.text
+        row = await db.get_one(Model, UUID(created.json()["id"]))
+        assert row.context_window == saved
+
+
 async def test_platform_models_only_take_a_designation(
     client: AsyncClient, db: AsyncSession
 ) -> None:

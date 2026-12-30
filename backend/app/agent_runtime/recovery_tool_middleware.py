@@ -209,9 +209,9 @@ class RecoveryToolMiddleware(AgentMiddleware):
     ) -> Any:
         fence = _require_fence()
         await _require_owner(fence)
-        if fence.result_notice is not None:
+        if fence.result_notice is not None and fence.main_view is None:
             request = request.override(tools=[], tool_choice=None)
-        elif fence.main_access and fence.main_tool_owner:
+        elif fence.main_view or (fence.main_access and fence.main_tool_owner):
             from app.agent_runtime.moldy_draft_tool import for_model
 
             projected = for_model(request)
@@ -232,7 +232,12 @@ class RecoveryToolMiddleware(AgentMiddleware):
     ) -> ToolMessage | Command:
         fence = _require_fence()
         if fence.result_notice is not None:
-            raise ToolRecoveryBlocked("tool_receipt_conflict")
+            return ToolMessage(
+                name=request.tool_call.get("name"),
+                tool_call_id=str(request.tool_call.get("id") or ""),
+                status="error",
+                content='{"unavailable":true}',
+            )
         from app.agent_runtime.moldy_access import denial
 
         if denied := await denial(request):
