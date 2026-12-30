@@ -10,7 +10,10 @@ CLAUDE_VERSION: Final = re.compile(
     r"(?:claude(?:[-_ ][a-z]+)?|(?<![a-z\d])(?:opus|sonnet|haiku|fable|mythos))"
     r"[-_ ]?(\d+)(?:[-_ .](\d{1,2}))?(?![\da-uw-z])"
 )
-CLAUDE_CURRENT: Final = re.compile(r"claude[-_ ](?!instant|v\d)[a-z]+|claude\D*$")
+CLAUDE_CURRENT: Final = re.compile(
+    r"claude[-_ ](?!instant|v\d)[a-z]+|claude\D*$"
+    r"|(?<![^/])(?:opus|sonnet|haiku|fable|mythos)(?![-_]mt)(?:[-_ :][a-z]+)*(?:\[1m\])?$"
+)
 
 
 def supports_forced_tool(model_name: str) -> bool:
