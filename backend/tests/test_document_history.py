@@ -312,6 +312,23 @@ async def test_a_file_that_was_left_out_and_is_sent_again(tmp_path):
     assert (await chat.send(window=40_000))[: len(sent)] == sent
 
 
+async def test_the_files_of_one_question_stay_when_they_do_not_fit_together(tmp_path):
+    names = ("old", "left", "right")
+    old, left, right = (
+        _file(tmp_path, f"{name}.txt", "text/plain", f"{name}-BODY\n{_lines(700)}".encode())
+        for name in names
+    )
+    chat = Chat(old, left, right)
+    chat.ask("하나", _ref(old, "text"))
+    assert "(partial)" not in (await chat.send(window=40_000))[0]
+    chat.messages.append(AIMessage("답"))
+    chat.ask("둘을 비교해 줘", _ref(left, "text"), _ref(right, "text"))
+    sent = await chat.send(window=40_000)
+    assert "[doc1: left out" in sent[0] and "left out" not in sent[-1]
+    assert "left-BODY" in sent[-1] and "right-BODY" in sent[-1]
+    assert sent[-1].count("(partial)") == 2
+
+
 async def test_a_file_from_another_chat_and_the_loss_of_its_permission(tmp_path):
     pages = [f"BODY-{page} " + "A" * 1500 for page in range(1, 9)]
     shared = _pinned(tmp_path, "shared.pdf", "application/pdf", _pdf(*pages))
@@ -376,3 +393,20 @@ async def test_a_file_that_comes_after_a_summary_gets_the_next_number(tmp_path):
     summary = HumanMessage("요약", additional_kwargs={"lc_source": "summarization"})
     sent = await chat.send(request=[summary, *chat.messages[-1:]])
     assert "[doc3] 2.txt" in sent[-1] and sent[0] == json.dumps("요약", ensure_ascii=False)
+
+
+async def test_what_was_read_stays_when_the_turn_of_its_file_was_summarized(tmp_path):
+    note = _pinned(tmp_path, "note.txt", "text/plain", b"BODY-1\nBODY-2\n")
+    chat = Chat(note)
+    chat.ask("읽어 줘", _ref(note, "text"))
+    await chat.send()
+    await chat.look("read_document", first=2, last=2)
+    chat.messages.append(AIMessage("답"))
+    chat.ask("고마워")
+    summary = HumanMessage("요약", additional_kwargs={"lc_source": "summarization"})
+    request = [summary, *chat.messages[1:]]
+    sent = await chat.send(request=request)
+    assert "BODY-2" in sent[2] and "BODY-1" not in str(sent)
+
+    chat.files.clear()
+    assert "document result unavailable" in (await chat.send(again=True, request=request))[2]

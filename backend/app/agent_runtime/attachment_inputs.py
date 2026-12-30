@@ -615,9 +615,10 @@ class AttachmentInputMiddleware(AgentMiddleware):
         self._documents.number(request)
         await self._load_new_files(request)
         request = self._project_history(request)
+        lookups = self._documents.looked_up(request)
         looked_up = {
             key: ref
-            for key, ref in self._documents.looked_up(request).items()
+            for key, ref in lookups.items()
             if (file := self._files.get(key)) and not file.superseded
         }
         image_text = self._documents.inputs.image_text
@@ -715,7 +716,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
         }
         self._documents.restricted = issues | set(self._skipped)
         expanded = await asyncio.to_thread(self._expand, request, descriptions, latest)
-        if expanded is None and looked_up:
+        if expanded is None and lookups:
             expanded = list(request.messages)
         issues.update(self._pdf_gaps)
         self._documents.restricted.update(self._pdf_gaps)
