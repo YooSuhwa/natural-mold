@@ -15,6 +15,7 @@ from app.schemas.conversation_graph_input import PRIVATE_STEER_CHANNELS
 
 REDACTED_MEMORY_FIELD: Final = "<redacted>"
 REDACTED_SENSITIVE_FIELD: Final = "<redacted>"
+_PRIVATE_KEYS: Final = PRIVATE_STEER_CHANNELS | {"moldy_cost_usd_e8"}
 
 SAFE_TOKEN_METRIC_KEYS: Final = frozenset(
     {
@@ -219,7 +220,7 @@ def _mask_values_recursive(data: Any, secrets: tuple[str, ...]) -> Any:
                 else key
             ): _mask_values_recursive(value, secrets)
             for key, value in data.items()
-            if key not in PRIVATE_STEER_CHANNELS
+            if key not in _PRIVATE_KEYS
         }
     if isinstance(data, Sequence) and not isinstance(data, str | bytes | bytearray):
         return [_mask_values_recursive(item, secrets) for item in data]
@@ -237,7 +238,7 @@ def _redact_sensitive_keys(data: Any, *, drop_private_channels: bool = True) -> 
                 else _redact_sensitive_keys(value, drop_private_channels=drop_private_channels)
             )
             for shown, (key, value) in zip(shown_names(data), data.items(), strict=True)
-            if not (drop_private_channels and key in PRIVATE_STEER_CHANNELS)
+            if not (drop_private_channels and key in _PRIVATE_KEYS)
         }
     if isinstance(data, Sequence) and not isinstance(data, str | bytes | bytearray):
         return [

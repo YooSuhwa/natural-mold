@@ -23,7 +23,11 @@ from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.errors import NodeCancelledError
 
-from app.agent_runtime.gateway_cost import GatewayReceipt, capture_gateway_cost
+from app.agent_runtime.gateway_cost import (
+    GatewayReceipt,
+    capture_gateway_cost,
+    keep_gateway_cost,
+)
 from app.agent_runtime.lease_bound_model import LeaseSendGuard, _aclose
 from app.agent_runtime.runtime.model_refusal import refusal_in_message, resending_refused_request
 from app.agent_runtime.stream_retry_authority import current_model_attempt
@@ -436,6 +440,8 @@ class GatewayGuard(LeaseSendGuard):
                             usage is None or usage.provider_cost is None
                         ):
                             usage = replace(usage or Usage(), provider_cost=receipt.cost)
+                            if isinstance(result, ChatResult) and result.generations:
+                                keep_gateway_cost(result.generations[0].message, str(receipt.cost))
                         outcome = Outcome(
                             "success", _answered_by(usage, receipt), latency_ms=latency
                         )

@@ -11,7 +11,11 @@ from typing import Any, Required, TypedDict, TypeGuard
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
-from app.agent_runtime.protocol_usage_normalization import cache_writes, estimated_usage_cost
+from app.agent_runtime.protocol_usage_normalization import (
+    cache_writes,
+    estimated_usage_cost,
+    usage_mapping,
+)
 from app.schemas.conversation import MessageResponse, TokenUsageBreakdown
 from app.schemas.conversation_graph_input import agent_inbox_metadata, public_steer_metadata
 from app.schemas.conversation_refs import JsonValue
@@ -234,9 +238,11 @@ def extract_usage_breakdown(
     LangChain 1.x에서 cache 토큰을 모두 포함한 총 input이므로, ``InputRate``가
     아는 캐시 단가로 읽기와 쓰기를 따로 계산해 하루 합계와 맞춘다.
     """
-    meta = getattr(msg, "usage_metadata", None)
-    if not meta:
+    reported = getattr(msg, "usage_metadata", None)
+    if not reported:
         return None
+    metadata = getattr(msg, "response_metadata", None)
+    meta = usage_mapping({"usage_metadata": reported, "response_metadata": metadata}) or reported
     input_details = meta.get("input_token_details") or {}
     prompt = int(meta.get("input_tokens", 0))
     completion = int(meta.get("output_tokens", 0))

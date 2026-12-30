@@ -14,6 +14,7 @@ from typing import Any, Final
 import httpx2
 import openai
 from langchain_core.language_models import LanguageModelInput
+from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI
 from langchain_openai.chat_models.base import OpenAIContextOverflowError
@@ -92,12 +93,19 @@ def _price(value: object) -> Decimal | None:
     return None
 
 
-def _preserve_cost(message: object, raw: object) -> None:
+def keep_gateway_cost(message: object, value: object) -> None:
+    """LangChain's stream drops a key of ours from the usage but not from the response metadata."""
     usage = getattr(message, "usage_metadata", None)
-    if isinstance(usage, dict) and isinstance(raw, dict):
-        cost = _price(raw.get("cost"))
-        if cost is not None:
-            usage["moldy_cost_usd_e8"] = int(cost * 100_000_000)
+    cost = _price(value)
+    if isinstance(message, AIMessage) and isinstance(usage, dict) and cost is not None:
+        amount = {"moldy_cost_usd_e8": int(cost * 100_000_000)}
+        usage.update(amount)
+        message.response_metadata = {**message.response_metadata, **amount}
+
+
+def _preserve_cost(message: object, raw: object) -> None:
+    if isinstance(raw, dict):
+        keep_gateway_cost(message, raw.get("cost"))
 
 
 @contextmanager

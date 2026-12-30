@@ -173,6 +173,18 @@ def usage_candidate_from_mapping(
 
 
 def usage_mapping(message: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The usage of a message with the gateway's price, which a stream keeps beside it."""
+    usage = _reported_usage(message)
+    if usage is None or usage.get("moldy_cost_usd_e8") is not None:
+        return usage
+    for name in ("response_metadata", "metadata"):
+        cost = _mapping_value(message.get(name)).get("moldy_cost_usd_e8")
+        if cost is not None:
+            return {**usage, "moldy_cost_usd_e8": cost}
+    return usage
+
+
+def _reported_usage(message: Mapping[str, Any]) -> Mapping[str, Any] | None:
     metadata = message.get("usage_metadata")
     if isinstance(metadata, Mapping):
         return metadata

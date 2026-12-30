@@ -35,9 +35,11 @@ from app.models.spend_event import SpendEvent
 from app.services.chat.usage import _resolve_agent_model_pricing
 from tests import anthropic_wire
 from tests.anthropic_wire import AnthropicWire, direct_claude, text
+from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession, make_model
 from tests.llm_gateway.fakes import Provider, frame, model, route
+from tests.llm_gateway.test_gateway_answers import GATEWAY, _stream
 from tests.llm_gateway.test_send_authorization import running as running
 
 PRICES: dict[str, Decimal | None] = {
@@ -166,6 +168,28 @@ async def test_the_price_that_a_gateway_reports_comes_first(
 ) -> None:
     message = _answer(FIVE_MINUTES, moldy_cost_usd_e8=123_000)
     _everywhere(await _prices(message, _model(prices)), 0.00123)
+
+
+async def test_a_run_shows_the_price_that_a_gateway_reports_at_the_end_of_a_stream() -> None:
+    message = _answer(FIVE_MINUTES)
+    message.response_metadata = {"moldy_cost_usd_e8": 123_000}
+    prices = await _prices(message, _model())
+    del prices["daily total"]
+    _everywhere(prices, 0.00123)
+
+
+async def test_a_streamed_call_outside_the_ledger_is_charged_what_the_gateway_reports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    usage = {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14, "cost": 0.0123}
+    billed = frame() | {"choices": [], "usage": usage}
+    callback = SpendCallback(_config(_model()), {}, RunMetricsAccumulator(started_at=None))
+    with one_wire_for_both_paths(monkeypatch, lambda _: _stream(frame("답"), billed)):
+        async with model_for(False, "openai_compatible", GATEWAY) as chat:
+            stream = await chat.astream_events("질문", {"callbacks": [callback]}, version="v3")
+            assert await stream.text == "답"
+    [charge] = callback.sink["_model_charges"].values()
+    assert charge.cost_usd == 0.0123
 
 
 @pytest.mark.parametrize("details", [FIVE_MINUTES, ONE_HOUR], ids=["five minutes", "one hour"])
