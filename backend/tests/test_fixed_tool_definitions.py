@@ -31,7 +31,7 @@ from tests.claude_chat import ClaudeChat
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.test_conversations_router import completed_local_run as completed_local_run
-from tests.test_request_prefix_chats import COST, RATE, SALES, _changed_from
+from tests.test_request_prefix_chats import COST, RATE, SALES, _changed_from, _use_prepared_runs
 from tests.test_request_prefix_chats import chat as chat
 
 OWNER: dict[str, Any] = {
@@ -177,6 +177,16 @@ async def test_a_room_gets_no_stand_in_for_a_built_in_tool(db: AsyncSession, car
     [item] = skipped
     assert item["resource"]["type"] == "tool"
     assert requirements.SUBSTITUTE_KEY not in item
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+async def test_the_tools_are_listed_by_name(chat: ClaudeChat, prepared: bool) -> None:
+    if prepared:
+        await _use_prepared_runs(chat)
+    await chat.ask(SALES)
+
+    given = ["ask_user", "calculator", "current_datetime", "resolve_relative_date"]
+    assert [name for name in _tools(chat.requests[0]) if name in given] == given
 
 
 async def test_the_skills_are_listed_by_name(db: AsyncSession) -> None:
