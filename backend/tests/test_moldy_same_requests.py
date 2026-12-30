@@ -1,7 +1,8 @@
 """Every run of the main chat sends the same tools and questions, and refuses what it cannot do."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -25,6 +26,7 @@ from app.agent_runtime.moldy_platform import tool as platform_tool
 from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
 from app.chat_recovery.fence import RunFence, claim_run_owner, fence_for_run, run_fence_scope
 from app.exceptions import AppError
+from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -95,7 +97,9 @@ class Main:
         linked = await self.client.post(URL, json=await decide(self.client, body))
         assert linked.status_code == 200, linked.text
 
-    async def ask(self, content: str, *, chosen=False, referred=False) -> tuple[str, RunFence]:
+    async def ask(
+        self, content: str, *, chosen=False, referred=False, also: Sequence[dict] = ()
+    ) -> tuple[str, RunFence]:
         """Start the next question of this chat and return its message id and owner."""
         db, cid, agent = self.db, self.parent.conversation_id, self.parent.agent_id
         assert agent
@@ -104,7 +108,7 @@ class Main:
             scope = ResourceContextScope(CTX, agent, cid)
             frozen = await ChatResourceContextResolver(db, scope).resolve(
                 ChatResourceContextRequest.model_validate(
-                    {"resources": [{"kind": "skill", "id": self.skill, "label": "memo"}]}
+                    {"resources": [{"kind": "skill", "id": self.skill, "label": "memo"}, *also]}
                 )
             )
             payload = apply_frozen_resource_context(payload, frozen)
@@ -345,6 +349,61 @@ async def test_an_unlinked_reference_is_left_out_without_stopping_the_chat(chat)
     ]
     assert "한글 메모" in (await sent(fence, *history))[0].content
     await chat.db.delete((await chat.db.scalars(select(AgentSkillLink))).one())
+    await chat.db.commit()
+    assert await sent(fence, *history) == history
+
+
+async def test_a_question_with_one_unlinked_reference_among_others_is_left_out(chat, monkeypatch):
+    monkeypatch.setattr("app.agent_runtime.checkpointer._checkpointer", InMemorySaver())
+    await chat.link()
+    agent = await chat.db.get_one(Agent, chat.parent.agent_id)
+    other = Conversation(
+        agent_id=agent.id,
+        user_id=CTX.user_id,
+        org_id=CTX.org_id,
+        tenant_id=CTX.tenant_id,
+        agent_name_snapshot=agent.name,
+        title="수국 관찰 달력",
+        last_activity_at=datetime.now(UTC),
+    )
+    chat.db.add(other)
+    await chat.db.flush()
+    both = {"kind": "conversation", "id": str(other.id)}
+    history = []
+    for words, more in (("무엇을 할 수 있나요?", ()), ("둘을 비교해 주세요", (both,))):
+        key, fence = await chat.ask(words, referred=True, also=more)
+        await chat.finish(fence)
+        history += [HumanMessage(id=key, content=words), AIMessage("답변")]
+    last, fence = await chat.ask("고마워요")
+    history.append(HumanMessage(id=last, content="고마워요"))
+    one, _, two, *_ = await sent(fence, *history)
+    assert "한글 메모" in one.content and "수국 관찰 달력" in two.content
+    await chat.db.delete((await chat.db.scalars(select(AgentSkillLink))).one())
+    await chat.db.commit()
+    assert await sent(fence, *history) == history
+
+
+@pytest.mark.parametrize("changed", ["owner", "run", "kind of run"])
+async def test_a_reference_is_read_only_from_the_question_and_run_that_sent_it(chat, changed):
+    await chat.link()
+    first, fence = await chat.ask("무엇을 할 수 있나요?", referred=True)
+    await chat.finish(fence)
+    asked = await chat.db.get_one(ConversationRun, fence.run_id)
+    second, fence = await chat.ask("고마워요")
+    history = [
+        HumanMessage(id=first, content="무엇을 할 수 있나요?"),
+        AIMessage("답변"),
+        HumanMessage(id=second, content="고마워요"),
+    ]
+    assert "한글 메모" in (await sent(fence, *history))[0].content
+    if changed == "owner":
+        (await chat.db.get_one(ConversationRunInput, UUID(first))).user_id = uuid4()
+    elif changed == "run":
+        kept = asked.metadata_json
+        pin = {**kept["moldy_turn_references"], "origin_id": str(chat.parent.id)}
+        asked.metadata_json = {**kept, "moldy_turn_references": pin}
+    else:
+        asked.run_source = "WORKFLOW"
     await chat.db.commit()
     assert await sent(fence, *history) == history
 
