@@ -8,7 +8,7 @@ from app.agent_runtime.tool_failures import stop_if_unconfirmed
 from app.chat_recovery.review_dispatch import settled_failure
 from app.tool_gateway.contracts import ToolResult
 
-_REFUSED = {
+REFUSED = {
     "approval_required": "이 도구는 실행하기 전에 사용자의 승인이 필요합니다.",
     "approval_unavailable": "이번 호출에 쓸 수 있는 승인이 없습니다. 다시 요청해 주세요.",
     "tool_rate_limited": "이 도구의 분당 호출 한도에 도달했습니다. 다음 분에 다시 시도해 주세요.",
@@ -27,7 +27,7 @@ _REFUSED = {
 def refused(reason: str, content: str | None = None) -> ToolResult:
     return ToolResult(
         "refused",
-        content or _REFUSED.get(reason, "이 도구를 사용할 수 없어 요청을 보내지 않았습니다."),
+        content or REFUSED.get(reason, "이 도구를 사용할 수 없어 요청을 보내지 않았습니다."),
         reason=reason,
     )
 

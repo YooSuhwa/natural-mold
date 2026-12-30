@@ -32,6 +32,7 @@ from app.guardrails.middleware import Guard
 from app.guardrails.pseudonyms import Pseudonyms
 from app.guardrails.rules import Rule, RuleSet
 from app.schemas.conversation_graph_input import CHECKPOINT_BLOCK_MARKER, INBOX_INPUT_MARKER
+from app.tool_gateway.results import REFUSED, failure_message, refused
 
 EMAIL = "fixture.privacy@example.org"
 POLICY = GatePolicy(uuid4(), "enforce", prohibit_original=True)
@@ -967,3 +968,83 @@ async def test_a_quarter_in_the_instructions_is_not_a_person(action: Any) -> Non
     graph = _build_agent(model, [], prompt, conversation_gate=policy)
     await graph.ainvoke({"messages": [HumanMessage(id="q", content="안녕하세요.")]}, _config())
     assert prompt in str(model.seen[0][0].content)
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_a_file_that_the_model_cannot_open_does_not_stop_a_protected_question(
+    tmp_path: Any, action: Any
+) -> None:
+    from app.agent_runtime.attachment_inputs import (
+        ATTACHMENT_REFS_KEY,
+        AttachmentFile,
+        AttachmentInputMiddleware,
+        AttachmentInputs,
+        attachment_form,
+        attachment_ref,
+    )
+
+    path = tmp_path / "logo.svg"
+    path.write_text("<svg/>")
+    file = AttachmentFile(str(uuid4()), "logo.svg", "image/svg+xml", path)
+    ref = attachment_ref(
+        attachment_id=file.id,
+        filename=file.filename,
+        mime_type=file.mime_type,
+        form=attachment_form(file.mime_type, supports_vision=True),
+    )
+    model = _RecordingModel(responses=[AIMessage(content="done")])
+    graph = _build_agent(
+        model,
+        [],
+        "System",
+        middleware=[AttachmentInputMiddleware(AttachmentInputs({file.id: file}, True))],
+        conversation_gate=replace(POLICY, surface="web_chat", action=action),
+    )
+    question = HumanMessage(id="q", content="read", additional_kwargs={ATTACHMENT_REFS_KEY: [ref]})
+    state = await graph.ainvoke({"messages": [question]}, _config())
+    assert state["messages"][-1].content == "done"
+    told = str(model.seen[0][-1].content)
+    assert "logo.svg" in told and "image/svg+xml" in told
+    assert PLACEHOLDER not in told and "[이름]" not in told
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+@pytest.mark.parametrize("reason", [*REFUSED, "a reason without its own sentence"])
+async def test_a_refused_tool_call_reads_the_same_in_a_protected_chat(
+    action: Any, reason: str
+) -> None:
+    @tool
+    async def look_up(runtime: ToolRuntime) -> Any:
+        """Look up a public fact."""
+        return failure_message(refused(reason), "look_up", runtime.tool_call_id)
+
+    model = _RecordingModel(responses=[_step("look_up", "look-up"), AIMessage(content="done")])
+    graph = _build_agent(
+        model,
+        [look_up],
+        "System",
+        conversation_gate=replace(POLICY, surface="web_chat", action=action),
+        checkpointer=InMemorySaver(),
+    )
+    state = await graph.ainvoke({"messages": [HumanMessage(id="q", content="go")]}, _config())
+    assert state["messages"][-1].content == "done"
+    assert refused(reason).content in str(model.seen[-1][-1].content)
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_a_call_to_a_name_two_tools_share_does_not_stop_a_protected_chat(action: Any) -> None:
+    from app.tool_gateway.saved_calls import restore_call_names
+
+    asked = _step("send", "old-call")
+    asked.id = "asked"
+    update: dict[str, Any] = {"messages": [asked]}
+    restore_call_names(update, {"send": None})
+    told = update["messages"][-1]
+    assert isinstance(told, ToolMessage)
+    model = _RecordingModel(responses=[AIMessage(content="done")])
+    policy = replace(POLICY, surface="web_chat", action=action)
+    graph = _build_agent(model, [], "System", conversation_gate=policy)
+    history = [HumanMessage(id="q", content="go"), *update["messages"]]
+    state = await graph.ainvoke({"messages": history}, _config())
+    assert state["messages"][-1].content == "done"
+    assert told.text in str(model.seen[0][-1].content)
