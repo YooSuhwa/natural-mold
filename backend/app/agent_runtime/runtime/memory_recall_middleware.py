@@ -35,7 +35,7 @@ class MemoryRecallMiddleware(RootContextMiddleware):
     def __init__(self, recalls: Sequence[PlacedRecall]) -> None:
         super().__init__(None)
         self._recalls: list[tuple[str | None, PlacedRecall]] = [
-            (item.question_id, item) for item in recalls if item.question_id
+            (item.question_id, item) for item in recalls if item.question_id and item.lines
         ]
         self._new = next((item for item in recalls if item.question_id is None), None)
 
@@ -45,7 +45,8 @@ class MemoryRecallMiddleware(RootContextMiddleware):
         question = current_question(request)
         if new is None or question in dict(self._recalls):
             return None
-        self._recalls.append((question, new))
+        if new.lines:
+            self._recalls.append((question, new))
         self._keep_question = new.keep_question
         return question
 

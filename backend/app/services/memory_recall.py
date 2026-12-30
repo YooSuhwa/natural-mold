@@ -80,6 +80,7 @@ WEIGHTS: Final = (0.7, 0.15, 0.15)
 EXPERIENCE_HALF_LIFE_DAYS: Final = 30.0
 FACT_HALF_LIFE_DAYS: Final = 180.0
 EARLIER_MESSAGE_WEIGHT: Final = 0.8
+EARLIER_RECALLS_SECONDS: Final = 5.0
 KEYWORD_FLOOR: Final = 0.3
 VECTOR_FLOORS: Final[dict[str, float]] = {}
 _EXPERIENCE_KINDS: Final = frozenset({"experience", "episode"})
@@ -844,9 +845,13 @@ async def _previous_run_id(
 
 async def _recalled_first(
     db: AsyncSession, context: OrgContext, conversation_id: uuid.UUID, question_id: str
-) -> tuple[uuid.UUID, ...]:
-    """The memories that ``question_id`` was first answered with."""
-    runs = await db.scalars(
+) -> tuple[uuid.UUID, ...] | None:
+    """The memories that ``question_id`` was first sent with; ``None`` when that is unknown.
+
+    A search that failed or ran out of time counts as none: the first answer was given
+    without them, and its branch still has this question.
+    """
+    first = await db.scalar(
         select(MemoryRecallRun.run_id)
         .where(
             private_scope_predicate(MemoryRecallRun, context),
@@ -854,21 +859,27 @@ async def _recalled_first(
             MemoryRecallRun.question_message_id == question_id,
         )
         .order_by(MemoryRecallRun.created_at, MemoryRecallRun.id)
+        .limit(1)
     )
-    for run_id in runs.all():
-        if ids := await _record_ids(db, context, run_id):
-            return ids
-    return ()
+    return await _record_ids(db, context, first) if first else None
 
 
 async def placed_recalls(
-    db: AsyncSession, context: OrgContext, run: ConversationRun, root_id: str, filters: Filters
+    db: AsyncSession,
+    context: OrgContext,
+    run: ConversationRun,
+    root_id: str,
+    filters: Filters,
+    *,
+    alone: bool = False,
 ) -> tuple[PlacedRecall, ...]:
-    """The recalls of this chat in the order they were made, the one of ``root_id`` included.
+    """The recalls of this chat in the order they were made, or that of ``root_id`` ``alone``.
 
     The text is made again from the records, so a memory that was deleted, changed or may no
-    longer be read is gone or changed here too. A question keeps its first recall.
+    longer be read is gone or changed here too. A question keeps its first recall. The one of
+    ``root_id`` is here even if it found nothing, so that its question gets recorded.
     """
+    own = MemoryRecallRun.run_id == root_id
     receipts = (
         await db.execute(
             select(
@@ -879,10 +890,7 @@ async def placed_recalls(
             .where(
                 private_scope_predicate(MemoryRecallRun, context),
                 MemoryRecallRun.conversation_id == run.conversation_id,
-                or_(
-                    MemoryRecallRun.run_id == root_id,
-                    MemoryRecallRun.question_message_id.is_not(None),
-                ),
+                own if alone else or_(own, MemoryRecallRun.question_message_id.is_not(None)),
             )
             .order_by(MemoryRecallRun.created_at, MemoryRecallRun.id)
         )
@@ -900,8 +908,6 @@ async def placed_recalls(
         recalled.setdefault(run_id, []).append(record_id)
     wanted = {record_id for ids in recalled.values() for record_id in ids}
     readable = {r.id: r for r in await _readable_records(db, context, list(wanted), filters)}
-    if not readable:
-        return ()
     clocks = {
         str(run_id): clock
         for run_id, clock in await db.execute(
@@ -913,20 +919,22 @@ async def placed_recalls(
     }
     placed: dict[str | None, PlacedRecall] = {}
     for run_id, question_id, created_at in receipts:
+        if question_id in placed:
+            continue
         zone = _zone(clocks.get(run_id))
         lines = tuple(
             (record_id, render_line(readable[record_id], zone, limit=AUTO_ITEM_CHARS))
             for record_id in recalled.get(run_id, ())
             if record_id in readable
         )
-        if lines and question_id not in placed:
-            placed[question_id] = PlacedRecall(
-                question_id,
-                local_day(created_at, zone),
-                lines,
-                None if question_id else partial(keep_question, context, run_id),
-            )
-    return tuple(placed.values())
+        placed[question_id] = PlacedRecall(
+            question_id,
+            local_day(created_at, zone),
+            lines,
+            None if question_id else partial(keep_question, context, run_id),
+        )
+    mine = next((question for run_id, question, _ in receipts if run_id == root_id), None)
+    return tuple(item for item in placed.values() if item.lines or item.question_id == mine)
 
 
 async def keep_question(context: OrgContext, root_id: str, question_id: str) -> None:
@@ -947,9 +955,9 @@ async def keep_question(context: OrgContext, root_id: str, question_id: str) -> 
         await db.commit()
 
 
-async def _set_statement_timeout(db: AsyncSession) -> None:
+async def _set_statement_timeout(db: AsyncSession, seconds: float | None = None) -> None:
     if db.get_bind().dialect.name == "postgresql":
-        limit = int(settings.memory_recall_statement_timeout_ms)
+        limit = int(seconds * 1000 if seconds else settings.memory_recall_statement_timeout_ms)
         await db.execute(text(f"SET LOCAL statement_timeout = {limit}"))
 
 
@@ -1177,24 +1185,26 @@ async def recall_for_run(
     existing = await _existing_receipt(db, context, root_id)
     recorded = existing is not None
     if not recorded and question_id:
-        existing = await _recalled_first(db, context, run.conversation_id, question_id) or None
+        existing = await _recalled_first(db, context, run.conversation_id, question_id)
     mode, chosen, fallback, query = await _select_for_run(
         db, context, run, root, filters, now, embedder, existing
     )
+    if not recorded:
+        await _record(
+            db,
+            context,
+            root_id=root_id,
+            run=run,
+            agent_id=filters.agent_id,
+            mode=mode,
+            chosen=chosen,
+            fallback=fallback,
+            question_id=question_id,
+        )
+    own = await placed_recalls(db, context, run, root_id, filters, alone=True)
+    result = replace(_recall_result(mode, chosen, now), placed=own)
     if recorded:
-        return _recall_result(mode, chosen, now)
-    await _record(
-        db,
-        context,
-        root_id=root_id,
-        run=run,
-        agent_id=filters.agent_id,
-        mode=mode,
-        chosen=chosen,
-        fallback=fallback,
-        question_id=question_id,
-    )
-    result = _recall_result(mode, chosen, now)
+        return result
     _shadow_after_commit(db, shadow_sessions, context, root.id, filters, query, embedder, result)
     await db.commit()
     return result
@@ -1224,7 +1234,7 @@ async def prepared_recall_for_run(
     existing = await _existing_receipt(owner, context, str(root.id))
     recorded = existing is not None
     if not recorded and question_id:
-        existing = await _recalled_first(owner, context, run.conversation_id, question_id) or None
+        existing = await _recalled_first(owner, context, run.conversation_id, question_id)
     now = _now()
     backfill = None
 
@@ -1276,8 +1286,11 @@ async def prepared_recall_for_run(
             question_id=question_id,
         )
         await owner.flush()
-    placed = await placed_recalls(owner, context, run, str(root.id), filters)
-    result = replace(_recall_result(mode, chosen, now), placed=placed)
+    own = await placed_recalls(owner, context, run, str(root.id), filters, alone=True)
+    result = replace(
+        _recall_result(mode, chosen, now),
+        placed=await _with_earlier(session_factory, context, run_id, filters, own),
+    )
     if not local_only:
         _shadow_after_commit(
             owner, session_factory, context, root.id, filters, query, embedder, result
@@ -1319,25 +1332,35 @@ async def timed_recall_for_run(
         await _record_fallback(
             session_factory, context, run_id, filters, type(exc).__name__, question_id
         )
-        result = RunRecall("", (), "fallback")
+        result = RunRecall("", (), "fallback", placed=(PlacedRecall(None, "", ()),))
     logger.debug("memory recall %d ms", round((time.perf_counter() - started) * 1000))
-    return replace(result, placed=await _placed_apart(session_factory, context, run_id, filters))
+    placed = await _with_earlier(session_factory, context, run_id, filters, result.placed)
+    return replace(result, placed=placed)
 
 
-async def _placed_apart(
-    session_factory: SessionFactory, context: OrgContext, run_id: str, filters: Filters
+async def _with_earlier(
+    session_factory: SessionFactory,
+    context: OrgContext,
+    run_id: str,
+    filters: Filters,
+    own: tuple[PlacedRecall, ...],
 ) -> tuple[PlacedRecall, ...]:
-    """Earlier recalls do not depend on whether this turn's search made its time limit."""
+    """Earlier recalls depend neither on this turn's search nor on the caller's transaction:
+    when they cannot be read in time, the run goes on with its ``own`` one."""
     try:
-        async with session_factory() as db:
+        async with asyncio.timeout(EARLIER_RECALLS_SECONDS), session_factory() as db:
+            await bind_tenant(db, context)
+            await _set_statement_timeout(db, EARLIER_RECALLS_SECONDS)
             lineage = await _recall_root(db, context, run_id, filters.agent_id)
             if lineage is None:
-                return ()
+                return own
             run, root = lineage
-            return await placed_recalls(db, context, run, str(root.id), filters)
+            placed = await placed_recalls(db, context, run, str(root.id), filters)
     except Exception as exc:
         logger.warning("earlier memory recalls are left out: %s", type(exc).__name__)
-        return ()
+        return own
+    known = {item.question_id for item in placed}
+    return (*placed, *(item for item in own if item.question_id not in known))
 
 
 async def _record_fallback(

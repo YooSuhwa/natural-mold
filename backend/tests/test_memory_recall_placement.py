@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import datetime, timedelta
+from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.memory_context import load_memory_context_in
@@ -55,7 +57,7 @@ async def _recall(run: ConversationRun, *, again: str | None = None) -> RunRecal
 async def _asked(
     db: AsyncSession, chat: tuple[uuid.UUID, uuid.UUID, MemoryRecord], question: str, at: int = 0
 ) -> tuple[PlacedRecall, ...]:
-    """A turn whose recall was sent with ``question``, the message id being its first word."""
+    """The recalls that a turn sends, ``question`` having its first word as message id."""
     agent_id, conversation_id, _ = chat
     run = await _run(db, conversation_id, agent_id, question, at=DAWN + timedelta(minutes=at))
     placed = (await _recall(run)).placed
@@ -68,7 +70,11 @@ async def _asked(
     for item in placed:
         if item.keep_question:
             await item.keep_question(question.split()[0])
-    return placed
+    return _found(placed)
+
+
+def _found(placed: tuple[PlacedRecall, ...]) -> tuple[PlacedRecall, ...]:
+    return tuple(item for item in placed if item.lines)
 
 
 def _lines(placed: tuple[PlacedRecall, ...]) -> list[str]:
@@ -155,6 +161,94 @@ async def test_an_answer_written_again_reuses_the_recall_of_its_question(
     assert receipts == ["세션", "세션"]
 
 
+async def _prepared_recall(run: ConversationRun, *, again: str | None = None) -> RunRecall:
+    async with TestSession() as owner:
+        recall = await memory_recall.prepared_recall_for_run(
+            owner, TestSession, CONTEXT, run_id=str(run.id), filters=USER, question_id=again
+        )
+        await owner.commit()
+    return recall
+
+
+RECALLS = pytest.mark.parametrize("recall", [_recall, _prepared_recall], ids=["run", "prepared"])
+
+
+@RECALLS
+@pytest.mark.parametrize("first", ["nothing", "failed", "unknown"])
+async def test_an_answer_written_again_searches_only_when_its_first_recall_is_unknown(
+    db: AsyncSession, chat, monkeypatch: pytest.MonkeyPatch, recall: Any, first: str
+) -> None:
+    """A question that was sent without memories stays so, also in the branch of its first
+    answer. Without a receipt there is nothing to keep to."""
+    agent_id, conversation_id, _ = chat
+    with monkeypatch.context() as broken:
+        if first == "failed":
+            broken.setattr(memory_recall, "_select_for_run", AsyncMock(side_effect=OSError))
+        words = "세션 만료 시간은?" if first == "failed" else "배포 순서는?"
+        run = await _run(db, conversation_id, agent_id, words)
+        (own,) = (sent := await recall(run)).placed
+    assert sent.mode == ("fallback" if first == "failed" else "fresh") and not own.lines
+    assert own.keep_question
+    if first != "unknown":
+        await own.keep_question("q1")
+    await _save(db, "세션 만료와 배포 순서는 문서를 따른다")
+    await db.commit()
+
+    again = await _run(db, conversation_id, agent_id, words)
+    result = await recall(again, again="q1")
+
+    assert bool(_lines(result.placed)) is (first == "unknown")
+    assert bool(result.records) is (first == "unknown")
+
+
+@RECALLS
+@pytest.mark.parametrize("trouble", ["error", "stuck"])
+@pytest.mark.real_deadlines
+async def test_earlier_recalls_that_cannot_be_read_leave_this_turns_own(
+    db: AsyncSession,
+    chat,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    recall: Any,
+    trouble: str,
+) -> None:
+    agent_id, conversation_id, _ = chat
+    await _asked(db, chat, "세션 만료 시간은?")
+    read = memory_recall.placed_recalls
+
+    async def fails(*args: Any, alone: bool = False) -> tuple[PlacedRecall, ...]:
+        if alone:
+            return await read(*args, alone=True)
+        if trouble == "stuck":
+            await asyncio.Event().wait()
+        return await args[0].scalar(text("SELECT nothing FROM nowhere"))
+
+    with monkeypatch.context() as broken:
+        broken.setattr(memory_recall, "placed_recalls", fails)
+        broken.setattr(memory_recall, "EARLIER_RECALLS_SECONDS", 0.2)
+        run = await _run(db, conversation_id, agent_id, "세션 만료 규칙은?")
+        async with asyncio.timeout(30):
+            (own,) = (await recall(run)).placed
+
+    assert own.question_id is None and len(own.lines) == 1
+    assert "earlier memory recalls are left out" in caplog.text
+    assert await db.scalar(select(MemoryRecall.id).where(MemoryRecall.run_id == str(run.id))), (
+        "the recall is recorded"
+    )
+    later = await recall(await _run(db, conversation_id, agent_id, "안녕하세요"))
+    assert [item.question_id for item in _found(later.placed)] == ["세션"]
+
+
+async def test_a_run_has_the_recall_step_whether_or_not_its_memories_could_be_read(
+    db: AsyncSession, chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recovery refuses a run whose steps are not the ones it was first prepared with."""
+    run = await _run(db, chat[1], chat[0], "세션 만료 시간은?")
+    monkeypatch.setattr(memory_recall, "_recall_root", AsyncMock(side_effect=OSError))
+
+    assert (await _recall(run)).placed == (PlacedRecall(None, "", ()),)
+
+
 @pytest.mark.real_deadlines
 async def test_earlier_recalls_do_not_wait_for_this_turns_search(
     db: AsyncSession, chat, monkeypatch: pytest.MonkeyPatch
@@ -169,7 +263,7 @@ async def test_earlier_recalls_do_not_wait_for_this_turns_search(
     timed_out = await _recall(await _run(db, conversation_id, agent_id, "세션 규칙은?"))
 
     assert timed_out.mode == "fallback" and timed_out.records == ()
-    assert [item.question_id for item in timed_out.placed] == ["세션"]
+    assert [item.question_id for item in _found(timed_out.placed)] == ["세션"]
     assert _lines(timed_out.placed) == _lines(first)
 
 
@@ -190,7 +284,7 @@ async def test_only_a_run_that_may_read_personal_memory_gets_earlier_recalls(
 
     await load_memory_context_in(cfg, db)
 
-    assert bool(cfg.memory_recalls_placed) is (path == "chat")
+    assert bool(_found(cfg.memory_recalls_placed)) is (path == "chat")
 
 
 async def test_a_search_result_gives_the_same_date_and_no_id(db: AsyncSession, chat) -> None:

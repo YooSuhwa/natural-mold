@@ -48,7 +48,7 @@ def approved() -> memory_embedder.OpenAIShapedEmbedder:
 @pytest.fixture(autouse=True)
 def _no_earlier_recalls(monkeypatch: pytest.MonkeyPatch) -> None:
     """Earlier recalls are read in one more session, and these tests count the sessions."""
-    monkeypatch.setattr(memory_recall, "_placed_apart", AsyncMock(return_value=()))
+    monkeypatch.setattr(memory_recall, "_with_earlier", AsyncMock(return_value=()))
 
 
 def _observations(caplog: pytest.LogCaptureFixture) -> list[dict]:
