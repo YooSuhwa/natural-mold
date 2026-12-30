@@ -365,6 +365,11 @@ async def _prepare_agent(
 
         if targets := task_lifecycles(cfg.subagents_config):
             delegated.append(DelegatedTaskDispatch(targets))
+    model_gate = (
+        cfg.conversation_gate
+        if cfg.run_path in ("chat", "channel") and cfg.runtime_profile == "standard"
+        else None
+    )
     attachments = []
     inputs = cfg.attachment_inputs
     if inputs and (inputs.files or not unwatched) and cfg.runtime_profile == "standard":
@@ -374,6 +379,7 @@ async def _prepare_agent(
             AttachmentInputMiddleware(
                 inputs,
                 context_window=128000 if cfg.provider == "e2e_scripted" else cfg.context_window,
+                text_only_tools=model_gate is not None and model_gate.text_only_model,
             )
         )
     from app.agent_runtime.saved_documents import tools_for
@@ -428,11 +434,6 @@ async def _prepare_agent(
         cfg.conversation_gate if cfg.run_path in ("chat", "channel") else None,
         thread_id=cfg.thread_id,
         run_id=run_id,
-    )
-    model_gate = (
-        cfg.conversation_gate
-        if cfg.run_path in ("chat", "channel") and cfg.runtime_profile == "standard"
-        else None
     )
     with archive_scope, chat_model_build(model_gate, room=cfg.room_execution):
         agent = runtime_attr("build_agent")(

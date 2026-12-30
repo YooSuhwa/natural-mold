@@ -550,14 +550,16 @@ async def test_deep_agent_graph_sends_the_image_but_checkpoints_the_reference(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("protected", [False, True])
 @pytest.mark.parametrize("with_inputs", [True, False])
 async def test_prepare_agent_installs_the_middleware_only_with_inputs(
-    monkeypatch: pytest.MonkeyPatch, with_inputs: bool
+    monkeypatch: pytest.MonkeyPatch, with_inputs: bool, protected: bool
 ) -> None:
     from types import SimpleNamespace
 
     from app.agent_runtime import runtime_component_builder as builder
     from app.agent_runtime.runtime_config import AgentConfig
+    from app.conversation_gate.policy import GatePolicy
 
     components = SimpleNamespace(
         model=object(),
@@ -595,6 +597,9 @@ async def test_prepare_agent_installs_the_middleware_only_with_inputs(
         tools_config=[],
         thread_id=str(uuid.uuid4()),
         attachment_inputs=inputs,
+        conversation_gate=GatePolicy(
+            TEST_USER_ID, "enforce" if protected else "off", surface="web_chat"
+        ),
     )
 
     await builder._prepare_agent(cfg, messages_history=[], run_id="run-1")
@@ -604,6 +609,7 @@ async def test_prepare_agent_installs_the_middleware_only_with_inputs(
     assert components.middleware == ["existing"]
     if with_inputs:
         assert isinstance(middleware[-1], AttachmentInputMiddleware)
+        assert middleware[-1]._documents.text_only is protected
     else:
         assert not any(isinstance(item, AttachmentInputMiddleware) for item in middleware)
 

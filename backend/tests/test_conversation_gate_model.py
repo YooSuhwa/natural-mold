@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -506,6 +508,120 @@ async def test_an_image_reaches_every_model_call_of_a_protected_run(
         assert "image" in [block["type"] for block in asked.content if isinstance(block, dict)]
 
 
+def _step(name: str, call_id: str, /, **args: Any) -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": name, "id": call_id, "args": args}])
+
+
+def _pdf_chat(tmp_path: Any, *, text_only_tools: bool) -> tuple[Any, HumanMessage, Any]:
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.attachment_inputs import (
+        ATTACHMENT_REFS_KEY,
+        AttachmentFile,
+        AttachmentInputMiddleware,
+        AttachmentInputs,
+        attachment_ref,
+    )
+    from tests.test_attachment_inputs import _pdf, _png
+
+    data = _pdf("first page", "second page")
+    path = tmp_path / "plan.pdf"
+    path.write_bytes(data)
+    file = AttachmentFile(
+        str(uuid4()), "plan.pdf", "application/pdf", path, digest=hashlib.sha256(data).hexdigest()
+    )
+    ref = attachment_ref(
+        attachment_id=file.id, filename=file.filename, mime_type=file.mime_type, form="pdf"
+    )
+    pixels = AsyncMock(return_value=base64.b64encode(_png()).decode())
+    inputs = AttachmentInputs(
+        {file.id: file},
+        True,
+        load=AsyncMock(return_value={file.id: file}),
+        receipt=AsyncMock(),
+        render=pixels,
+        figure=pixels,
+    )
+    middleware = AttachmentInputMiddleware(
+        inputs, context_window=64000, text_only_tools=text_only_tools
+    )
+    question = HumanMessage(
+        id="question", content="read", additional_kwargs={ATTACHMENT_REFS_KEY: [ref]}
+    )
+    return middleware, question, pixels
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+@pytest.mark.parametrize(
+    "look",
+    [
+        _step("render_page", "look", alias="doc1", page=2),
+        _step("render_figure", "look", alias="doc1", number=1),
+    ],
+    ids=["page", "figure"],
+)
+async def test_a_page_picture_never_reaches_a_protected_model(
+    tmp_path: Any, action: Any, look: AIMessage
+) -> None:
+    from app.agent_runtime.document_tools import TEXT_ONLY_VIEW
+
+    middleware, question, pixels = _pdf_chat(tmp_path, text_only_tools=True)
+    model = _RecordingModel(
+        responses=[
+            look,
+            _step("read_document", "read", alias="doc1", first=2, last=2),
+            AIMessage(content="done"),
+        ]
+    )
+    graph = _build_agent(
+        model,
+        [],
+        "System",
+        middleware=[middleware],
+        conversation_gate=replace(POLICY, surface="web_chat", action=action),
+    )
+    state = await graph.ainvoke({"messages": [question]}, _config())
+    assert state["messages"][-1].content == "done"
+    results = {m.tool_call_id: m.text for m in model.seen[-1] if isinstance(m, ToolMessage)}
+    assert TEXT_ONLY_VIEW in results["look"]
+    assert "second page" in results["read"]
+    pixels.assert_not_awaited()
+    assert "base64" not in repr(model.seen)
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_a_page_seen_before_protection_does_not_stop_the_next_question(
+    tmp_path: Any, action: Any
+) -> None:
+    saver = InMemorySaver()
+    config = _config()
+    before, question, pixels = _pdf_chat(tmp_path, text_only_tools=False)
+    model = _RecordingModel(
+        responses=[
+            _step("render_page", "look", alias="doc1", page=2),
+            AIMessage(content="seen"),
+            AIMessage(content="done"),
+        ]
+    )
+    policy = replace(POLICY, surface="web_chat", action=action)
+    open_policy = replace(policy, mode="off", prohibit_original=False)
+    graph = _build_agent(
+        model, [], "System", middleware=[before], conversation_gate=open_policy, checkpointer=saver
+    )
+    await graph.ainvoke({"messages": [question]}, config, durability="sync")
+    assert pixels.return_value in repr(model.seen)
+    model.seen.clear()
+
+    after, _, _ = _pdf_chat(tmp_path, text_only_tools=True)
+    graph = _build_agent(
+        model, [], "System", middleware=[after], conversation_gate=policy, checkpointer=saver
+    )
+    follow = HumanMessage(id="follow", content="continue")
+    state = await graph.ainvoke({"messages": [follow]}, config, durability="sync")
+    assert state["messages"][-1].content == "done"
+    assert model.seen and pixels.return_value not in repr(model.seen)
+
+
 @pytest.mark.parametrize("action", ["redact", "block"])
 async def test_a_searched_tool_runs_in_a_protected_conversation(action: Any) -> None:
     from app.agent_runtime.runtime.middleware_slots import place_tool_search
@@ -523,16 +639,13 @@ async def test_a_searched_tool_runs_in_a_protected_conversation(action: Any) -> 
 
     create_issue.metadata = {"resource_key": "mcp:github:create_issue"}
 
-    def step(name: str, call_id: str, /, **args: Any) -> AIMessage:
-        return AIMessage(content="", tool_calls=[{"name": name, "id": call_id, "args": args}])
-
     model = _RecordingModel(
         responses=[
-            step("tool_search", "search-one", query="create repository issue"),
-            step("call_tool", "call-one", name="create_issue", arguments={"title": "first"}),
+            _step("tool_search", "search-one", query="create repository issue"),
+            _step("call_tool", "call-one", name="create_issue", arguments={"title": "first"}),
             AIMessage(content="done"),
-            step("tool_search", "search-two", query="create repository issue"),
-            step("call_tool", "call-two", name="create_issue", arguments={"title": "second"}),
+            _step("tool_search", "search-two", query="create repository issue"),
+            _step("call_tool", "call-two", name="create_issue", arguments={"title": "second"}),
             AIMessage(content="again"),
         ],
     )

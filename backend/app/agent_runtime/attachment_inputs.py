@@ -346,9 +346,15 @@ def is_expanded_image(block: dict[str, Any]) -> bool:
 class AttachmentInputMiddleware(AgentMiddleware):
     """Expand attachment references into model content blocks for each call."""
 
-    def __init__(self, inputs: AttachmentInputs, *, context_window: int | None = None):
+    def __init__(
+        self,
+        inputs: AttachmentInputs,
+        *,
+        context_window: int | None = None,
+        text_only_tools: bool = False,
+    ):
         super().__init__()
-        self._documents = DocumentTools(inputs)
+        self._documents = DocumentTools(inputs, text_only=text_only_tools)
         self._window = context_window
         self._receipt = inputs.receipt
         self.tools = (
