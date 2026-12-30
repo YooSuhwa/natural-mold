@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from app.agent_runtime.ag_ui_v1_usage import message_usage_sample, model_usage_label
+from app.agent_runtime.protocol_usage_normalization import cache_writes
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.policy import GatePolicy
 
@@ -72,6 +73,8 @@ async def checked_usage_fields(policy: GatePolicy, data: Mapping[str, object]) -
         input_details["cache_read"] = sample.cached_input_tokens
     if sample.cache_write_input_tokens is not None:
         input_details["cache_creation"] = sample.cache_write_input_tokens
+        if hour := cache_writes(source)[1]:
+            input_details["ephemeral_1h_input_tokens"] = hour
     if input_details:
         usage["input_token_details"] = input_details
     if sample.reasoning_tokens is not None:

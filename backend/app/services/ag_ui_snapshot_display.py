@@ -22,7 +22,7 @@ from app.schemas.conversation_run import ConversationRunHistoryResponse
 from app.services import conversation_run_service
 from app.services.ag_ui_snapshot_history import SnapshotHistory, SnapshotMessageRef
 from app.services.artifact_service import list_conversation_artifacts_by_message_id
-from app.services.chat.usage import _resolve_agent_model_pricing
+from app.services.chat.usage import _resolve_agent_model_pricing, restore_settled_costs
 
 
 def _assistant_result(
@@ -110,6 +110,7 @@ async def load_snapshot_display(
                     ),
                 )
             )
+        await restore_settled_costs(db, conversation, rows)
     return MessagesEnvelope(
         conversation_source=conversation.source,
         messages=rows,

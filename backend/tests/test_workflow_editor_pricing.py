@@ -5,8 +5,14 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.protocol_usage_normalization import estimated_usage_cost
+from app.agent_runtime.protocol_usage_normalization import (
+    estimated_usage_cost,
+    usage_candidate_from_mapping,
+)
+from app.agent_runtime.runtime.gateway_chat import chat_route
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
+from app.llm_gateway.contracts import Usage
+from app.llm_gateway.ledger import price
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.model import Model
@@ -18,13 +24,13 @@ from tests.conftest import TEST_USER_ID, seed_agent
 
 
 @pytest.mark.parametrize(
-    ("company_rates", "expected"),
+    ("company_rates", "expected", "cached"),
     [
-        pytest.param([], 0.27, id="platform"),
-        pytest.param([("0.02", "0.03")], 0.49, id="company"),
-        pytest.param([("0", "0")], 0.0, id="free"),
-        pytest.param([("0.01", None)], None, id="incomplete"),
-        pytest.param([("0.01", "0.02"), ("0.02", "0.03")], None, id="ambiguous"),
+        pytest.param([], 0.27, 0.19, id="platform"),
+        pytest.param([("0.02", "0.03")], 0.49, 0.33, id="company"),
+        pytest.param([("0", "0")], 0.0, 0.0, id="free"),
+        pytest.param([("0.01", None)], None, None, id="incomplete"),
+        pytest.param([("0.01", "0.02"), ("0.02", "0.03")], None, None, id="ambiguous"),
     ],
 )
 async def test_workflow_chat_prices_the_selected_system_model(
@@ -33,6 +39,7 @@ async def test_workflow_chat_prices_the_selected_system_model(
     monkeypatch: pytest.MonkeyPatch,
     company_rates: list[tuple[str, str | None]],
     expected: float | None,
+    cached: float | None,
 ) -> None:
     await seed_agent(db)
     await db.commit()
@@ -63,6 +70,8 @@ async def test_workflow_chat_prices_the_selected_system_model(
                 display_name="편집용 모델",
                 cost_per_input_token=Decimal(rate_in),
                 cost_per_output_token=Decimal(rate_out) if rate_out is not None else None,
+                cost_per_cache_read_token=Decimal(rate_in) * Decimal("0.1"),
+                cost_per_cache_write_token=Decimal(rate_in) * Decimal("1.25"),
             )
         )
     await db.commit()
@@ -80,3 +89,18 @@ async def test_workflow_chat_prices_the_selected_system_model(
         )
         == expected
     )
+    shown = usage_candidate_from_mapping(
+        {
+            "usage_metadata": {
+                "input_tokens": 17,
+                "output_tokens": 5,
+                "input_token_details": {"cache_read": 10, "cache_creation": 4},
+            }
+        },
+        cost_per_input_token=input_rate,
+        cost_per_output_token=output_rate,
+    )
+    assert shown and shown["estimated_cost"] == cached
+    entry = {"provider": config.provider, "model_name": config.model_name}
+    booked, _ = price(chat_route(config, entry, "", primary=True), Usage(17, 5, 10, 4))
+    assert float(booked) == (cached or 0)

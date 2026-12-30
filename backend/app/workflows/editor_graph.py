@@ -1,9 +1,11 @@
 """Run one workflow editing turn against the saved draft and past chat."""
 
-from typing import Any
+from functools import reduce
+from typing import Any, cast
 from uuid import UUID, uuid5
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages.ai import UsageMetadata, add_usage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -24,6 +26,15 @@ from app.workflows import ai_edit
 
 class EditorState(MessagesState):
     workflow_revision: int
+
+
+def _added_up(replies: list[Any]) -> UsageMetadata:
+    """The usage of every reply behind one answer. Its price is known only if each has one."""
+    usages = [dict(getattr(reply, "usage_metadata", None) or {}) for reply in replies]
+    if not all("moldy_cost_usd_e8" in usage for usage in usages):
+        for usage in usages:
+            usage.pop("moldy_cost_usd_e8", None)
+    return reduce(add_usage, cast("list[UsageMetadata]", usages))
 
 
 def compile_workflow_editor(cfg: WorkflowEditGraphConfig, checkpointer: BaseCheckpointSaver[Any]):
@@ -66,6 +77,13 @@ def compile_workflow_editor(cfg: WorkflowEditGraphConfig, checkpointer: BaseChec
                 run_id=run_id,
                 agent_id=UUID(cfg.agent_id) if cfg.agent_id else None,
             )
+            replies: list[Any] = []
+
+            async def ask(messages: list[Any]) -> ai_edit.ModelTurn:
+                turn = await model(messages)
+                replies.append(turn.raw)
+                return turn
+
             result = await ai_edit.assist(
                 db,
                 cfg.org_context,
@@ -73,18 +91,14 @@ def compile_workflow_editor(cfg: WorkflowEditGraphConfig, checkpointer: BaseChec
                 revision=revision,
                 request=content_to_text(messages[-1].content),
                 history=history,
-                model=model,
+                model=ask,
                 book_usage=False,
             )
             await require_workflow_editor(db, conversation, cfg.org_context)
         proposal_id = uuid5(run_id, "workflow-edit-proposal")
         answer = AIMessage(id=str(proposal_id), content=result.message)
         if result.tokens_in or result.tokens_out:
-            answer.usage_metadata = {
-                "input_tokens": result.tokens_in,
-                "output_tokens": result.tokens_out,
-                "total_tokens": result.tokens_in + result.tokens_out,
-            }
+            answer.usage_metadata = _added_up(replies)
         if result.kind != "proposal" or result.definition is None:
             return {"messages": [answer]}
         proposal = WorkflowEditProposal(

@@ -1,22 +1,45 @@
-"""Read the price of a single gateway response without copying headers into chat traces."""
+"""What a model gateway tells about one response, and what it is asked for in return.
 
+Headers are read here and never copied into chat traces.
+"""
+
+import re
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Final
 
 import httpx2
 import openai
+from langchain_core.language_models import LanguageModelInput
+from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI
 from langchain_openai.chat_models.base import OpenAIContextOverflowError
+from pydantic import Field, PrivateAttr
+
+from app.agent_runtime.tool_choice import OptionalToolChoice
+from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
+
+_FALLBACKS: Final = re.compile(r"[1-9][0-9]{0,2}")
+_MODEL_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,99}")
+_ADDRESS: Final = re.compile(
+    r"://|(?:^|[/@])(?:(?:[\w-]+\.)+[A-Za-z]{2,}|\d+(?:\.\d+){3}|[\w-]+(?=:\d{2,5}(?:/|$)))"
+    r"(?::\d+)?(?:/|$)"
+)
+_ACCOUNT: Final = re.compile(r"(?:^|/)arn:|::|\d{9}|\d{4}-\d{4}-\d{4}", re.IGNORECASE)
+_RANDOM_KEY: Final = re.compile(r"[A-Za-z0-9]{20}|AIza[\w-]{35}")
 
 
 @dataclass
 class GatewayReceipt:
+    """``answered_by`` is the model that replaced the one asked for, if its name can be kept."""
+
     cost: Decimal | None = None
+    fell_back: bool = False
+    answered_by: str | None = None
 
 
 _current: ContextVar[GatewayReceipt | None] = ContextVar("gateway_receipt", default=None)
@@ -38,6 +61,26 @@ async def observe_gateway_cost(response: httpx2.Response) -> None:
         return
     value = response.headers.get("x-litellm-response-cost")
     receipt.cost = _price(value)
+    if _FALLBACKS.fullmatch(response.headers.get("x-litellm-attempted-fallbacks", "")):
+        receipt.fell_back = True
+        receipt.answered_by = _model_name(response)
+
+
+def _model_name(response: httpx2.Response) -> str | None:
+    """The header is the gateway's own text, so a name that could hide an address, an account or a
+    key is not kept."""
+    name = response.headers.get("x-litellm-model-group", "")
+    key = response.request.headers.get("authorization", "").rpartition(" ")[2]
+    if (
+        not _MODEL_NAME.fullmatch(name)
+        or _ADDRESS.search(name)
+        or _ACCOUNT.search(name)
+        or _RANDOM_KEY.search(name)
+        or any(pattern.search(name.encode()) for pattern in SECRET_CONTENT_PATTERNS)
+        or (key and key in name)
+    ):
+        return None
+    return name
 
 
 def _price(value: object) -> Decimal | None:
@@ -52,12 +95,19 @@ def _price(value: object) -> Decimal | None:
     return None
 
 
-def _preserve_cost(message: object, raw: object) -> None:
+def keep_gateway_cost(message: object, value: object) -> None:
+    """LangChain's stream drops a key of ours from the usage but not from the response metadata."""
     usage = getattr(message, "usage_metadata", None)
-    if isinstance(usage, dict) and isinstance(raw, dict):
-        cost = _price(raw.get("cost"))
-        if cost is not None:
-            usage["moldy_cost_usd_e8"] = int(cost * 100_000_000)
+    cost = _price(value)
+    if isinstance(message, AIMessage) and isinstance(usage, dict) and cost is not None:
+        amount = {"moldy_cost_usd_e8": int(cost * 100_000_000)}
+        usage.update(amount)
+        message.response_metadata = {**message.response_metadata, **amount}
+
+
+def _preserve_cost(message: object, raw: object) -> None:
+    if isinstance(raw, dict):
+        keep_gateway_cost(message, raw.get("cost"))
 
 
 @contextmanager
@@ -79,23 +129,107 @@ def _overflow_by_code() -> Iterator[None]:
         ) from error
 
 
-class GatewayChatOpenAI(ChatOpenAI):
-    def _generate(self, *args: Any, **kwargs: Any) -> ChatResult:
-        with _overflow_by_code():
-            return super()._generate(*args, **kwargs)
+def _regenerating() -> bool:
+    from app.chat_recovery.fence import current_run_fence
 
-    async def _agenerate(self, *args: Any, **kwargs: Any) -> ChatResult:
-        with _overflow_by_code():
-            return await super()._agenerate(*args, **kwargs)
+    fence = current_run_fence()
+    return fence is not None and fence.fork_source == "regenerate"
 
-    def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
-        with _overflow_by_code():
-            yield from super()._stream(*args, **kwargs)
 
-    async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
+class GatewayChatOpenAI(OptionalToolChoice, ChatOpenAI):
+    """A gateway may answer the same request with a stored answer; a regenerated one must not."""
+
+    stores_answers: bool = Field(default=False, exclude=True, repr=False)
+    _takes_no_field: bool = PrivateAttr(default=False)
+    _refused: list[BaseMessage] | None = PrivateAttr(default=None)
+
+    def _get_request_payload(
+        self,
+        input_: LanguageModelInput,
+        *,
+        stop: list[str] | None = None,
+        asks_fresh: bool = False,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        if asks_fresh:
+            extra_body = payload.get("extra_body") or {}
+            payload["extra_body"] = {**extra_body, "cache": {"no-cache": True}}
+        return payload
+
+    def _asks_fresh(self, messages: list[BaseMessage]) -> bool:
+        if not self.stores_answers or self._takes_no_field or not _regenerating():
+            return False
+        return messages != self._refused
+
+    @contextmanager
+    def _with_the_field(self, messages: list[BaseMessage]) -> Iterator[None]:
+        """Let a refused request go once more without the field, which a server may not know.
+
+        Only the answer to the request itself has these errors; a broken stream has another one.
+        """
+        try:
+            yield
+        except (openai.BadRequestError, openai.UnprocessableEntityError):
+            self._refused = messages
+
+    @contextmanager
+    def _without_the_field(self, messages: list[BaseMessage]) -> Iterator[None]:
+        """How a refused request ends without the field tells whether the field was the reason.
+
+        A busy server tells nothing, so a retry of that request goes without the field too.
+        """
+        again = messages == self._refused
+        try:
+            yield
+        except (openai.BadRequestError, openai.UnprocessableEntityError):
+            if again:
+                self._refused = None
+            raise
+        if again:
+            self._takes_no_field = True
+
+    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> ChatResult:
         with _overflow_by_code():
-            async for chunk in super()._astream(*args, **kwargs):
-                yield chunk
+            if self._asks_fresh(messages):
+                with self._with_the_field(messages):
+                    return super()._generate(messages, *args, asks_fresh=True, **kwargs)
+            with self._without_the_field(messages):
+                return super()._generate(messages, *args, **kwargs)
+
+    async def _agenerate(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> ChatResult:
+        with _overflow_by_code():
+            if self._asks_fresh(messages):
+                with self._with_the_field(messages):
+                    return await super()._agenerate(messages, *args, asks_fresh=True, **kwargs)
+            with self._without_the_field(messages):
+                return await super()._agenerate(messages, *args, **kwargs)
+
+    def _stream(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> Iterator[ChatGenerationChunk]:
+        with _overflow_by_code():
+            if self._asks_fresh(messages):
+                with self._with_the_field(messages):
+                    yield from super()._stream(messages, *args, asks_fresh=True, **kwargs)
+                    return
+            with self._without_the_field(messages):
+                yield from super()._stream(messages, *args, **kwargs)
+
+    async def _astream(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> AsyncIterator[ChatGenerationChunk]:
+        with _overflow_by_code():
+            if self._asks_fresh(messages):
+                with self._with_the_field(messages):
+                    async for chunk in super()._astream(messages, *args, asks_fresh=True, **kwargs):
+                        yield chunk
+                    return
+            with self._without_the_field(messages):
+                async for chunk in super()._astream(messages, *args, **kwargs):
+                    yield chunk
 
     def _convert_chunk_to_generation_chunk(
         self, chunk: dict, default_chunk_class: type, base_generation_info: dict | None

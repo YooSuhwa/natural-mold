@@ -55,12 +55,18 @@ async def _stream(events: list[Any], order: list[str]) -> AsyncIterator[bytes]:
 
 
 async def ask(
-    name: str, leased: bool | str, monkeypatch: pytest.MonkeyPatch, order: list[str] | None = None
+    name: str,
+    leased: bool | str,
+    monkeypatch: pytest.MonkeyPatch,
+    order: list[str] | None = None,
+    *,
+    choice: str | None = None,
 ) -> list[AIMessage]:
     """Make the product send the recorded request, and return the pieces it made of the answer.
 
     The agent has a temperature saved. Claude Sonnet 5.5 takes none, so no request may hold it.
     ``order`` notes each event that the gateway sent and each piece of text that arrived.
+    ``choice`` is what the product asks its model for when the recorded request holds another one.
     """
     recording = EVERY[name]
     request, answer, sent = recording["request"], recording["response"], []
@@ -82,7 +88,7 @@ async def ask(
             leased, "openai_compatible", BASE_URL, model_name, **settings
         ) as model:
             if "tools" in request:
-                choice = request.get("tool_choice")
+                choice = choice or request.get("tool_choice")
                 asked = model.bind_tools(request["tools"], tool_choice=choice)
             else:
                 asked = model
@@ -199,10 +205,11 @@ async def test_only_the_reason_to_stop_tells_that_a_tool_call_was_cut(
 
 
 @every_path
-async def test_a_forced_tool_is_ignored(
+async def test_a_forced_tool_is_sent_as_optional_and_can_be_left_out(
     leased: bool | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    message = reduce(add, await ask("ignored_settings", leased, monkeypatch))
+    pieces = await ask("ignored_settings", leased, monkeypatch, choice="find_meeting")
+    message = reduce(add, pieces)
 
     assert message.text and not message.tool_calls
 

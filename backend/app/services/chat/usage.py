@@ -9,22 +9,44 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from decimal import Decimal
+from typing import NamedTuple
 
 from sqlalchemy import select as _select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.conversation_run_scope import settled_chat_charge_predicate
+from app.agent_runtime.protocol_usage_normalization import InputRate
+from app.authz.conversation_run_scope import (
+    settled_answer_charge_predicate,
+    settled_chat_charge_predicate,
+)
+from app.llm_gateway.receipts import event_of_answer
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.message_event import MessageEvent
 from app.models.model import Model
 from app.models.spend_event import SpendEvent
 from app.models.token_usage import TokenUsage
-from app.schemas.conversation import MessageResponse
+from app.schemas.conversation import MessageResponse, TokenUsageBreakdown
+
+
+class _Charge(NamedTuple):
+    tokens_in: int | None
+    tokens_out: int | None
+    cost: Decimal | None
+    source: str | None
+
+    @classmethod
+    def total(cls, charges: Sequence[_Charge]) -> _Charge:
+        return cls(
+            sum(charge.tokens_in or 0 for charge in charges),
+            sum(charge.tokens_out or 0 for charge in charges),
+            sum((charge.cost or Decimal(0) for charge in charges), Decimal(0)),
+            charges[0].source,
+        )
 
 
 async def _resolve_agent_model_pricing(
@@ -37,7 +59,12 @@ async def _resolve_agent_model_pricing(
     받으면 ``estimated_cost``를 채우지 않는다.
     """
     result = await db.execute(
-        _select(Model.cost_per_input_token, Model.cost_per_output_token)
+        _select(
+            Model.cost_per_input_token,
+            Model.cost_per_output_token,
+            Model.cost_per_cache_read_token,
+            Model.cost_per_cache_write_token,
+        )
         .join(Agent, Agent.model_id == Model.id)
         .where(Agent.id == conversation.agent_id)
         .limit(1)
@@ -45,9 +72,9 @@ async def _resolve_agent_model_pricing(
     row = result.first()
     if row is None:
         return None, None
-    cost_in, cost_out = row
+    cost_in, cost_out, cache_read, cache_write = row
     return (
-        float(cost_in) if cost_in is not None else None,
+        InputRate.of(cost_in, cache_read=cache_read, cache_write=cache_write),
         float(cost_out) if cost_out is not None else None,
     )
 
@@ -96,43 +123,82 @@ async def save_token_usage(
     return usage
 
 
+def _show_charge(usage: TokenUsageBreakdown, cost: Decimal | None, source: str | None) -> None:
+    """Zero without a source comes from an older receipt whose price may have been unknown."""
+    if cost or source:
+        usage.estimated_cost = float(cost or 0) if cost or source != "unknown" else None
+
+
 async def restore_settled_costs(
     db: AsyncSession, conversation: Conversation, messages: list[MessageResponse]
 ) -> None:
-    """Restore prices lost in the stream bridge only for uniquely linked physical calls."""
-    missing = {
-        str(msg.id): msg.usage
-        for msg in messages
-        if msg.role == "assistant" and msg.usage is not None and not msg.usage.estimated_cost
-    }
-    if not missing or conversation.source != "ui":
-        return
+    """Show what each answer was charged. An answer without a charge of its own keeps its price."""
+    named: dict[uuid.UUID, TokenUsageBreakdown] = {}
+    unnamed: dict[str, TokenUsageBreakdown] = {}
+    for msg in messages:
+        if msg.role == "assistant" and msg.usage is not None:
+            if receipt := event_of_answer(msg.runtime_message_id):
+                named[receipt] = msg.usage
+            else:
+                unnamed[str(msg.id)] = msg.usage
+    if named:
+        charges = await db.execute(
+            _select(SpendEvent.event_id, SpendEvent.cost_usd, SpendEvent.cost_source).where(
+                settled_answer_charge_predicate(conversation, named)
+            )
+        )
+        for receipt, cost, source in charges:
+            _show_charge(named[receipt], cost, source)
+    if unnamed:
+        await _restore_by_tokens(db, conversation, unnamed, set(named))
+
+
+async def _restore_by_tokens(
+    db: AsyncSession,
+    conversation: Conversation,
+    answers: Mapping[str, TokenUsageBreakdown],
+    taken: Collection[uuid.UUID],
+) -> None:
+    """An id from elsewhere names no charge. Its run must have as many charges as answers
+    with these tokens, all of one amount, or the answer must have the tokens of the whole run."""
     rows = await db.execute(
-        _select(TokenUsage.run_id, SpendEvent.tokens_in, SpendEvent.tokens_out, SpendEvent.cost_usd)
+        _select(
+            TokenUsage.run_id,
+            SpendEvent.event_id,
+            SpendEvent.tokens_in,
+            SpendEvent.tokens_out,
+            SpendEvent.cost_usd,
+            SpendEvent.cost_source,
+        )
         .join(SpendEvent, SpendEvent.usage_id == TokenUsage.id)
         .where(settled_chat_charge_predicate(conversation))
     )
-    costs: dict[tuple[str, int | None, int | None], list[Decimal | None]] = defaultdict(list)
-    for run, prompt, completion, cost in rows:
-        costs[str(run), prompt, completion].append(cost)
-    if not costs:
+    runs: dict[str, list[_Charge]] = defaultdict(list)
+    for run, receipt, *charge in rows:
+        if receipt not in taken:
+            runs[str(run)].append(_Charge(*charge))
+    if not runs:
         return
     links = await db.execute(
         _select(MessageEvent.assistant_msg_id, MessageEvent.linked_message_ids).where(
             MessageEvent.conversation_id == conversation.id
         )
     )
-    by_run: dict[tuple[str, int, int], list[str]] = defaultdict(list)
+    by_run: dict[tuple[str, int, int], set[str]] = defaultdict(set)
     for run_id, ids in links:
         for mid in ids or []:
-            usage = missing.get(mid) if isinstance(mid, str) else None
+            usage = answers.get(mid) if isinstance(mid, str) else None
             if usage:
-                by_run[run_id, usage.prompt_tokens, usage.completion_tokens].append(mid)
-    candidates: dict[str, list[Decimal | None]] = defaultdict(list)
-    for key, ids in by_run.items():
-        amounts = costs.get(key, [])
-        if len(ids) == len(amounts) == 1:
-            candidates[ids[0]].append(amounts[0])
-    for mid, amounts in candidates.items():
-        if len(amounts) == 1 and amounts[0] is not None:
-            missing[mid].estimated_cost = float(amounts[0])
+                by_run[run_id, usage.prompt_tokens, usage.completion_tokens].add(mid)
+    candidates: dict[str, list[_Charge]] = defaultdict(list)
+    for (run_id, prompt, completion), ids in by_run.items():
+        charges = runs[run_id]
+        whole = [_Charge.total(charges)] if len(charges) > 1 else []
+        size = prompt, completion
+        same = [c for c in (*charges, *whole) if (c.tokens_in, c.tokens_out) == size]
+        if len(ids) == len(same) and len({(c.cost, c.source) for c in same}) == 1:
+            for mid in ids:
+                candidates[mid].append(same[0])
+    for mid, charges in candidates.items():
+        if len(charges) == 1:
+            _show_charge(answers[mid], charges[0].cost, charges[0].source)
