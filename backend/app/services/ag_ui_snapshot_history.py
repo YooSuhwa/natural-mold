@@ -360,7 +360,9 @@ async def load_snapshot_history(
     *,
     secret_values: Collection[str] = (),
     after_checkpoint: str | None = None,
+    fork_point: str | None = None,
 ) -> SnapshotHistory:
+    """The selected branch, or the one that a running fork writes from ``fork_point``."""
     conversation = await require_private_conversation(db, conversation.id, context)
     if conversation.agent_lifecycle_state == "purged":
         from app.services.ag_ui_snapshot_retained import read_retained_snapshot_history
@@ -378,7 +380,7 @@ async def load_snapshot_history(
         history = await _live_history(
             saver,
             str(conversation.id),
-            conversation.active_branch_checkpoint_id,
+            fork_point or conversation.active_branch_checkpoint_id,
             tenant_id=context.tenant_id,
             secret_values=secret_values,
             after_checkpoint=after_checkpoint,

@@ -468,6 +468,20 @@ async def _recheck_selection(db: AsyncSession, fence: RunFence) -> None:
         raise ExecutionPermissionChanged("Selection unavailable")
 
 
+async def _fork_point(db: AsyncSession, fence: RunFence) -> str | None:
+    """Where this edit or regeneration left the chat, which selects its branch once it ends."""
+    from app.authz.scoping import private_scope_predicate
+    from app.models.ag_ui_command_receipt import AgUiCommandReceipt
+
+    return await db.scalar(
+        select(AgUiCommandReceipt.checkpoint_id).where(
+            AgUiCommandReceipt.run_id == fence.run_id,
+            AgUiCommandReceipt.conversation_id == fence.conversation_id,
+            private_scope_predicate(AgUiCommandReceipt, fence.tenant),
+        )
+    )
+
+
 async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
     """Use committed branch ownership to discard withdrawn turns before selecting context."""
     from langchain_core.messages import HumanMessage
@@ -505,8 +519,9 @@ async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
             raise ExecutionPermissionChanged("Task result permission changed")
         conversation = await require_private_conversation(db, cid, ctx)
         branch = conversation.active_branch_checkpoint_id
+        fork_point = await _fork_point(db, fence) if fence.fork_source else None
         with own_history():
-            history = await load_snapshot_history(db, conversation, ctx)
+            history = await load_snapshot_history(db, conversation, ctx, fork_point=fork_point)
         visible: set[str] = set()
         tainted = False
         for ref in history.messages:

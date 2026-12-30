@@ -30,10 +30,10 @@ from app.services import conversation_run_queue_worker
 from app.services.conversation_run_queue_claim import claim_next_input
 from app.services.conversation_run_queue_launch import launch_claimed_input_here
 from app.services.conversation_run_state import transition_run
-from tests.anthropic_wire import THINKING, direct_claude, text
+from tests.anthropic_wire import THINKING, direct_claude, text, tool_use
 from tests.authz.unit_scope_fixture import unit_context
 from tests.claude_chat import ChatWire, ClaudeChat, keep_chats_here
-from tests.claude_requests import misfit_thinking, spoken
+from tests.claude_requests import misfit_thinking, spoken, texts
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.feature_setting_helpers import company_allows_independent_work
 from tests.login_fixture import fixture_access
@@ -43,6 +43,7 @@ from tests.test_memory_recall import _save
 from tests.test_moldy_self_task import WORK
 from tests.test_moldy_sessions import HOME, SESSIONS, request
 from tests.test_moldy_sessions import configured as configured
+from tests.test_request_prefix_chats import _use_prepared_runs
 
 
 class MainChat(ClaudeChat):
@@ -52,7 +53,8 @@ class MainChat(ClaudeChat):
         return {name: home[name] for name in names}
 
     async def post(self, **body: Any) -> Response:
-        moldy = {"main": await self.main()}
+        asked = body.pop("forwardedProps", {}).get("moldy", {})
+        moldy = {"main": await self.main(), **asked}
         return await super().post(**body, forwardedProps={"moldy": moldy})
 
     async def hear_result(self) -> ConversationRun:
@@ -208,6 +210,79 @@ async def test_a_result_notice_does_not_bring_that_recall_back_either(
 
     assert f"{WITHDRAWN} 기준" not in str(main_chat.requests[-1])
     assert _summed_up_to_the_withdrawn_one(main_chat.requests[-1])
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+async def test_a_withdrawn_turn_stays_out_when_later_questions_are_asked_again(
+    main_chat: MainChat, db: AsyncSession, prepared: bool
+) -> None:
+    """Also in a chat that has branched before, where a run reads the branch it writes."""
+    if prepared:
+        await _use_prepared_runs(main_chat)
+    for topic in TOPICS:
+        await _save(db, f"{topic} 기준: {topic} 문서를 따른다")
+    await db.commit()
+    await main_chat.ask(KEPT)
+    main_chat.wire.script = [[THINKING, text("숨길 답변")]]
+    await _withdraw(db, await main_chat.ask(WITHDRAWN))
+    assert f"{WITHDRAWN} 기준" in str(main_chat.requests[-1])
+
+    edited, again, last = TOPICS[4:7]
+    turns: list[tuple[Any, ...]] = [
+        (main_chat.ask, NEXT),
+        (main_chat.regenerate, NEXT),
+        (main_chat.edit, NEXT, edited),
+        (main_chat.regenerate, edited),
+        (main_chat.edit, edited, again),
+        (main_chat.ask, last),
+    ]
+    for number, (turn, *questions) in enumerate(turns):
+        call = tool_use("current_datetime", {}, f"toolu_later_{number}")
+        main_chat.wire.script = [[THINKING, call], [THINKING, text("이어진 답변")]]
+        sent = len(main_chat.requests)
+        await turn(*questions)
+        first, second = main_chat.requests[sent:]
+        assert texts(first)[-1] == questions[-1]
+        assert second["messages"][-1]["content"][0]["tool_use_id"] == call["id"]
+        for body in (first, second):
+            assert KEPT in texts(body)
+            assert WITHDRAWN not in str(body) and "숨길 답변" not in str(body)
+    assert not misfit_thinking(main_chat.requests)
+    assert {run.llm_path == "lease" for run in await main_chat.runs()} == {prepared}
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+async def test_a_branch_that_waits_for_approval_reads_on_after_it(
+    main_chat: MainChat, db: AsyncSession, prepared: bool
+) -> None:
+    """The run that goes on is another one, and the branch is the selected one by then."""
+    if prepared:
+        await _use_prepared_runs(main_chat)
+    await main_chat.ask(KEPT)
+    main_chat.wire.script = [[THINKING, text("숨길 답변")]]
+    await _withdraw(db, await main_chat.ask(WITHDRAWN))
+    await main_chat.ask(NEXT)
+    edited, last = TOPICS[4:6]
+    sent = len(main_chat.requests)
+    await main_chat.ask_before("current_datetime")
+    for turn in (
+        main_chat.regenerate(NEXT),
+        main_chat.edit(NEXT, edited),
+        main_chat.regenerate(edited),
+    ):
+        calls = [tool_use("current_datetime", {}, f"toolu_{uuid.uuid4().hex}") for _ in range(2)]
+        main_chat.wire.script = [[THINKING, call] for call in calls]
+        assert (await turn).status == "interrupted"
+        for call, status in zip(calls, ("interrupted", "completed"), strict=True):
+            assert (await main_chat.resume({"type": "approve"})).status == status
+            assert main_chat.requests[-1]["messages"][-1]["content"][0]["tool_use_id"] == call["id"]
+    await main_chat.ask_before()
+    await main_chat.ask(last)
+    for body in main_chat.requests[sent:]:
+        assert KEPT in texts(body)
+        assert WITHDRAWN not in str(body) and "숨길 답변" not in str(body)
+    assert not misfit_thinking(main_chat.requests)
+    assert {run.llm_path == "lease" for run in await main_chat.runs()} == {prepared}
 
 
 def test_a_withdrawn_question_takes_its_recall_along() -> None:
