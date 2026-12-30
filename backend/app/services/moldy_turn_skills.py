@@ -1,8 +1,10 @@
 """Load verified personal text instructions for a single selected main input."""
 
+from collections.abc import Collection
+from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.moldy_links import version
@@ -16,6 +18,9 @@ from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.models.skill import AgentSkillLink, Skill
 from app.services.moldy_context import stale_context
+
+if TYPE_CHECKING:
+    from app.skills.intake.evidence import Evidence
 
 TURN_KEYS = (
     "moldy_selection_input",
@@ -57,14 +62,12 @@ async def pins(
     return selected
 
 
-async def _verified_text(
-    db: AsyncSession, fence: RunFence, reader: UUID, policy: GatePolicy, key: str
-) -> str:
-    from app.authz.execution_access import Pins
+async def _text(
+    db: AsyncSession, ctx: OrgContext, policy: GatePolicy, key: str
+) -> "tuple[str, Evidence]":
     from app.conversation_gate.ingress import inspect_text
     from app.skills.intake import evidence
 
-    ctx = fence.tenant
     skill = await db.scalar(
         select(Skill)
         .where(private_scope_predicate(Skill, ctx), Skill.id == UUID(key))
@@ -84,23 +87,33 @@ async def _verified_text(
     data = files["SKILL.md"]
     if len(data) > 32768:
         raise stale_context()
-    decision = await evidence.check_skill_access(
-        db,
-        reader,
-        "model",
-        Pins(ctx, fence.credentials),
-        skill.id,
-        proof,
-        proof.execution_tree_hash,
-    )
-    if not decision.allowed:
-        raise conversation_not_found()
     text = data.decode("utf-8")
     if (
         await inspect_text(policy, text) != text
         or await inspect_text(policy, text, direction="egress") != text
     ):
         raise stale_context()
+    return text, proof
+
+
+async def _verified_text(
+    db: AsyncSession, fence: RunFence, reader: UUID, policy: GatePolicy, key: str
+) -> str:
+    from app.authz.execution_access import Pins
+    from app.skills.intake import evidence
+
+    text, proof = await _text(db, fence.tenant, policy, key)
+    decision = await evidence.check_skill_access(
+        db,
+        reader,
+        "model",
+        Pins(fence.tenant, fence.credentials),
+        UUID(key),
+        proof,
+        proof.execution_tree_hash,
+    )
+    if not decision.allowed:
+        raise conversation_not_found()
     return text
 
 
@@ -154,28 +167,48 @@ async def instructions(db: AsyncSession, fence: RunFence) -> list[str]:
     return result
 
 
-async def earlier_turns(db: AsyncSession, fence: RunFence) -> list[dict]:
-    """What the other runs of this chat, by the same agent, recorded about their questions."""
+async def earlier_turns(
+    db: AsyncSession, fence: RunFence, questions: Collection[str]
+) -> list[dict]:
+    """What the other runs of this chat, by the same agent, recorded about these questions."""
     agent = select(ConversationRun.agent_id).where(ConversationRun.id == fence.run_id)
-    kept = [ConversationRun.metadata_json[key].label(key) for key in TURN_KEYS]
+    kept = ConversationRun.metadata_json
     rows = await db.execute(
-        select(*kept)
+        select(*(kept[key].label(key) for key in TURN_KEYS))
         .where(
             private_scope_predicate(ConversationRun, fence.tenant),
             ConversationRun.conversation_id == fence.conversation_id,
             ConversationRun.agent_id == agent.scalar_subquery(),
             ConversationRun.run_source == "CHAT",
             ConversationRun.id != fence.run_id,
+            or_(
+                kept["moldy_fork_question"].as_string().in_(questions),
+                kept["moldy_selection_input"].as_string().in_(questions),
+                kept[("moldy_turn_references", "input_id")].as_string().in_(questions),
+            ),
         )
         .order_by(ConversationRun.created_at)
     )
     return [dict(row) for row in rows.mappings()]
 
 
+async def _unchanged_text(
+    db: AsyncSession, ctx: OrgContext, policy: GatePolicy, key: str, expected: str
+) -> str | None:
+    try:
+        text, _ = await _text(db, ctx, policy, key)
+        return text if await version(db, ctx, "skill", UUID(key)) == expected else None
+    except AppError as exc:
+        if exc.status >= 500:
+            raise
+    except UnicodeError:
+        pass
+    return None
+
+
 async def earlier(db: AsyncSession, fence: RunFence, turns: list[dict]) -> dict[str, list[str]]:
     """Give each earlier question the skills it was sent with, unless they changed since."""
     from app.conversation_gate.policy import read_private_text_policy
-    from app.skills.execution import execution_plans
 
     chosen = {
         meta["moldy_fork_question"] or meta["moldy_selection_input"]: pinned
@@ -186,20 +219,14 @@ async def earlier(db: AsyncSession, fence: RunFence, turns: list[dict]) -> dict[
         chosen.pop(fence.turn_message_id or fence.turn_input_id, None)
     if not chosen or not settings.conversation_gate_web_enabled:
         return {}
-    actor, _, _ = await execution_plans.authorize(db, fence, "read")
     policy = await read_private_text_policy(db, fence.tenant.tenant_id)
+    readable = {
+        pin: await _unchanged_text(db, fence.tenant, policy, *pin)
+        for pin in dict.fromkeys(pin for pinned in chosen.values() for pin in pinned.items())
+    }
     placed: dict[str, list[str]] = {}
     for question, pinned in chosen.items():
-        texts = []
-        for key, expected in pinned.items():
-            try:
-                if await version(db, fence.tenant, "skill", UUID(key)) == expected:
-                    texts.append(await _verified_text(db, fence, actor.participant_id, policy, key))
-            except AppError as exc:
-                if exc.status >= 500:
-                    raise
-            except UnicodeError:
-                continue
+        texts = [text for pin in pinned.items() if (text := readable[pin]) is not None]
         if texts and _fits(texts):
             placed[question] = texts
     return placed

@@ -305,6 +305,20 @@ async def test_a_new_question_asks_before_it_saves_a_draft(talk):
     assert (await talk.last()).status == "interrupted"
 
 
+async def test_a_shortened_chat_starts_the_same_before_and_after_a_result(talk, db, configured):
+    model = await db.get_one(Model, configured)
+    model.context_window = 200_000
+    await db.commit()
+    for number in range(9):
+        await talk.post(f"{number}번째 질문", [text("답변 " * (8000 if number < 5 else 1))])
+    (before,) = await talk.post("이어서 정리해 주세요")
+    (delivered,) = await talk.result()
+    (after,) = await talk.post("고마워요")
+    start, *_ = before["messages"]
+    assert "주제 발췌입니다" in str(start)
+    assert delivered["messages"][0] == after["messages"][0] == start
+
+
 @pytest.mark.parametrize("found", ["redact", "block"])
 async def test_the_reasons_for_a_refusal_pass_the_privacy_checks(talk, db, found):
     await _publish_policy(db, ConversationGateConfig(web_mode="enforce", on_detection=found))

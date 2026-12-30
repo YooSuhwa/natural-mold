@@ -80,6 +80,49 @@ def test_ninety_turns_keep_the_cut_until_a_whole_step_is_added():
     assert len(continued) == 179 and sum(continued) >= 174
 
 
+async def test_results_between_ninety_turns_keep_the_start_of_the_chat(monkeypatch):
+    """A result turn records nothing, so it can only miss the start that it would move itself."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.moldy_budget import prepare
+    from app.agent_runtime.moldy_platform import PlatformRead, tool
+    from app.chat_recovery import fence
+
+    run = SimpleNamespace(contract_version=1, turn_input_id=None, reference_input_id=None)
+    kept = []
+
+    async def record(_, boundary):
+        kept.append(boundary.topics)
+        return True
+
+    async def recorded(_, boundary):
+        return kept[-1:] == [boundary.topics]
+
+    monkeypatch.setattr(fence, "current_run_fence", lambda: run)
+    monkeypatch.setattr(fence, "earlier_materials", AsyncMock(return_value={}))
+    monkeypatch.setattr(fence, "visible_main_messages", AsyncMock(return_value=None))
+    monkeypatch.setattr(fence, "boundary_recorded", recorded)
+    monkeypatch.setattr(PlatformRead, "record", record)
+    reads = tool(AsyncMock())
+    turns = [(i, result) for i in range(90) for result in (False, True)[: 1 + (i % 5 == 4)]]
+
+    async def moved(*, delivered: bool) -> set[int]:
+        history, sent = [], []
+        for i, result in turns:
+            run.result_notice = result and delivered
+            history.append(HumanMessage(id=f"u{i}{result}", content=f"요청{i}"))
+            sent.append((await prepare(prompt([*history]).override(tools=[reads]))).messages)
+            history.append(AIMessage(id=f"a{i}{result}", content="답변" * 1400))
+        steps = enumerate(pairwise(sent), 1)
+        return {n for n, (earlier, later) in steps if later[: len(earlier)] != earlier}
+
+    asked, delivered = await moved(delivered=False), await moved(delivered=True)
+    results = {n for n, (_, result) in enumerate(turns) if result}
+    assert asked and any(n > min(asked) for n in results - asked)
+    assert asked <= delivered and delivered - asked <= {n + 1 for n in asked & results}
+
+
 def test_large_tool_excerpt_does_not_replace_checkpoint_or_latest_instruction():
     large = ToolMessage(content="output" * 5000, tool_call_id="abc")
     current = HumanMessage(content="질문")

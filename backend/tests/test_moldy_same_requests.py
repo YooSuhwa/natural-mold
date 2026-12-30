@@ -1,5 +1,6 @@
 """Every run of the main chat sends the same tools and questions, and refuses what it cannot do."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -13,7 +14,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.moldy_access import READ_RULE
@@ -28,7 +29,11 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.skill import AgentSkillLink, Skill
-from app.schemas.chat_resource_context import ChatResourceContextRequest
+from app.models.skill_intake import SkillInstallation
+from app.schemas.chat_resource_context import (
+    ChatResourceContextRequest,
+    FrozenChatResourceContext,
+)
 from app.schemas.moldy import MainContext
 from app.schemas.moldy_selection import ComposerRefs
 from app.services import moldy_access_run
@@ -36,7 +41,10 @@ from app.services.ag_ui_deferred_delivery import _prepare
 from app.services.ag_ui_fork_branch import adopt_fork_branch
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.chat_resource_context import ChatResourceContextResolver
-from app.services.chat_resource_context_payload import apply_frozen_resource_context
+from app.services.chat_resource_context_payload import (
+    apply_frozen_resource_context,
+    frozen_resource_context_from_payload,
+)
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_run_state import transition_run
 from app.services.moldy_context import pin_main_read
@@ -72,7 +80,6 @@ class Main:
     parent: ConversationRun
     skill: str
     item: dict
-    check: AsyncMock
     position: int = 1
 
     async def link(self) -> None:
@@ -171,7 +178,7 @@ async def chat(db, client, main_run, monkeypatch, tmp_path) -> Main:
     monkeypatch.setattr(execution_plans, "authorize", AsyncMock(return_value=(actor, None, 1)))
     check = AsyncMock(return_value=SimpleNamespace(allowed=True))
     monkeypatch.setattr(evidence, "check_skill_access", check)
-    return Main(db, client, main_run["main"], parent, skill, item, check)
+    return Main(db, client, main_run["main"], parent, skill, item)
 
 
 async def sent(fence: RunFence, *messages) -> list:
@@ -205,14 +212,85 @@ async def test_a_chosen_skill_stays_with_its_question_until_it_changes(chat, tmp
     history = [question, AIMessage("답변"), HumanMessage(id=second, content="고마워요")]
     assert (await sent(fence, *history))[0] == before[0]
 
-    chat.check.return_value = SimpleNamespace(allowed=False)
+    installed = (await chat.db.scalars(select(SkillInstallation))).one()
+    installed.hold_state = "held"
+    await chat.db.commit()
     assert await sent(fence, *history) == history
-    chat.check.return_value = SimpleNamespace(allowed=True)
+    installed.hold_state = "active"
+    await chat.db.commit()
     assert (await sent(fence, *history))[0] == before[0]
 
     skill = await chat.db.get_one(Skill, UUID(chat.skill))
     (tmp_path / skill.storage_path).write_text("changed")
     assert await sent(fence, *history) == history
+
+
+@pytest.fixture
+async def asked(chat) -> list[HumanMessage]:
+    """Questions sent with the same skill, then questions sent with the same reference to it."""
+    questions = []
+    for number in range(8):
+        chosen = number < 4
+        if number == 4:
+            await chat.link()
+        words = f"/memo {number}번째 메모"
+        key, fence = await chat.ask(words, chosen=chosen, referred=not chosen)
+        await chat.finish(fence)
+        questions.append(HumanMessage(id=key, content=words))
+    return questions
+
+
+@pytest.fixture
+def work(db, monkeypatch) -> Iterator[list[str]]:
+    """The SQL statements, file reads and run checks of the next request, in order."""
+    done: list[str] = []
+    read_files, checked = evidence.files, execution_plans.authorize
+
+    def reading(skill):
+        done.append("file")
+        return read_files(skill)
+
+    async def checking(*args):
+        done.append("run")
+        return await checked(*args)
+
+    def statement(*, statement: str, **_: object) -> None:
+        done.append(statement)
+
+    monkeypatch.setattr(evidence, "files", reading)
+    monkeypatch.setattr(execution_plans, "authorize", checking)
+    engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", statement, named=True)
+    yield done
+    event.remove(engine, "before_cursor_execute", statement)
+
+
+async def test_more_earlier_questions_do_not_take_more_queries_or_file_reads(chat, asked, work):
+    last, fence = await chat.ask("고마워요")
+    latest = HumanMessage(id=last, content="고마워요")
+    spent = []
+    for questions in ([asked[0], asked[4]], asked):
+        work.clear()
+        messages = await sent(fence, *questions, latest)
+        assert all("한글 메모" in message.content for message in messages[:-1])
+        spent.append(work.copy())
+    few, many = spent
+    assert "file" in few and len(many) == len(few)
+
+
+async def test_files_are_read_before_the_run_is_locked(chat, asked, work):
+    last, fence = await chat.ask("고마워요")
+    work.clear()
+    await sent(fence, *asked, HumanMessage(id=last, content="고마워요"))
+    assert "file" in work[: work.index("run")] and "file" not in work[work.index("run") :]
+
+
+async def test_only_questions_of_the_request_are_looked_up(chat, asked, work):
+    last, fence = await chat.ask("고마워요")
+    work.clear()
+    latest = HumanMessage(id=last, content="고마워요")
+    assert await sent(fence, latest) == [latest]
+    assert "file" not in work and "run" not in work
 
 
 async def test_a_newer_version_of_a_skill_is_not_put_on_an_earlier_question(chat):
@@ -267,6 +345,29 @@ async def test_an_unlinked_reference_is_left_out_without_stopping_the_chat(chat)
     ]
     assert "한글 메모" in (await sent(fence, *history))[0].content
     await chat.db.delete((await chat.db.scalars(select(AgentSkillLink))).one())
+    await chat.db.commit()
+    assert await sent(fence, *history) == history
+
+
+async def test_references_changed_after_the_question_was_sent_are_left_out(chat):
+    await chat.link()
+    first, fence = await chat.ask("무엇을 할 수 있나요?", referred=True)
+    await chat.finish(fence)
+    second, fence = await chat.ask("고마워요")
+    history = [
+        HumanMessage(id=first, content="무엇을 할 수 있나요?"),
+        AIMessage("답변"),
+        HumanMessage(id=second, content="고마워요"),
+    ]
+    assert "한글 메모" in (await sent(fence, *history))[0].content
+    queued = await chat.db.get_one(ConversationRunInput, UUID(first))
+    frozen = frozen_resource_context_from_payload(queued.input_payload)
+    assert frozen
+    (item,) = frozen.resources
+    renamed = item.model_copy(update={"label": "다른 이름"})
+    queued.input_payload = apply_frozen_resource_context(
+        queued.input_payload, FrozenChatResourceContext(resources=[renamed])
+    )
     await chat.db.commit()
     assert await sent(fence, *history) == history
 

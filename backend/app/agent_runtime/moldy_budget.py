@@ -241,6 +241,7 @@ async def prepare(request: ModelRequest) -> ModelRequest:
     from app.agent_runtime.moldy_platform import NAME, Boundary, PlatformRead
     from app.chat_recovery.fence import (
         ExecutionPermissionChanged,
+        boundary_recorded,
         current_run_fence,
         earlier_materials,
         visible_main_messages,
@@ -258,7 +259,8 @@ async def prepare(request: ModelRequest) -> ModelRequest:
         if await read_only():
             request = limit_model(request)
         request = _limit_output(request, getattr(fence, "main_output_limit", None))
-    placed = await earlier_materials(fence) if fence else {}
+    questions = [m.id for m in request.messages if isinstance(m, HumanMessage) and m.id]
+    placed = await earlier_materials(fence, questions) if fence else {}
     if fence and (input_id := fence.turn_input_id or fence.reference_input_id):
         from app.chat_recovery.fence import current_instructions, current_references
 
@@ -303,11 +305,15 @@ async def prepare(request: ModelRequest) -> ModelRequest:
                         break
         raise
     verified = False
-    if selection.topics and fence and fence.contract_version == 1 and not fence.result_notice:
-        for tool in request.tools:
-            if type(tool) is PlatformRead and tool.name == NAME:
-                verified = await tool.record(Boundary(selection.cutoff, selection.topics))
-                break
+    if selection.topics and fence and fence.contract_version == 1:
+        boundary = Boundary(selection.cutoff, selection.topics)
+        if fence.result_notice:
+            verified = await boundary_recorded(fence, boundary)
+        else:
+            for tool in request.tools:
+                if type(tool) is PlatformRead and tool.name == NAME:
+                    verified = await tool.record(boundary)
+                    break
     if selection.cutoff and not verified:
         notice = AIMessage(content="이전 대화에서 확인하지 못한 내용은 다시 질문하세요.")
         return selection.request.override(messages=[notice, *selection.request.messages[1:]])

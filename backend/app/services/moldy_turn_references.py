@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import select
@@ -10,7 +11,7 @@ from app.error_codes import conversation_not_found
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
-from app.schemas.chat_resource_context import FrozenChatResourceContext
+from app.schemas.chat_resource_context import FrozenChatResource, FrozenChatResourceContext
 from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.chat_resource_context_payload import (
     frozen_resource_context_from_payload,
@@ -19,23 +20,35 @@ from app.services.chat_resource_context_payload import (
 from app.services.moldy_context import stale_context
 
 
+async def _inputs(
+    db: AsyncSession,
+    context: OrgContext,
+    agent_id: UUID | None,
+    conversation_id: UUID,
+    input_ids: Collection[str],
+) -> dict[str, ConversationRunInput]:
+    rows = await db.scalars(
+        select(ConversationRunInput)
+        .where(
+            ConversationRunInput.id.in_([UUID(key) for key in input_ids]),
+            ConversationRunInput.agent_id == agent_id,
+            ConversationRunInput.conversation_id == conversation_id,
+            owned_input_predicate(context),
+            ConversationRunInput.source == "chat",
+        )
+        .execution_options(populate_existing=True)
+    )
+    return {str(row.id): row for row in rows}
+
+
 async def _input(
     db: AsyncSession,
     context: OrgContext,
     run: ConversationRun,
     input_id: str,
 ) -> ConversationRunInput | None:
-    return await db.scalar(
-        select(ConversationRunInput)
-        .where(
-            ConversationRunInput.id == UUID(input_id),
-            ConversationRunInput.agent_id == run.agent_id,
-            ConversationRunInput.conversation_id == run.conversation_id,
-            owned_input_predicate(context),
-            ConversationRunInput.source == "chat",
-        )
-        .execution_options(populate_existing=True)
-    )
+    found = await _inputs(db, context, run.agent_id, run.conversation_id, [input_id])
+    return next(iter(found.values()), None)
 
 
 async def pin(
@@ -106,6 +119,15 @@ async def references(db: AsyncSession, fence: RunFence) -> str:
     return resource_context_text(FrozenChatResourceContext.model_validate(checked))
 
 
+def _target(item: FrozenChatResource) -> str:
+    """What access to one reference is decided from. The rest is the person's own words."""
+    if item.kind == "conversation":
+        return str(item.id)
+    return item.model_dump_json(
+        exclude={"label", "message_id", "quote", "comment", "message_role", "text"}
+    )
+
+
 async def earlier(db: AsyncSession, fence: RunFence, turns: list[dict]) -> dict[str, str]:
     """Give each earlier question the stored references it was sent with, if still readable."""
     from fastapi import HTTPException
@@ -115,7 +137,6 @@ async def earlier(db: AsyncSession, fence: RunFence, turns: list[dict]) -> dict[
     from app.services.chat_resource_context import ChatResourceContextResolver
     from app.services.chat_resource_context_errors import ResourceContextNotFoundError
     from app.services.chat_resource_context_sources import ResourceContextScope
-    from app.skills.execution import execution_plans
 
     agent_id = fence.main_tool_owner or fence.main_view
     pinned = {
@@ -126,20 +147,29 @@ async def earlier(db: AsyncSession, fence: RunFence, turns: list[dict]) -> dict[
     pinned.pop(fence.reference_input_id, None)
     if not pinned or not agent_id:
         return {}
-    await execution_plans.authorize(db, fence, "read")
-    run = await lock_run_fence(db, fence)
     policy = await read_private_text_policy(db, fence.tenant.tenant_id)
-    scope = ResourceContextScope(fence.tenant, agent_id, run.conversation_id)
+    resolver = ChatResourceContextResolver(
+        db, ResourceContextScope(fence.tenant, agent_id, fence.conversation_id)
+    )
+    readable: dict[str, bool] = {}
     placed: dict[str, str] = {}
+    sent = await _inputs(db, fence.tenant, agent_id, fence.conversation_id, pinned)
     for question, pin in pinned.items():
-        queued = await _input(db, fence.tenant, run, question)
+        queued = sent.get(question)
         if not queued or str(queued.run_id) != pin["origin_id"]:
             continue
         try:
             frozen = frozen_resource_context_from_payload(queued.input_payload)
             if not frozen or pin["digest"] != ag_ui_request_digest(frozen.model_dump(mode="json")):
                 continue
-            await ChatResourceContextResolver(db, scope).reauthorize(frozen)
+            targets = {_target(item): item for item in frozen.resources}
+            for key, item in targets.items():
+                if key not in readable:
+                    readable[key] = False
+                    await resolver.reauthorize(FrozenChatResourceContext(resources=[item]))
+                    readable[key] = True
+            if not all(readable[key] for key in targets):
+                continue
             checked = await checked_references(policy, frozen, direction="egress")
             placed[question] = resource_context_text(
                 FrozenChatResourceContext.model_validate(checked)

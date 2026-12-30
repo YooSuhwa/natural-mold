@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -22,6 +22,7 @@ from app.database import async_session, tenant_session
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun, utc_now_naive
 
 if TYPE_CHECKING:
+    from app.agent_runtime.moldy_platform import Boundary
     from app.agent_runtime.runtime_config import AgentConfig
 
 
@@ -576,21 +577,37 @@ async def current_references(fence: RunFence) -> str:
             raise ExecutionPermissionChanged("Selected references are unavailable") from exc
 
 
-async def earlier_materials(fence: RunFence) -> dict[str, tuple[list[str], str]]:
-    """Skills and references that earlier questions of this chat were sent with, by message."""
+async def boundary_recorded(fence: RunFence, boundary: Boundary) -> bool:
+    from app.exceptions import AppError
+    from app.services.moldy_history import recorded
+
+    async with open_run_session(fence) as db:
+        try:
+            return await recorded(db, fence.tenant, fence.conversation_id, boundary)
+        except AppError:
+            return False
+
+
+async def earlier_materials(
+    fence: RunFence, questions: Collection[str]
+) -> dict[str, tuple[list[str], str]]:
+    """Skills and references that these questions were sent with. The run is locked last."""
     from fastapi import HTTPException
 
     from app.exceptions import AppError
     from app.services import moldy_turn_references, moldy_turn_skills
     from app.services.execution_contract.identity import ContractError
+    from app.skills.execution import execution_plans
 
-    if not (fence.main_tool_owner or fence.main_view):
+    if not questions or not (fence.main_tool_owner or fence.main_view):
         return {}
     async with open_run_session(fence) as db:
         try:
-            turns = await moldy_turn_skills.earlier_turns(db, fence)
+            turns = await moldy_turn_skills.earlier_turns(db, fence, questions)
             skills = await moldy_turn_skills.earlier(db, fence, turns)
             references = await moldy_turn_references.earlier(db, fence, turns)
+            if skills or references:
+                await execution_plans.authorize(db, fence, "read")
         except (AppError, HTTPException) as exc:
             raise ExecutionAuthorityUnavailable("Earlier materials unavailable") from exc
         except ContractError as exc:
