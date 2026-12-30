@@ -135,11 +135,13 @@ async def test_a_new_model_keeps_what_was_typed(
         (128_000, {"model_name": "listed", "context_window": 128_000}, 128_000),
         (50_000, {"model_name": "listed"}, 50_000),
         (128_000, {"display_name": "다른 이름"}, 128_000),
+        (50_000, {"context_window": None}, 128_000),
+        (50_000, {"model_name": "listed", "context_window": None}, 64_000),
     ],
-    ids=["known", "unknown", "typed again", "typed before", "same model"],
+    ids=["known", "unknown", "typed again", "typed before", "same model", "blank", "blank renamed"],
 )
 @pytest.mark.usefixtures("libraries", "catalog")
-async def test_a_renamed_model_takes_the_limit_of_its_new_name(
+async def test_a_changed_model_takes_the_known_limit_unless_one_was_typed(
     client: AsyncClient, db: AsyncSession, before: int, change: dict[str, Any], after: int | None
 ) -> None:
     body = {"provider": "openai", "model_name": "plain", "display_name": "P"}

@@ -323,7 +323,7 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     if updated.get("kind", model.kind) != model.kind:
         await ensure_model_unused(db, model.id)
     await check_successor(db, model, data)
-    updated |= limit_after_rename(model, updated)
+    updated |= known_limit_after(model, updated)
     for key, value in updated.items():
         setattr(model, key, value)
 
@@ -338,16 +338,15 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     return sorted(updated.keys())
 
 
-def limit_after_rename(model: Model, changes: dict[str, Any]) -> dict[str, int | None]:
-    """The new name's input limit, when the saved one is only what was known of the old name."""
+def known_limit_after(model: Model, changes: dict[str, Any]) -> dict[str, int | None]:
+    """The input limit on record, when it is left blank or was only that of the old name."""
     old = (model.provider, model.model_name)
     new = (changes.get("provider", old[0]), changes.get("model_name", old[1]))
-    if (
-        new == old
-        or "context_window" in changes
-        or changes.get("kind", model.kind) != "chat"
-        or model.context_window != known_input_limit(*old)
-    ):
+    if "context_window" in changes:
+        typed = changes["context_window"] is not None
+    else:
+        typed = new == old or model.context_window != known_input_limit(*old)
+    if typed or changes.get("kind", model.kind) != "chat":
         return {}
     return {"context_window": known_input_limit(*new)}
 

@@ -84,6 +84,10 @@ async def test_a_company_model_gets_the_known_input_limit_until_one_is_typed(
         assert changed.status_code == 200, changed.text
         await db.refresh(row)
         assert row.context_window == renamed
+        blank = await client.patch(f"{MODELS}/{row.id}", json={"context_window": None})
+        assert blank.status_code == 200, blank.text
+        await db.refresh(row)
+        assert row.context_window == 1_000_000
         assert (await client.delete(f"{MODELS}/{row.id}")).status_code == 204
 
 

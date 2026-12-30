@@ -171,7 +171,7 @@ async def update_company_model(
                 status=422,
             )
     changes = {name: getattr(payload, name) for name in fields}
-    changes |= model_service.limit_after_rename(model, changes)
+    changes |= model_service.known_limit_after(model, changes)
     for name, value in changes.items():
         setattr(model, name, value)
     if not platform:
