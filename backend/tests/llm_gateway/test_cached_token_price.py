@@ -16,7 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.ag_ui_v1_usage import RunUsage, message_usage_sample
 from app.agent_runtime.message_utils import extract_usage_breakdown
-from app.agent_runtime.protocol_usage_normalization import InputRate, usage_candidate_from_mapping
+from app.agent_runtime.protocol_usage_normalization import (
+    InputRate,
+    estimated_usage_cost,
+    usage_candidate_from_mapping,
+)
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.spend_callback import SpendCallback
@@ -24,7 +28,7 @@ from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import GatePolicy
 from app.llm_gateway import receipts
 from app.llm_gateway.capabilities import catalog_details
-from app.llm_gateway.contracts import CallSpec
+from app.llm_gateway.contracts import CallSpec, Usage
 from app.llm_gateway.credentials import model_route
 from app.llm_gateway.guard import usage_of
 from app.llm_gateway.ledger import PostgresLedger, price
@@ -160,6 +164,29 @@ async def test_writes_of_both_lengths_are_counted_once() -> None:
     for total in (0, 500):
         message = _answer({"cache_read": 9_000, "cache_creation": total, **parts})
         _everywhere(await _prices(message, _model()), expected)
+
+
+def test_one_hour_writes_never_exceed_all_writes() -> None:
+    details = {"cache_creation": 0, "ephemeral_1h_input_tokens": 500}
+    usage = {"prompt_tokens": 10_000, "completion_tokens": 0, "input_token_details": details}
+    priced = estimated_usage_cost(
+        usage,
+        prompt_tokens=10_000,
+        completion_tokens=0,
+        cache_creation_tokens=200,
+        cost_per_input_token=InputRate.of(0.000002, cache_write=0.0000025),
+        cost_per_output_token=0.00001,
+    )
+    booked, _ = price(
+        route(
+            "anthropic",
+            input_price=Decimal("0.000002"),
+            output_price=Decimal("0.00001"),
+            cache_write_price=Decimal("0.0000025"),
+        ),
+        Usage(10_000, 0, cache_write=200, cache_write_hour=500),
+    )
+    assert priced == float(booked) == 0.0204
 
 
 @pytest.mark.parametrize("prices", [PRICES, NO_CACHE_PRICES])

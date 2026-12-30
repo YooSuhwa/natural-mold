@@ -309,6 +309,7 @@ def cache_writes(usage: Mapping[str, Any]) -> tuple[int, int]:
 def _input_cost(rate: float, tokens: int, *, read: int, written: int, hour: int) -> float:
     """The same sum as the ledger's ``price``."""
     read_rate, write_rate = getattr(rate, "cache_read", None), getattr(rate, "cache_write", None)
+    hour = min(hour, written)
     return (
         max(0, tokens - read - written) * rate
         + read * (rate if read_rate is None else read_rate)
