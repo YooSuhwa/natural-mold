@@ -171,7 +171,8 @@ async def test_a_message_stays_where_the_subagent_first_read_it(
 
     async def retried(self, request, handler):
         answer = await send(self, request, handler)
-        if not answer.result[-1].text and not answer.result[-1].tool_calls:
+        said = answer.result[-1]
+        if isinstance(said, AIMessage) and not said.text and not said.tool_calls:
             answer = await send(self, request, handler)
         return answer
 
