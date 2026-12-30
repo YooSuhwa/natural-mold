@@ -7,6 +7,7 @@ for Korean text: values followed by particles, no separators, and look-alikes th
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 
@@ -14,7 +15,7 @@ import pytest
 from deepagents.backends.utils import format_content_with_line_numbers
 
 from app.guardrails import detectors
-from app.guardrails.detectors import detect
+from app.guardrails.detectors import Finding, detect
 
 PACKS = ["common", "kr"]
 
@@ -314,8 +315,8 @@ _NUMBERED = (format_content_with_line_numbers, _with_tabs)
         (12, "세부 내용을 적습니다."),
         (37, "세로 막대 차트로 그립니다."),
         (5, "살펴볼 내용입니다.\n세 가지로 나눕니다."),
-        (70, "kg 단위로 적습니다."),
-        (175, "cm 기준입니다."),
+        (69, "무게를 적습니다.\nkg 단위로 적습니다."),
+        (174, "크기를 적습니다.\ncm 기준입니다."),
         (1499, "첫 문단입니다.\n\n\n\n둘째 문단입니다."),
         (1588, "2026-12-30, 출고\n2026-12-31, 입고"),
         (12, "도구 관리\n목록을 엽니다."),
@@ -387,6 +388,104 @@ def test_passwords_listed_in_a_file_with_line_numbers_are_found(
     assert all(("SECRET", word) in found for word in words)
 
 
+@pytest.mark.parametrize("numbered", _NUMBERED)
+def test_a_password_in_a_file_of_one_line_of_json_is_found(
+    numbered: Callable[[str, int], str],
+) -> None:
+    text = numbered(json.dumps({"hint": "password: '", "password": "Xk29aabQ7z'"}), 37)
+    assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [
+        ("SECRET", "Xk29aabQ7z'")
+    ]
+
+
 @pytest.mark.parametrize("text", ["1588\t1234", "82\t10-1234-5678", "010  1234  5678"])
 def test_a_spaced_phone_number_at_the_start_of_a_line_is_not_a_line_number(text: str) -> None:
     assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [("PHONE", text)]
+
+
+@pytest.mark.parametrize(
+    ("entity", "value", "after"),
+    [
+        ("AGE", "37  세", ""),
+        ("AGE", "37\t세", " 남성"),
+        ("AGE", "37  세", "부터 받습니다."),
+        ("AGE", "37  세", "입니다."),
+        ("HEIGHT", "175\tcm", ""),
+        ("HEIGHT", "175.5  cm", "의 키"),
+        ("WEIGHT", "70  kg", "까지 듭니다."),
+        ("WEIGHT", "70  kg", "로 줄었습니다."),
+    ],
+)
+def test_a_spaced_value_that_opens_an_ordinary_line_is_found(
+    entity: str, value: str, after: str
+) -> None:
+    for text in (value + after, f"안내\n{value}{after}\n41  번 창구로 오세요."):
+        assert (entity, value) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
+
+
+def test_spaced_ages_on_lines_apart_are_not_line_numbers() -> None:
+    text = "37  세\n다음 분입니다.\n38  세"
+    found = [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
+    assert found == [("AGE", "37  세"), ("AGE", "38  세")]
+
+
+@pytest.mark.parametrize("line", ["12  세이프 모드", "3  세가지", "12\t세미나 안내"])
+def test_a_word_that_opens_with_a_unit_is_not_a_value(line: str) -> None:
+    assert detect(line, PACKS) == []
+
+
+@pytest.mark.parametrize(
+    ("entity", "values"),
+    [
+        ("RRN", ["900101  1234567", "900102  1234568"]),
+        ("RRN", ["900101\t1234567", "900102\t1234568"]),
+        ("CARD", ["4111  1111  1111  1111", "4112  1111  1111  1110"]),
+    ],
+)
+def test_spaced_numbers_that_go_up_by_one_are_not_line_numbers(
+    entity: str, values: list[str]
+) -> None:
+    text = "\n".join(values)
+    assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [
+        (entity, value) for value in values
+    ]
+
+
+def _texts_read(monkeypatch: pytest.MonkeyPatch, text: str) -> list[str]:
+    seen: list[str] = []
+    pack = detectors.PACKS["common"]
+
+    class Recording:
+        def detect(self, given: str) -> list[Finding]:
+            seen.append(given)
+            return pack.detect(given)
+
+    monkeypatch.setitem(detectors.PACKS, "common", Recording())
+    detect(text, ("common",))
+    return seen
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        format_content_with_line_numbers("첫 줄\n" + "가" * 12_000 + "\n\n마지막 줄"),
+        format_content_with_line_numbers("첫 줄\n둘째 줄", 41) + "\n\n[Output was truncated.]",
+        "읽은 내용\n" + _with_tabs("첫 줄\n둘째 줄\n셋째 줄", 9),
+    ],
+)
+def test_a_file_with_line_numbers_is_read_once_without_them(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    [seen] = _texts_read(monkeypatch, text)
+    assert len(seen) == len(text)
+    assert not any(char.isdigit() for char in seen)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["첫 줄\n둘째 줄", "4123\t9001\t7420\n8810\t2045\t3391\n1507\t6612\t9034", "12  세부 내용"],
+)
+def test_a_text_without_line_numbers_is_read_once_as_it_is(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    assert _texts_read(monkeypatch, text) == [text]

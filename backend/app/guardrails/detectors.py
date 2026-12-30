@@ -20,7 +20,6 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
-from operator import itemgetter
 from typing import Protocol
 
 import ko_pii.detect as ko_rules
@@ -704,23 +703,38 @@ def _without_hash_digits(text: str, findings: list[Finding]) -> list[Finding]:
     ]
 
 
-_LINE_NUMBER = re.compile(r"^[ \t]*([1-9]\d{0,6}(?:\.\d+)?)(?:  |\t)", re.MULTILINE)
+_LINE_NUMBER = re.compile(
+    r"^[ \t]*(?!\d{6}(?:  |\t)\d{7}\b|\d{4}(?:  \d{4}){3}\b)"
+    r"(?P<shown>(?P<line>[1-9]\d{0,6})(?P<rest>\.\d+)?)(?:  |\t)",
+    re.MULTILINE,
+)
 _UNIT_VALUES = frozenset({"AGE", "HEIGHT", "WEIGHT"})
+_UNIT_ENDS = re.compile(
+    r"(?:입니|이다|이고|이며|이라|이었|였)|"
+    r"(?:은|는|이|가|을|를|의|에|에서|부터|까지|와|과|도|만|인|으로|(?<!세)로"
+    r"|정도|이상|이하|미만|초과)?(?![가-힣A-Za-z0-9])"
+)
 
 
-def _joined_to_line_number(rows: list[tuple[int, int, int]], finding: Finding) -> bool:
-    """Whether a finding took in the number ``read_file`` puts before a line: ``37  세로``."""
-    for place in (finding.start, finding.end - 1):
-        at = bisect_right(rows, place, key=itemgetter(0)) - 1
-        start, end, number = rows[at]
-        if start <= place < end and not start <= finding.start < finding.end <= end:
-            steps = {*pairwise(row[2] for row in rows[max(0, at - 1) : at + 2])}
-            if finding.entity in _UNIT_VALUES or steps & {
-                (number - 1, number),
-                (number, number + 1),
-            }:
-                return True
-    return False
+def _without_line_numbers(text: str) -> tuple[str, set[int]]:
+    """``text`` with spaces for the numbers put before the lines of a file, which go up by one from
+    a line to the next, and where other lines that begin with a number do. JSON of one line has no
+    next."""
+    rows = [*_LINE_NUMBER.finditer(text)]
+    counted = {at for at, row in enumerate(rows) if text.startswith(("{", "["), row.end())}
+    for at, (row, below) in enumerate(pairwise(rows)):
+        step = 0 if below["rest"] else 1
+        if (
+            int(below["line"]) - int(row["line"]) == step
+            and text.find("\n", row.end()) + 1 == below.start()
+        ):
+            counted |= {at, at + 1}
+    letters = list(text)
+    for at in counted:
+        start, end = rows[at].span("shown")
+        letters[start:end] = " " * (end - start)
+    alone = {row.start("shown") for at, row in enumerate(rows) if at not in counted}
+    return "".join(letters), alone
 
 
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
@@ -1245,15 +1259,13 @@ def _scan(text: str, packs: Sequence[str]) -> list[Finding]:
 def detect(text: str, packs: Sequence[str]) -> list[Finding]:
     """Run the named rule packs. The ``kr_model`` pack is async: ``model_pack.detect_texts``.
 
-    A file with numbered lines is read without the numbers too: they part a password from its label
-    and run into the digits of a card.
+    A file with numbered lines is read without the numbers: they part a password from its label
+    and run into the digits of a card. It is read once, as a long one takes most of the time that
+    an inspection is given.
     """
-    found = _scan(text, packs)
-    rows = [(*m.span(1), int(m[1].partition(".")[0])) for m in _LINE_NUMBER.finditer(text)]
-    if not rows:
-        return found
-    letters = list(text)
-    for start, end, _ in rows:
-        letters[start:end] = " " * (end - start)
-    kept = [f for f in found if not _joined_to_line_number(rows, f)]
-    return merge([*kept, *_scan("".join(letters), packs)])
+    clear, alone = _without_line_numbers(text)
+    return [
+        f
+        for f in _scan(clear, packs)
+        if f.entity not in _UNIT_VALUES or f.start not in alone or _UNIT_ENDS.match(text, f.end)
+    ]
