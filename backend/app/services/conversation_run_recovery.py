@@ -52,7 +52,11 @@ from app.models.conversation_run import ConversationRun, ConversationRunToolRece
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
 from app.services.audit_service import record_event
-from app.services.chat.attachment_inputs import model_supports_vision, scoped_attachment_loader
+from app.services.chat.attachment_inputs import (
+    model_supports_vision,
+    named_working_document,
+    scoped_attachment_loader,
+)
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_creation_persistence import finalize_run_outputs_for_status
 from app.services.conversation_run_fence import claim_run_owner
@@ -396,6 +400,9 @@ async def _recover(
                     row.conversation_id,
                     run.id,
                     await model_supports_vision(db, cfg.model_id),
+                    worked=await named_working_document(
+                        db, conversation_id=row.conversation_id, context=context
+                    ),
                 ),
             )
         if not can_take_over:

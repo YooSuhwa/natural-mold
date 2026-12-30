@@ -403,18 +403,7 @@ class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
             if settings.document_range_tools and inputs.load and inputs.receipt
             else []
         )
-        if settings.document_editor_enabled and settings.artifact_revisions and inputs.propose_edit:
-            self.tools.append(self._documents.edit_tool())
-        if (
-            settings.document_editor_enabled
-            and settings.artifact_revisions
-            and inputs.propose_conversion
-        ):
-            self.tools.append(self._documents.conversion_tool())
-            if inputs.conversion_format == "docx" and (
-                inputs.propose_hangul_import or inputs.propose_pdf
-            ):
-                self.tools.append(self._documents.conversion_tool(generic=True))
+        self.tools += self._documents.working_tools()
         self._recognize = inputs.recognize
         self._parse = inputs.parse
         self._hold = inputs.hold
@@ -636,7 +625,20 @@ class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
             self._documents.number((request.state or {}).get("messages") or ())
         return await handler(request)
 
+    def _with_working_tools(self, request: ModelRequest) -> ModelRequest:
+        """Without the tools for a working document while this branch has not named one."""
+        names = self._documents.inputs.working_tools
+        if not names or any(
+            ref.get("working_generation")
+            for message in branch_messages(request)
+            for ref in _refs_of(message)
+        ):
+            return request
+        kept = [tool for tool in request.tools if getattr(tool, "name", None) not in names]
+        return request.override(tools=kept)
+
     async def _with_attachments(self, request: ModelRequest, handler: Any) -> Any:
+        request = self._with_working_tools(request)
         saved = (getattr(request, "state", None) or {}).get(LEFT_OUT) or {}
         self._documents.left = {**saved, **self._documents.left}
         self._documents.number(branch_messages(request))

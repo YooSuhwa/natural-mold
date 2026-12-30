@@ -64,6 +64,8 @@ class AttachmentInputs:
     skipped: frozenset[str] = frozenset()
     figure: Callable[[AttachmentFile, int, int], Awaitable[str]] | None = None
     sheet: Callable[[AttachmentFile, str, str], Awaitable[str]] | None = None
+    working_tools: frozenset[str] = frozenset()
+    """The tools for a working document that this chat has, from the first one it named on."""
     conversion_format: str | None = None
     propose_word_import: Callable[[str], Awaitable[str]] | None = None
     propose_conversion: Callable[[str], Awaitable[str]] | None = None
