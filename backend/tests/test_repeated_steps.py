@@ -15,9 +15,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
 from app.agent_runtime.moldy_refused_calls import (
-    _REASONS,
+    NO_CHILD_DRAFT,
     NO_DRAFT,
     NO_PROPOSAL,
+    READ_ONLY,
     RESULT_TURN,
     was_refused,
 )
@@ -261,7 +262,7 @@ REFUSALS = {
 }
 
 
-@pytest.mark.parametrize("reason", sorted(_REASONS))
+@pytest.mark.parametrize("reason", [READ_ONLY, RESULT_TURN, NO_PROPOSAL, NO_DRAFT, NO_CHILD_DRAFT])
 def test_a_refusal_is_told_by_its_failure_and_its_words(reason: str) -> None:
     assert was_refused(ToolMessage(reason, tool_call_id="c", status="error"))
     assert not was_refused(ToolMessage(reason, tool_call_id="c"))
@@ -272,7 +273,7 @@ RAN: tuple[str, dict[str, Any], str] = ("ls", {"path": "/"}, "The folder does no
 
 @pytest.mark.parametrize(
     ("steps", "refused"),
-    [("rrrrrarrr", True), ("aaaa", False), ("araara", False), ("rarrar", False)],
+    [("rrrrrarrr", True), ("aaaa", False), ("araara", False), ("rarrar", False), ("arar", False)],
 )
 async def test_the_notice_fits_the_steps_that_repeat(steps: str, refused: bool) -> None:
     """``r`` is a refused step and ``a`` one that ran."""
@@ -284,6 +285,14 @@ async def test_the_notice_fits_the_steps_that_repeat(steps: str, refused: bool) 
     [sent] = model.seen
     assert sent[-1].name == NOTICE_NAME
     assert (sent[-1].text == _REFUSED_NOTICE) is refused
+
+
+async def test_waiting_once_before_the_repetition_does_not_raise_the_limit() -> None:
+    waited = [("wait_agent", {}, "timed out")]
+    refused: list[Any] = [[("glob", {"n": n}, RESULT_TURN)] for n in range(STOP_AT)]
+    agent, _ = _agent([AIMessage("done")])
+    with pytest.raises(RepeatedStepsError):
+        await agent.ainvoke({"messages": _answered(refused[0], waited, *refused[1:])})
 
 
 @pytest.mark.parametrize("steps", REFUSALS.values(), ids=REFUSALS)

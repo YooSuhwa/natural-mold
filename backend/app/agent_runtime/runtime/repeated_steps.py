@@ -145,12 +145,13 @@ class RepeatedStepsGuard(AgentMiddleware):
         count = repeats(steps)
         if count < NOTICE_AT:
             return request
-        waiting = _waits(steps[:count])
+        again = steps[: count - 1]
+        waiting = _waits(again)
         if count >= (WAITING_STOP_AT if waiting else STOP_AT):
             raise RepeatedStepsError
         if waiting:
             return request
-        refused = all(step == _REFUSED for step in steps[: count - 1])
+        refused = all(step == _REFUSED for step in again)
         said = _REFUSED_NOTICE if refused else _NOTICE.format(count=count - 1)
         notice = HumanMessage(content=said, name=NOTICE_NAME)
         return request.override(messages=[*request.messages, notice])

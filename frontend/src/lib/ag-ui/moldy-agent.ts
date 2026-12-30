@@ -448,9 +448,14 @@ export class MoldyAgUiAgent extends HttpAgent {
               session.options.onMainBlocked?.(text, 'quota')
           }
         }
-        if (command.forwardedProps?.moldy?.operation && error instanceof ApiError) {
-          if (error.status === 409) session.options.onBranchConflict?.()
-        }
+        const operation = command.forwardedProps?.moldy?.operation
+        if (
+          (operation === 'edit' || operation === 'regenerate') &&
+          error instanceof ApiError &&
+          error.status === 409 &&
+          (error.code === 'MOLDY_CONTEXT_CHANGED' || error.code === 'HTTP_409')
+        )
+          session.options.onBranchConflict?.()
         announceLinkRequired(
           error,
           session.options.main,
