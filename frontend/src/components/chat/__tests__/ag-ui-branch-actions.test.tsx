@@ -135,11 +135,12 @@ describe('AG-UI branch controls on restored history', () => {
       await act(async () => resolve({ custom: { moldy } }))
       await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
       const request = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))
+      expect(request.runId).not.toMatch(/\d/)
       expect(request.forwardedProps).toEqual({ moldy })
       expect(request.messages).toEqual(
         op === 'regenerate'
           ? []
-          : [expect.objectContaining({ role: 'user', content: 'revised earlier question' })],
+          : [{ id: request.runId, role: 'user', content: 'revised earlier question' }],
       )
     },
   )

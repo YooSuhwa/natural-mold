@@ -119,7 +119,7 @@ def interrupted_http_request(error: Exception, detail: str | None = None) -> Too
         failure = ToolCallFailed(detail or "제한 시간 안에 응답이 오지 않았습니다.")
         failure.outcome = "timeout"
     else:
-        failure = ToolCallFailed(detail or "도구를 실행하지 못했습니다. 도구 설정을 확인해 주세요.")
+        failure = ToolCallFailed(detail or "실행하지 못했습니다. 설정을 확인해 주세요.")
         failure.outcome = "tool_error"
     return failure
 

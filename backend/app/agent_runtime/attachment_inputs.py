@@ -346,9 +346,15 @@ def is_expanded_image(block: dict[str, Any]) -> bool:
 class AttachmentInputMiddleware(AgentMiddleware):
     """Expand attachment references into model content blocks for each call."""
 
-    def __init__(self, inputs: AttachmentInputs, *, context_window: int | None = None):
+    def __init__(
+        self,
+        inputs: AttachmentInputs,
+        *,
+        context_window: int | None = None,
+        text_only_tools: bool = False,
+    ):
         super().__init__()
-        self._documents = DocumentTools(inputs)
+        self._documents = DocumentTools(inputs, text_only=text_only_tools)
         self._window = context_window
         self._receipt = inputs.receipt
         self.tools = (
@@ -443,6 +449,8 @@ class AttachmentInputMiddleware(AgentMiddleware):
         if block is None:
             block = self._load(attachment, form)
             self._blocks[attachment.id] = block
+        if block["type"] == "image" and (images := _expanded_images.get()) is not None:
+            images.add((block["mime_type"], block["base64"]))
         if not current and attachment.id in self._pdf_gaps:
             return _note(ref, withheld)
         return block
@@ -462,8 +470,6 @@ class AttachmentInputMiddleware(AgentMiddleware):
             return _note(ref, "이미지를 변환하지 못해 전달하지 못했습니다")
         data, mime_type = image
         encoded = base64.b64encode(data).decode("ascii")
-        if (images := _expanded_images.get()) is not None:
-            images.add((mime_type, encoded))
         return {
             "type": "image",
             "base64": encoded,

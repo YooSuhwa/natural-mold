@@ -157,7 +157,7 @@ class ProviderExecutor:
 def provider_executor(config: Mapping[str, Any]) -> ProviderExecutor:
     entry = registered_entry(str(config.get("resource_key") or ""))
     if not entry or entry.info.tool_fingerprint != config.get("tool_fingerprint"):
-        raise ValueError("연결 도구의 정의가 바뀌었습니다. 다시 확인해 주세요.")
+        raise ValueError("연결한 기능의 정의가 바뀌었습니다. 다시 확인해 주세요.")
     return ProviderExecutor(entry, entry.tool, config.get("profile_id"))
 
 

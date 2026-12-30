@@ -44,10 +44,10 @@ export function initialChatRunId(conversationId: string, forwardedProps: unknown
   return undefined
 }
 
-function normalizeDelta(message: Message, options: MoldyRunOptions): Message {
+function normalizeDelta(message: Message, runId: string, options: MoldyRunOptions): Message {
   if (message.role !== 'user') throw new Error('A new chat command requires a user message.')
   if (typeof message.content === 'string') {
-    return { role: 'user', id: message.id, content: message.content }
+    return { role: 'user', id: runId, content: message.content }
   }
   const fileIds = new Set<string>()
   const content = message.content.map((part) => {
@@ -78,14 +78,13 @@ function normalizeDelta(message: Message, options: MoldyRunOptions): Message {
     }
     options.attachmentIds = [...fileIds]
   }
-  return { role: 'user', id: message.id, content }
+  return { role: 'user', id: runId, content }
 }
 
 export function moldyCommandInput(
   input: RunAgentInput,
   conversationId: string,
   workflowRevision?: number,
-  webCommandId?: string,
   main?: MainContext,
   accessRevision?: string,
 ): RunAgentInput {
@@ -115,13 +114,7 @@ export function moldyCommandInput(
   if (options.operation !== 'regenerate' && options.operation !== 'retry') {
     const delta = input.messages.at(-1)
     if (!delta) throw new Error('A new chat command requires a message.')
-    const message = normalizeDelta(delta, options)
-    if (
-      (!options.operation && webCommandId === input.runId) ||
-      initialChatRunId(conversationId, input.forwardedProps) === input.runId
-    ) {
-      message.id = input.runId
-    }
+    const message = normalizeDelta(delta, input.runId, options)
     if (config.moldy_refs !== undefined)
       options.composerRefs = composerRefsSchema.parse(config.moldy_refs)
     command.messages = [message]

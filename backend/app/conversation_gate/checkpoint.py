@@ -88,7 +88,15 @@ from app.schemas.conversation_graph_input import (
 _MAX_ITEMS = 512
 _PROGRESS_BYTES = 256 * 1024
 _MAX_INSPECTION_WINDOWS = 4
-_TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads", "skill_plans", FILES, ASKS}
+_TOOL_WORKING_STATE = {
+    "files",
+    "todos",
+    "_blob_payloads",
+    "skill_plans",
+    "tool_search_loaded",
+    FILES,
+    ASKS,
+}
 _MEMORY_NODE = "MemoryMiddleware.before_agent"
 _CHILD_CALL = "lc_subagent_tool_call_id"
 _TODO_NODE = "TodoListMiddleware.after_model"
@@ -188,6 +196,8 @@ def _previous_run_state(
     """
     omitted = _TOOL_WORKING_STATE | {
         "memory_contents",
+        "_summarization_event",
+        "_summarization_session_id",
         STEER_RECEIPTS_CHANNEL,
         CHILD_RECEIPTS_CHANNEL,
     }

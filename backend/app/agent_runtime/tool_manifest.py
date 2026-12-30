@@ -131,7 +131,9 @@ def build_tool_manifest_prompt(
         return ""
     block = [HEADING, INTRO, *(lines[name] for name in sorted(lines))]
     if catalog:
-        block.append("다른 도구는 tool_search에서 영문으로 검색하고 call_tool로 호출하세요.")
+        block.append(
+            "목록에 없는 기능은 tool_search에 영문으로 검색하고, 찾은 뒤 call_tool로 실행합니다."
+        )
     if substituted:
         block.append(CONNECTION_RULE)
     return "\n".join(block)

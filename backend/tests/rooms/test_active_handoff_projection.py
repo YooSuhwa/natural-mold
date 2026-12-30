@@ -1,5 +1,7 @@
 """The office projects the requester's pinned handoff without choosing a newer result."""
 
+import hashlib
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -12,23 +14,27 @@ from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.room_execution_scope import room_context_for_run
 from app.authz.runtime import get_authz
 from app.chat_recovery.fence import claim_run_owner
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.room_instructions import HANDOFF, read_run_instructions
 from app.conversation_gate.room_text import read_room_text_policy
 from app.models.agent import Agent
 from app.models.authz import ResourceGrant
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.room_journal import RoomEvent
 from app.models.room_result import RoomAssignmentResult
 from app.models.room_work import RoomAssignment
 from app.models.room_work_command import RoomWorkCommand
-from app.services import room_file_objects
+from app.services import room_file_objects, room_handoffs
 from app.services.room_active_assignments import active_assignments, read_office_collaboration
 from app.services.room_assignment_status_journal import project_room_statuses
+from app.services.room_handoffs import handoff_text
 from app.services.room_result_projection import resolve_public_result_reply
 from app.services.room_result_recovery import recover_room_result
 from app.services.room_timeline_assignments import project_assignment
 from app.services.room_timeline_projection import project_room_event
 from app.services.room_timeline_scope import timeline_scope
+from app.services.room_work import dispatch_room_assignment
 from app.services.room_work_commands import advance_room_work_command
 from app.storage.object_store import LocalObjectStore
 from tests.authz.d04_support import OTHER_USER_ID, allow
@@ -367,10 +373,110 @@ async def test_office_only_returns_the_authorized_pinned_result_and_material(
             assert source_file.content == content
 
 
+async def _accepted_handoff(
+    client: AsyncClient,
+    scene: DirectWork,
+    purpose: str,
+    wording: Callable[[str, list[str]], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[UUID, UUID]:
+    first, second = scene.agents
+    predecessor, primary = await _published(client, scene, first.id)
+    _, material = await _published(client, scene, second.id)
+    with monkeypatch.context() as patch:
+        patch.setattr(room_handoffs, "handoff_text", lambda kind, bodies, *_: wording(kind, bodies))
+        receipt = await _send(
+            client,
+            scene,
+            "room_assign",
+            uuid4(),
+            taskId=str(predecessor.task_id),
+            expectedAssignmentId=str(predecessor.id),
+            agentId=str(second.id),
+            handoff={
+                "purpose": purpose,
+                "resultId": str(primary.id),
+                "version": primary.version,
+                "materials": [{"resultId": str(material.id), "version": material.version}],
+            },
+        )
+        async with TestSession() as db:
+            command = (
+                await db.scalars(
+                    select(RoomWorkCommand).where(
+                        RoomWorkCommand.client_request_id == UUID(str(receipt["clientRequestId"]))
+                    )
+                )
+            ).one()
+            await advance_room_work_command(db, command.id, authz=scene.authz)
+            assert command.status == "applied" and command.result_assignment_id is not None
+            assignment_id = command.result_assignment_id
+            await db.commit()
+        async with TestSession() as db:
+            delivery = await dispatch_room_assignment(db, assignment_id, authz=scene.authz)
+            assert delivery.status == "accepted" and delivery.input_id is not None
+            await db.commit()
+            return assignment_id, delivery.input_id
+
+
+def _earlier_text(purpose: str, bodies: list[str]) -> str:
+    return handoff_text(purpose, bodies, room_handoffs._EARLIER_PURPOSES)
+
+
+@pytest.mark.parametrize("purpose", room_handoffs._EARLIER_PURPOSES)
+async def test_a_handoff_that_waited_through_a_change_of_wording_still_runs(
+    scene: DirectWork,
+    client: AsyncClient,
+    room_share_sessions: None,
+    monkeypatch: pytest.MonkeyPatch,
+    purpose: str,
+) -> None:
+    assignment_id, input_id = await _accepted_handoff(
+        client, scene, purpose, _earlier_text, monkeypatch
+    )
+
+    completed, _ = await _finish_and_publish(client, scene, assignment_id, handed_off=True)
+
+    assert completed.status == "completed"
+    async with TestSession() as db:
+        payload = (await db.get_one(ConversationRunInput, input_id)).input_payload
+        assert room_handoffs._EARLIER_PURPOSES[purpose] in str(payload)
+
+
+async def test_a_handoff_with_an_unknown_wording_does_not_run(
+    scene: DirectWork,
+    client: AsyncClient,
+    room_share_sessions: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assignment_id, _ = await _accepted_handoff(
+        client, scene, "review", lambda *_: "Do something else", monkeypatch
+    )
+
+    with pytest.raises(GateRejected) as rejected:
+        await _start_first_run(scene, assignment_id)
+    assert rejected.value.reason is GateReason.INVALID_ADMISSION
+
+
+@pytest.mark.parametrize(
+    ("purpose", "digest"),
+    [
+        ("draft", "ee3609a4ffb2151f18b780ee0440a4b04b7c6aa0e4372e6cdb5fae0e218fc6e6"),
+        ("review", "c463ec9d200bfa070770ac425f6a9903c8ab16707dec090611cd5c4f14bf4364"),
+        ("aggregate", "9dcb10323fb017ac1030fac35eba84f62b6982db3600d37884eda303cb4d3377"),
+    ],
+)
+def test_the_earlier_wording_is_what_waiting_handoffs_were_accepted_with(
+    purpose: str, digest: str
+) -> None:
+    text = _earlier_text(purpose, ["First", "Second"])
+    assert hashlib.sha256(text.encode()).hexdigest() == digest, (
+        "이미 접수된 인계와 글자까지 같아야 합니다. 예전 문장은 고치지 마세요."
+    )
+
+
 def test_handoff_keeps_each_published_contribution_separate_from_the_task() -> None:
     import json
-
-    from app.services.room_handoffs import handoff_text
 
     bodies = [
         "I handle the budget only.\n\nSales: 300,000",
@@ -388,16 +494,14 @@ def test_handoff_keeps_each_published_contribution_separate_from_the_task() -> N
 def test_review_and_revision_leave_internal_notes_out_of_the_deliverable() -> None:
     import json
 
-    from app.services.room_handoffs import handoff_text
-
     draft = "주말 교실\n흙에 심고 데려가요. 12명 한정입니다."
     review = "무엇을 가져가는지 구체화해 주세요. 날짜, 장소 확인 필요."
     _, original, task = handoff_text("review", [draft]).split("\n\n")
     assert json.loads(original) == [{"number": 1, "body": draft}]
-    assert "대체 문장" in task and "수치" in task and "수정안" in task
+    assert "대체 문장" in task and "수치" in task and "고친 문장" in task
     directions, sources, task = handoff_text("draft", [review, draft]).split("\n\n")
     assert [item["body"] for item in json.loads(sources)] == [review, draft]
-    assert "모두 반영" not in directions and "수정본만" in task and "문장 수" in task
+    assert "모두 반영" not in directions and "고친 글만" in task and "문장 수" in task
     assert "문장 전체" in task and "반복" in task
     assert "먼저 세세요" not in task and "작업 과정은 출력에서 제외" in task
     assert "새 초안" in task
