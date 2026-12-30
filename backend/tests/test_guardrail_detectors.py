@@ -352,6 +352,23 @@ def test_a_value_at_the_start_of_a_line_is_found_with_and_without_its_number(
         assert (entity, value) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
 
 
+@pytest.mark.parametrize("numbered", _NUMBERED)
+@pytest.mark.parametrize(
+    ("start_line", "entity", "value", "body"),
+    [
+        (1012, "CARD", "4111-1111-1111-1111", "4111-1111-1111-1111\n다음 줄입니다."),
+        (1012, "CARD", "4111 1111 1111 1111", "4111 1111 1111 1111\n다음 줄입니다."),
+        (99, "ACCOUNT", "123456-78-901234", "계좌 123456-78-901234\n다음 줄입니다."),
+        (9999, "ACCOUNT", "110-234-567890", "계좌 110-234-567890\r\n다음 줄입니다."),
+    ],
+)
+def test_a_value_is_found_next_to_the_number_of_its_line_or_the_next(
+    numbered: Callable[[str, int], str], start_line: int, entity: str, value: str, body: str
+) -> None:
+    text = numbered(body, start_line)
+    assert (entity, value) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
+
+
 @pytest.mark.parametrize("text", ["1588\t1234", "82\t10-1234-5678", "010  1234  5678"])
 def test_a_spaced_phone_number_at_the_start_of_a_line_is_not_a_line_number(text: str) -> None:
     assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [("PHONE", text)]

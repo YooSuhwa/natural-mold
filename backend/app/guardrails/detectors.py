@@ -700,16 +700,26 @@ _LINE_NUMBER = re.compile(r"^[ \t]*([1-9]\d{0,6}(?:\.\d+)?)(?:  |\t)", re.MULTIL
 _UNIT_VALUES = frozenset({"AGE", "HEIGHT", "WEIGHT"})
 
 
-def _joined_line_numbers(text: str, findings: list[Finding]) -> dict[Finding, list[Span]]:
-    """Findings that took in the number ``read_file`` puts before a line: ``37  세로``."""
-    rows = [(*m.span(1), int(m[1].partition(".")[0])) for m in _LINE_NUMBER.finditer(text)]
+def _line_numbers(text: str, findings: list[Finding]) -> tuple[set[Finding], set[Span]]:
+    """Findings that took in the number ``read_file`` puts before a line, and what to read without.
+
+    ``37  세로`` is not an age. Digits next to the number may be the rest of a value it hides.
+    """
+    lines = [*_LINE_NUMBER.finditer(text)]
+    rows = [(*m.span(1), int(m[1].partition(".")[0])) for m in lines]
     counted = {
         row
         for one, following in pairwise(rows)
         if following[2] == one[2] + 1
         for row in (one, following)
     }
-    joined: dict[Finding, list[Span]] = {}
+    joined: set[Finding] = set()
+    numbers: set[Span] = {
+        m.span(1)
+        for m in lines
+        if text[m.end() : m.end() + 1].isdigit()
+        or text[max(0, m.start() - 3) : m.start()].rstrip()[-1:].isdigit()
+    }
     for f in findings if rows else ():
         for place in (f.start, f.end - 1):
             row = rows[bisect_right(rows, place, key=itemgetter(0)) - 1]
@@ -718,8 +728,9 @@ def _joined_line_numbers(text: str, findings: list[Finding]) -> dict[Finding, li
                 and not row[0] <= f.start < f.end <= row[1]
                 and (row in counted or f.entity in _UNIT_VALUES)
             ):
-                joined.setdefault(f, []).append(row[:2])
-    return joined
+                joined.add(f)
+                numbers.add(row[:2])
+    return joined, numbers
 
 
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
@@ -1209,9 +1220,10 @@ def detect(text: str, packs: Sequence[str]) -> list[Finding]:
         for finding in (shared[name] if name in shared else PACKS[name].detect(text))
     )
     found = _without_hash_digits(text, found)
-    joined = _joined_line_numbers(text, found)
-    if not joined:
+    joined, numbers = _line_numbers(text, found)
+    if not numbers:
         return found
-    for start, end in {span for spans in joined.values() for span in spans}:
-        text = text[:start] + " " * (end - start) + text[end:]
-    return merge([*(f for f in found if f not in joined), *detect(text, packs)])
+    letters = list(text)
+    for start, end in numbers:
+        letters[start:end] = " " * (end - start)
+    return merge([*(f for f in found if f not in joined), *detect("".join(letters), packs)])
