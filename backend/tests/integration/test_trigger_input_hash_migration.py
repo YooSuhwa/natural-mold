@@ -120,11 +120,9 @@ def test_trigger_input_upgrade_keeps_old_text_without_inventing_a_digest(
 
         command.upgrade(config, TARGET)
         assert_history_preserved()
-        current_id = asyncio.run(_start(lab, schedule))
-        _assert_current(lab, TARGET, schedule, current_id)
-
         command.upgrade(config, "head")
         assert_history_preserved()
+        current_id = asyncio.run(_start(lab, schedule))
         _assert_current(lab, _head(lab), schedule, current_id)
 
 

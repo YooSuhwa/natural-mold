@@ -20,6 +20,8 @@ from tests.authz.d04_support import seed_scope
 from tests.authz.test_d10_feedback_shares import _conversation
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 
+pytestmark = pytest.mark.usefixtures("share_saver")
+
 OTHER_TENANT = uuid.uuid5(uuid.NAMESPACE_URL, "moldy/i08-share-other-company")
 PUBLIC = ("", "/messages", "/artifacts")
 

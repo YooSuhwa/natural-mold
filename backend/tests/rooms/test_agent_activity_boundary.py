@@ -22,14 +22,14 @@ async def test_bound_room_work_does_not_change_personal_agent_activity(
     assert older is not None and newer is not None and older.agent_id and newer.agent_id
     earlier = datetime(2026, 1, 2)
     later = earlier + timedelta(hours=1)
-    older.updated_at, older.unread_count = earlier, 2
-    newer.updated_at, newer.unread_count = later, 3
+    older.last_activity_at, older.unread_count = earlier, 2
+    newer.last_activity_at, newer.unread_count = later, 3
     await db.commit()
 
     agent = await db.get(Agent, older.agent_id)
     assert agent is not None
     work = await seed_room_execution(db, actor=unit_context(older.user_id), agent=agent)
-    work.conversation.updated_at = later + timedelta(hours=1)
+    work.conversation.last_activity_at = later + timedelta(hours=1)
     work.conversation.unread_count = 9
     await db.commit()
 

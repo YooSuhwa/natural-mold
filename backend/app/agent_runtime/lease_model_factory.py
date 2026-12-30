@@ -28,8 +28,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-import httpx
-import httpx2
 from langchain_core.language_models import BaseChatModel
 from pydantic import ValidationError
 
@@ -56,6 +54,7 @@ from app.agent_runtime.lease_owned_model_client import (
 )
 from app.agent_runtime.model_provider_builders import (
     _apply_context_window_profile,
+    _apply_gateway_endpoint,
     _apply_gpt5_quirks,
     _apply_openai_compatible_base_url,
     _apply_reasoning_support,
@@ -203,7 +202,7 @@ def _create(spec: LeaseModelSpec, guard: LeaseSendGuard) -> LeaseOwnedModel:
         _apply_context_window_profile(google, window)
         return LeaseOwnedModel(google, google.lease_transport, bundle.cleanup)
 
-    owned = OwnedHttpClients.fresh(httpx2 if spec.provider == "anthropic" else httpx)
+    owned = OwnedHttpClients.fresh()
     try:
         model, base = _build_http_model(spec, kwargs, guard, owned)
     except BaseException:
@@ -227,6 +226,7 @@ def _build_http_model(
         completion_token_default=_GPT5_DEFAULT_COMPLETION_TOKENS,
     )
     _apply_openai_compatible_base_url(spec.provider, kwargs)
+    _apply_gateway_endpoint(spec.provider, spec.model_name, kwargs)
     kwargs.update(
         prompt_cache_options(
             spec.provider, kwargs.get("base_url"), spec.params.get("prompt_cache_key")

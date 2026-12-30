@@ -418,6 +418,7 @@ async def test_api_and_trigger_configs_carry_their_path() -> None:
         access_plan=None,
         approval_policy="blocked",
         resolved_model_credential_id=str(uuid.uuid4()),
+        schedule_stop=None,
     )
     config = build_trigger_agent_config(source)  # type: ignore[arg-type]
     assert config.run_path == "trigger"

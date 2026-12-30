@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -383,6 +383,7 @@ def _slack_requirement() -> dict[str, Any]:
     }
 
 
+@pytest.mark.usefixtures("share_saver")
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_the_public_shared_record_reads_a_request_stopped_before_it_ran_per_request(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch, enabled: bool
@@ -397,14 +398,21 @@ async def test_the_public_shared_record_reads_a_request_stopped_before_it_ran_pe
     token = created.json()["share_token"]
     start = utc_now_naive()
 
+    async def republish() -> None:
+        assert (await client.put(f"/api/conversations/{conversation_id}/share")).status_code == 200
+
     before, before_text = await _public_record(client, token)
     await _add_run(
         conversation_id, start, "failed", connection=[_slack_requirement()], checkpoint_id=None
     )
+    assert (await _public_record(client, token))[1] == before_text
+    await republish()
     failed, failed_text = await _public_record(client, token)
-    await _add_run(conversation_id, start + timedelta(seconds=1), "completed")
+    await _add_run(conversation_id, utc_now_naive(), "completed")
+    await republish()
     went_on, _ = await _public_record(client, token)
     wait_id = await _hold_input(conversation_id)
+    await republish()
     held, held_text = await _public_record(client, token)
     async with TestSession() as db:
         wait = await db.get_one(ToolConnectionWait, wait_id)
@@ -420,7 +428,8 @@ async def test_the_public_shared_record_reads_a_request_stopped_before_it_ran_pe
         assert flags == [(True, False), (True, True), (True, False), (True, True), (True, False)]
     else:
         assert flags == [(False, False)] * 5
-        assert failed_text == held_text == before_text
+        shown = [{**view, "shared_at": None} for view in (before, failed, held)]
+        assert shown[0] == shown[1] == shown[2]
     for text in (failed_text, held_text):
         assert "Slack" not in text
         assert SLACK_CREDENTIAL not in text

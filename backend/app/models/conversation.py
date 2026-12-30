@@ -61,7 +61,7 @@ class Conversation(RequiredOrgScope, Base):
             "source",
             unique=True,
         ),
-        Index("ix_conversations_owner_org_updated", "user_id", "org_id", "updated_at"),
+        Index("ix_conversations_owner_org_activity", "user_id", "org_id", "last_activity_at"),
         Index("ix_conversations_last_activity", "org_id", "last_activity_at"),
     )
 

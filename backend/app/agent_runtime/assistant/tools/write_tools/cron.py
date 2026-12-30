@@ -95,6 +95,7 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
         max_runs: int | None = None,
         end_at: str | None = None,
         auto_pause_after_failures: int | None = None,
+        stop_condition: str | None = None,
     ) -> str:
         """크론 스케줄을 생성합니다.
 
@@ -111,6 +112,7 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             max_runs: 최대 성공 실행 횟수
             end_at: 종료 시각 ISO 8601
             auto_pause_after_failures: 연속 실패 자동 일시정지 임계치
+            stop_condition: 충족되면 예약을 일시정지할 조건 (one_time에는 쓸 수 없음)
         """
         normalized_type = schedule_type.strip().lower()
         trigger_type = "cron" if normalized_type in {"recurring", "cron"} else normalized_type
@@ -159,6 +161,7 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                             "max_runs": max_runs,
                             "end_at": end_at,
                             "auto_pause_after_failures": auto_pause_after_failures,
+                            "stop_condition": stop_condition,
                         }
                     ),
                 )
@@ -185,6 +188,7 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
         max_runs: int | None = None,
         end_at: str | None = None,
         auto_pause_after_failures: int | None = None,
+        stop_condition: str | None = None,
     ) -> str:
         """크론 스케줄을 수정합니다.
 
@@ -203,6 +207,7 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             max_runs: 새 최대 성공 실행 횟수
             end_at: 새 종료 시각 ISO 8601
             auto_pause_after_failures: 새 연속 실패 자동 일시정지 임계치
+            stop_condition: 새 멈출 조건 (빈 문자열이면 조건을 지움)
         """
         async with ctx.session_factory() as session:
             trigger, error = await _resolve_trigger_for_write(
@@ -239,6 +244,8 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 update_payload["end_at"] = end_at
             if auto_pause_after_failures is not None:
                 update_payload["auto_pause_after_failures"] = auto_pause_after_failures
+            if stop_condition is not None:
+                update_payload["stop_condition"] = stop_condition
             try:
                 update = TriggerUpdate.model_validate(update_payload)
                 await trigger_service.update_trigger(

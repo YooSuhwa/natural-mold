@@ -1,6 +1,6 @@
 """Lease-owned HTTP clients and OpenAI-family / Anthropic lease models (internal I12).
 
-Each lease model gets brand-new ``httpx`` clients built here — never the
+Each lease model gets brand-new HTTP clients built here — never the
 langchain default client caches and never internal I2's shared model cache —
 with transport retries ``0`` and SDK ``max_retries=0``. The only retry is the
 application loop in :mod:`app.agent_runtime.lease_bound_model`.
@@ -30,6 +30,7 @@ from typing import Any
 
 import anthropic
 import httpx
+import httpx2
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessageChunk
 from langchain_core.messages.ai import UsageMetadata, subtract_usage
@@ -76,8 +77,8 @@ def _new_sync_transport(lib: ModuleType) -> Any:
 def new_owned_async_client(lib: ModuleType = httpx) -> Any:
     """A fresh async client on a zero-retry transport (call-time seam lookup).
 
-    ``lib`` is ``httpx`` for OpenAI/Google and ``httpx2`` for the installed
-    Anthropic SDK, which only accepts its own HTTP client type.
+    ``lib`` is ``httpx`` for Google and ``httpx2`` for the OpenAI and Anthropic
+    SDKs: each SDK takes the client type of the library it is built on.
     """
 
     return lib.AsyncClient(transport=_new_async_transport(lib))
@@ -122,8 +123,10 @@ class OwnedHttpClients:
     _sync_closed: bool = field(default=False, init=False)
 
     @classmethod
-    def fresh(cls, lib: ModuleType = httpx) -> OwnedHttpClients:
-        return cls(async_client=new_owned_async_client(lib), sync_client=new_owned_sync_client(lib))
+    def fresh(cls) -> OwnedHttpClients:
+        return cls(
+            async_client=new_owned_async_client(httpx2), sync_client=new_owned_sync_client(httpx2)
+        )
 
     async def aclose(self) -> None:
         if self.sync_client is not None and not self._sync_closed:
@@ -245,15 +248,22 @@ def build_openai_family_model(
     return model
 
 
+def _without_trailing_slash(url: str | httpx2.URL) -> httpx2.URL:
+    """The SDK ends the path of its base URL with a slash, in front of any query."""
+    parsed = httpx2.URL(url)
+    path, mark, query = parsed.raw_path.partition(b"?")
+    return parsed.copy_with(raw_path=(path.rstrip(b"/") or b"/") + mark + query)
+
+
 def _verify_openai_base_url(model: LeaseChatOpenAI, pinned: str | None) -> None:
     """The factory-pinned base URL must survive into both SDK roots (env cannot win)."""
 
     if not pinned:
         raise LeaseProviderTransportError("openai-family lease models require a pinned base url")
-    expected = pinned.rstrip("/")
+    expected = _without_trailing_slash(pinned)
     roots = (model.root_client, model.root_async_client)
     if model.openai_api_base != pinned or any(
-        root is None or str(root.base_url).rstrip("/") != expected for root in roots
+        root is None or _without_trailing_slash(root.base_url) != expected for root in roots
     ):
         raise LeaseProviderTransportError("openai base url was redirected after construction")
 

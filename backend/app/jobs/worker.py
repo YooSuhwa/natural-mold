@@ -321,7 +321,11 @@ def main(argv: list[str] | None = None) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     from app.config import settings
+    from app.observability.langsmith import configure_langsmith
+    from app.observability.otlp import check_destinations
 
+    configure_langsmith()
+    check_destinations()
     parser = argparse.ArgumentParser(prog="python -m app.jobs.worker")
     parser.add_argument(
         "--types",

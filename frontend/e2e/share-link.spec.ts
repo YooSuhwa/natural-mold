@@ -56,7 +56,21 @@ test.describe('Public share link', () => {
     if (agentId) await request.delete(`${API}/api/agents/${agentId}`, { headers: csrf })
   })
 
-  test('publishes a conversation and serves it read-only to a logged-out visitor', async ({
+  async function waitForReplies(request: APIRequestContext, count: number) {
+    await expect
+      .poll(
+        async () => {
+          const data = (await (
+            await request.get(`${API}/api/conversations/${conversationId}/messages`)
+          ).json()) as { messages?: { role: string; content: string }[] }
+          return (data.messages ?? []).filter((m) => m.role === 'assistant' && m.content).length
+        },
+        { timeout: 60_000, intervals: [1500] },
+      )
+      .toBeGreaterThanOrEqual(count)
+  }
+
+  test('serves the conversation as it was shared until the owner updates the link', async ({
     page,
     request,
     browser,
@@ -87,17 +101,7 @@ test.describe('Public share link', () => {
     await page.getByPlaceholder('메시지 입력...').fill(`${message} ${email} ${phone}`)
     await page.getByRole('button', { name: /전송/ }).click()
     await expect(page.getByText(message)).toBeVisible()
-    await expect
-      .poll(
-        async () => {
-          const data = (await (
-            await request.get(`${API}/api/conversations/${conversationId}/messages`)
-          ).json()) as { messages?: { role: string; content: string }[] }
-          return (data.messages ?? []).filter((m) => m.role === 'assistant' && m.content).length
-        },
-        { timeout: 60_000, intervals: [1500] },
-      )
-      .toBeGreaterThan(0)
+    await waitForReplies(request, 1)
 
     const history = await request.get(`${API}/api/conversations/${conversationId}/messages`)
     expect(history.status()).toBe(200)
@@ -136,6 +140,32 @@ test.describe('Public share link', () => {
       await expect(transcript).not.toContainText(email)
       await expect(transcript).not.toContainText(phone)
       await expect(pub.getByRole('textbox')).toHaveCount(0)
+
+      const later = 'E2E message after sharing'
+      await page.getByPlaceholder('메시지 입력...').fill(later)
+      await page.getByRole('button', { name: /전송/ }).click()
+      await waitForReplies(request, 2)
+      await pub.reload()
+      await expect(transcript.getByText(message)).toBeVisible({ timeout: 15_000 })
+      await expect(transcript.getByText(later)).toHaveCount(0)
+
+      const row = page.locator(
+        `[data-chat-session-href="/agents/${agentId}/conversations/${conversationId}"]`,
+      )
+      await row.hover()
+      await row.getByRole('button', { name: '대화 메뉴' }).click()
+      await page.getByRole('menuitem', { name: '공유', exact: true }).click()
+      const dialog = page.getByRole('dialog')
+      const changed = dialog.getByText('공유한 뒤에 바뀐 내용이 있어요.')
+      await expect(changed).toBeVisible({ timeout: 15_000 })
+      await expect(dialog.getByRole('textbox', { name: '공유 링크' })).toHaveValue(
+        new RegExp(`/shared/${shareToken}$`),
+      )
+      await dialog.getByRole('button', { name: '지금 내용으로 업데이트' }).click()
+      await expect(changed).toHaveCount(0)
+
+      await pub.reload()
+      await expect(transcript.getByText(later)).toBeVisible({ timeout: 15_000 })
       expect(ownerChatRequests).toEqual([])
     } finally {
       await anon.close()

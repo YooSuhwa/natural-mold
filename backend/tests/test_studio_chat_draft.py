@@ -89,13 +89,13 @@ async def test_draft_ids_survive_masking_and_incorrect_output_does_not_prompt():
 
 
 def test_gateway_quota_and_timeout_have_safe_public_codes():
-    import httpx
+    import httpx2
     import openai
 
     from app.agent_runtime.ag_ui_v1_outcomes import PUBLIC_RUN_ERROR_CODES
     from app.agent_runtime.run_error_codes import run_error_code
 
-    req = httpx.Request("POST", "https://provider.invalid")
+    req = httpx2.Request("POST", "https://provider.invalid")
     for status, body, expected in [
         (400, {"type": "budget_exceeded"}, "provider_budget_exceeded"),
         (429, {"error": {"type": "budget_exceeded"}}, "provider_budget_exceeded"),
@@ -104,7 +104,7 @@ def test_gateway_quota_and_timeout_have_safe_public_codes():
         (400, {"message": "budget_exceeded"}, "provider_invalid_request"),
     ]:
         err = openai.APIStatusError(
-            "private", response=httpx.Response(status, request=req), body=body
+            "private", response=httpx2.Response(status, request=req), body=body
         )
         assert run_error_code(err, "stream_error") == expected
         assert expected in PUBLIC_RUN_ERROR_CODES
@@ -352,7 +352,7 @@ async def test_draft_catches_missing_table_rows_before_asking_for_review():
 
 
 def test_login_expiry_needs_user_action_before_same_model_retry():
-    import httpx
+    import httpx2
     import openai
 
     from app.agent_runtime.middleware_registry import build_middleware_instances
@@ -363,8 +363,8 @@ def test_login_expiry_needs_user_action_before_same_model_retry():
         for status, retry in ((401, False), (503, True)):
             err = openai.APIStatusError(
                 "private",
-                response=httpx.Response(
-                    status, request=httpx.Request("POST", "https://provider.invalid")
+                response=httpx2.Response(
+                    status, request=httpx2.Request("POST", "https://provider.invalid")
                 ),
                 body={},
             )

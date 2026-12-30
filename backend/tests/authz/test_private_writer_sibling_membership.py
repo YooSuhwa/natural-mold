@@ -21,6 +21,8 @@ from app.schemas.agent_api import AgentApiKeyCreate, AgentDeploymentCreate, Agen
 from app.schemas.mcp import McpServerCreate, McpServerUpdate
 from app.services import agent_service, mcp_service, share_service
 
+pytestmark = pytest.mark.usefixtures("share_saver")
+
 if TYPE_CHECKING:
     from tests.authz.private_scope_fixture import PrivateScopes
     from tests.authz.test_private_secret_collector import CollectorCase

@@ -9,6 +9,7 @@ attributes, and the router re-exports those modules, so tests patching
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from fastapi.responses import FileResponse, Response
@@ -30,7 +31,7 @@ from app.schemas.artifact import ArtifactSummary, ArtifactTextContent
 from app.schemas.conversation import MessageResponse, MessagesEnvelope, TurnTraceResponse
 from app.schemas.share import SharedAgentBrief, SharedConversationView
 from app.services import artifact_service, chat_service, share_cache, share_service, trace_storage
-from app.services.ag_ui_read_target import conversation_output_policy
+from app.services.ag_ui_read_target import conversation_output_policy, snapshot_required
 from app.services.ag_ui_snapshot import require_snapshot_policy
 from app.services.agent_image_paths import visible_agent_image_url
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
@@ -38,6 +39,7 @@ from app.services.artifacts.content import hwpx_preview
 from app.services.chat import secrets as chat_secrets
 from app.services.chat.auth_interrupt_cards import is_auth_payload
 from app.services.share_service import PublicShare
+from app.services.share_snapshot import pinned_tree
 
 
 def _public_artifact_summary(summary: ArtifactSummary, share_token: str) -> ArtifactSummary:
@@ -55,21 +57,35 @@ async def _load_public_share_messages(
     db: AsyncSession,
     share: PublicShare,
 ) -> list[MessageResponse]:
-    conversation, share_token = share.conversation, share.link.share_token
-    checkpoint_id = conversation.active_branch_checkpoint_id
-    cached_envelope = share_cache.get_envelope(share_token, checkpoint_id)
+    share_token, edition = share.link.share_token, share.link.edition
+    cached_envelope = share_cache.get_envelope(share_token, edition)
     if cached_envelope is not None:
         return cached_envelope.messages
-    cached_snapshot = share_cache.get_snapshot(share_token, checkpoint_id)
+    cached_snapshot = share_cache.get_snapshot(share_token, edition)
     if cached_snapshot is not None:
         return cached_snapshot.messages
+    return await published_messages(db, share)
+
+
+async def published_messages(db: AsyncSession, share: PublicShare) -> list[MessageResponse]:
+    """The messages of the pinned state. A pin that is gone hides the link, never moves it."""
+    tree = await pinned_tree(db, share.link, share.conversation, share.context)
+    if tree is None:
+        raise share_not_found()
     return await chat_service.list_messages_from_checkpointer(
         db,
-        conversation,
+        share.conversation,
         user_id=None,
         context=share.context,
+        tree=tree,
         audience="viewer",
     )
+
+
+def _finished_before(trace: MessageEvent, moment: datetime) -> bool:
+    """A run that ended after publication also carries what it wrote after publication."""
+    ended = trace.completed_at or (trace.updated_at if trace.status == "completed" else None)
+    return ended is not None and ended <= moment
 
 
 def _is_trace_visible_in_share(
@@ -138,7 +154,7 @@ async def _list_public_share_visible_artifacts(
 ) -> list[ArtifactSummary]:
     if await conversation_output_policy(db, share.conversation, share.context) is not None:
         return []
-    checkpoint = share.conversation.active_branch_checkpoint_id
+    edition = share.link.edition
     messages = await _load_public_share_messages(db, share)
     visible_message_ids = [
         str(message.id) for message in messages if not message.withhold_public_artifacts
@@ -151,7 +167,7 @@ async def _list_public_share_visible_artifacts(
         context=share.context,
         conversation_id=share.conversation.id,
         pins=share.link.artifact_versions,
-        before=share.link.created_at if share.link.artifact_versions is None else None,
+        before=share.link.published_at if share.link.artifact_versions is None else None,
     )
     visible_artifacts: list[ArtifactSummary] = []
     seen_artifact_ids: set[str] = set()
@@ -162,7 +178,7 @@ async def _list_public_share_visible_artifacts(
                 continue
             seen_artifact_ids.add(artifact_id)
             visible_artifacts.append(artifact)
-    await confirm_public_read(db, share, checkpoint, None)
+    await confirm_public_read(db, share, edition, None)
     return visible_artifacts
 
 
@@ -187,7 +203,7 @@ def shared_conversation_view(
 ) -> SharedConversationView:
     return SharedConversationView(
         share_token=link.share_token,
-        conversation_title=conversation.title,
+        conversation_title=link.snapshot_title,
         conversation_created_at=conversation.created_at,
         agent=SharedAgentBrief(
             name=agent.name,
@@ -196,7 +212,7 @@ def shared_conversation_view(
         ),
         messages=messages,
         traces=traces,
-        shared_at=link.created_at,
+        shared_at=link.published_at,
     )
 
 
@@ -246,13 +262,17 @@ async def with_connection_stop(
         .where(
             ToolConnectionWait.conversation_id == conversation_id,
             ToolConnectionWait.status.in_(ACTIVE),
+            ToolConnectionWait.created_at <= share.link.published_at,
         )
         .limit(1)
     )
     latest = (
         await db.execute(
             select(ConversationRun.id, ConversationRun.status, ConversationRun.metadata_json)
-            .where(ConversationRun.conversation_id == conversation_id)
+            .where(
+                ConversationRun.conversation_id == conversation_id,
+                ConversationRun.created_at <= share.link.published_at,
+            )
             .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
             .limit(1)
         )
@@ -332,29 +352,33 @@ async def require_public_share(db: AsyncSession, share_token: str) -> PublicShar
 
 
 async def confirm_public_read(
-    db: AsyncSession, share: PublicShare, checkpoint: str | None, policy: GatePolicy | None
+    db: AsyncSession, share: PublicShare, edition: str, policy: GatePolicy | None
 ) -> None:
-    """Do not publish a result assembled across revocation, a branch change or a policy edit."""
+    """Do not publish a result assembled across revocation, a new snapshot or a policy edit."""
     current = await require_public_share(db, share.link.share_token)
+    if current.link.edition != edition:
+        raise snapshot_required()
     await require_snapshot_policy(
         db,
         current.conversation,
         current.context,
         version=policy.version if policy else None,
-        selected_checkpoint=checkpoint,
+        selected_checkpoint=current.conversation.active_branch_checkpoint_id,
     )
 
 
 async def build_public_snapshot(db: AsyncSession, share: PublicShare) -> SharedConversationView:
     context, conversation = share.context, share.conversation
-    messages = await chat_service.list_messages_from_checkpointer(
-        db, conversation, user_id=None, context=context, audience="viewer"
-    )
+    messages = await published_messages(db, share)
     secrets = tuple(
         await chat_secrets.collect_conversation_secret_values(db, conversation, context)
     )
     traces = _filter_public_share_traces(
-        await trace_storage.get_traces_for_conversation(db, conversation.id),
+        [
+            trace
+            for trace in await trace_storage.get_traces_for_conversation(db, conversation.id)
+            if _finished_before(trace, share.link.published_at)
+        ],
         conversation_id=conversation.id,
         messages=messages,
         secret_values=secrets,
@@ -363,16 +387,8 @@ async def build_public_snapshot(db: AsyncSession, share: PublicShare) -> SharedC
 
 
 async def build_public_envelope(db: AsyncSession, share: PublicShare) -> MessagesEnvelope:
-    conversation = share.conversation
-    messages = await chat_service.list_messages_from_checkpointer(
-        db,
-        conversation,
-        user_id=None,
-        context=share.context,
-        audience="viewer",
-    )
     return MessagesEnvelope(
-        messages=messages,
+        messages=await published_messages(db, share),
         active_tip_message_id=None,
-        active_checkpoint_id=conversation.active_branch_checkpoint_id,
+        active_checkpoint_id=share.link.checkpoint_id,
     )

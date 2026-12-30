@@ -9,8 +9,10 @@ from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
+from langchain_core.exceptions import ContextOverflowError
+from langchain_core.language_models import BaseChatModel
 
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.chat_recovery.fence import claim_run_owner, run_fence_scope
@@ -47,9 +49,9 @@ def _run(source: str) -> AbstractContextManager[None]:
     return run_fence_scope(claim_run_owner(run, "worker"))
 
 
-def _stream(*events: dict[str, Any], headers: dict[str, str] | None = None) -> httpx.Response:
+def _stream(*events: dict[str, Any], headers: dict[str, str] | None = None) -> httpx2.Response:
     lines = [f"data: {json.dumps(event)}\n\n" for event in events]
-    return httpx.Response(
+    return httpx2.Response(
         200,
         headers={"content-type": "text/event-stream", **(headers or {})},
         text="".join([*lines, "data: [DONE]\n\n"]),
@@ -63,7 +65,7 @@ class Store:
         self.bodies: list[dict[str, Any]] = []
         self.answers: dict[str, str] = {}
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         self.bodies.append(body)
         asked = json.dumps(body["messages"])
@@ -73,7 +75,13 @@ class Store:
         answer = self.answers[asked]
         if body.get("stream"):
             return _stream(frame(answer))
-        return httpx.Response(200, json=ANSWERS["openai"](answer))
+        return httpx2.Response(200, json=ANSWERS["openai"](answer))
+
+
+async def _ask(chat: BaseChatModel, stream: bool) -> str:
+    if stream:
+        return "".join([piece.text async for piece in chat.astream("오늘 할 일은?")])
+    return (await chat.ainvoke("오늘 할 일은?")).text
 
 
 @every_path
@@ -83,9 +91,7 @@ async def test_only_a_regenerated_answer_is_a_new_one(
 ) -> None:
     async def ask(source: str | None) -> str:
         with _run(source) if source else nullcontext():
-            if stream:
-                return "".join([piece.text async for piece in chat.astream("오늘 할 일은?")])
-            return (await chat.ainvoke("오늘 할 일은?")).text
+            return await _ask(chat, stream)
 
     with one_wire_for_both_paths(monkeypatch, store := Store()):
         async with model_for(leased, "openai_compatible", GATEWAY, ASKED) as chat:
@@ -143,6 +149,26 @@ async def test_the_field_is_added_to_what_the_request_already_carries(
     assert plain[0]["output_config"] and plain[1]["metadata"] == kept["metadata"]
 
 
+@every_path
+@pytest.mark.parametrize("stream", [True, False], ids=["stream", "whole"])
+@pytest.mark.parametrize("name", [ASKED, "gpt-5.6-sol"])
+async def test_a_regenerated_answer_over_the_limit_lets_the_agent_summarize(
+    monkeypatch: pytest.MonkeyPatch, leased: bool | str, stream: bool, name: str
+) -> None:
+    asked: list[tuple[str, Any]] = []
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        asked.append((request.url.path, json.loads(request.content).get("cache")))
+        error = {"message": "maximum context length is 8192", "code": "context_length_exceeded"}
+        return httpx2.Response(400, json={"error": error})
+
+    with one_wire_for_both_paths(monkeypatch, refuse), _run("regenerate"):
+        async with model_for(leased, "openai_compatible", GATEWAY, name) as chat:
+            with pytest.raises(ContextOverflowError):
+                await _ask(chat, stream)
+    assert asked == [("/v1/chat/completions", {"no-cache": True})]
+
+
 KEY = "gateway-key-4821"
 
 
@@ -155,9 +181,9 @@ async def _answered_by(
 ) -> tuple[Usage | None, str]:
     """The usage on record and the log after a gateway answered with these headers."""
 
-    def respond(_: httpx.Request) -> httpx.Response:
+    def respond(_: httpx2.Request) -> httpx2.Response:
         if ending == "whole":
-            return httpx.Response(200, headers=headers, json=ANSWERS["openai"]("답"))
+            return httpx2.Response(200, headers=headers, json=ANSWERS["openai"]("답"))
         usage = {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14}
         billed = frame() | {"choices": [], "usage": usage}
         if ending == "stream":

@@ -18,6 +18,8 @@ from app.models.share_link import ShareLink
 from app.services import share_service
 from app.services.chat.conversations import create_conversation
 
+pytestmark = pytest.mark.usefixtures("share_saver")
+
 if TYPE_CHECKING:
     from tests.authz.private_scope_fixture import PrivateScopes
     from tests.authz.test_private_agent_api_scope import ApiCase

@@ -117,6 +117,40 @@ async def test_private_recent_titles_and_past_conversation_setting(db, client, c
     ] == ["리서처"]
 
 
+async def test_recent_conversations_and_agents_follow_the_last_message(db, client, configured):
+    from datetime import UTC, datetime
+
+    from app.feature_settings import CHAT_PAST_CONVERSATIONS
+    from app.models.conversation import Conversation
+    from app.models.organization import Tenant
+
+    org = await db.get_one(Organization, TEST_ORG_ID)
+    tenant = await db.get_one(Tenant, org.tenant_id)
+    for owner in (tenant, org):
+        owner.settings = with_feature(owner.settings, CHAT_PAST_CONVERSATIONS, True)
+    scope = {"user_id": TEST_USER_ID, "org_id": org.id, "tenant_id": org.tenant_id}
+    for name, wrote, renamed in (("written", 9, 9), ("renamed", 1, 28)):
+        agent = Agent(**scope, model_id=configured, system_prompt="p", name=f"Fleet {name}")
+        db.add(agent)
+        await db.flush()
+        db.add(
+            Conversation(
+                **scope,
+                agent_id=agent.id,
+                agent_name_snapshot=agent.name,
+                source="ui",
+                title=f"Fleet chat {name}",
+                last_activity_at=datetime(2026, 6, wrote, tzinfo=UTC),
+                updated_at=datetime(2026, 6, renamed),
+            )
+        )
+    await db.commit()
+    for kind in ("conversation", "agent"):
+        found = await client.post(SEARCH, json={"trigger": "+", "query": "Fleet", "kinds": [kind]})
+        labels = [row["label"].split()[-1] for row in found.json()["items"]]
+        assert labels == ["written", "renamed"], kind
+
+
 async def test_natural_role_lookup_returns_candidates_without_writing_or_revealing_prompts(
     client, db, configured
 ):

@@ -51,10 +51,17 @@ NONE: dict[str, int] = {}
 FIVE_MINUTES = {"cache_read": 9_000, "cache_creation": 0, "ephemeral_5m_input_tokens": 500}
 ONE_HOUR = {"cache_read": 9_000, "cache_creation": 0, "ephemeral_1h_input_tokens": 500}
 OPENAI = {"cache_read": 9_000}
+OPENAI_WRITE = {"cache_read": 9_000, "cache_creation": 500}
 table = pytest.mark.parametrize(
     ("details", "expected"),
-    [(FIVE_MINUTES, 0.00315), (ONE_HOUR, 0.0039), (OPENAI, 0.0029), (NONE, 0.02)],
-    ids=["five minutes", "one hour", "openai", "not cached"],
+    [
+        (FIVE_MINUTES, 0.00315),
+        (ONE_HOUR, 0.0039),
+        (OPENAI, 0.0029),
+        (OPENAI_WRITE, 0.00315),
+        (NONE, 0.02),
+    ],
+    ids=["five minutes", "one hour", "openai", "openai write", "not cached"],
 )
 
 
@@ -211,12 +218,15 @@ def _wire(
     monkeypatch: pytest.MonkeyPatch, details: dict[str, int]
 ) -> AbstractContextManager[Provider | None]:
     """A provider that streams an answer with these counts in its own form."""
-    if details is OPENAI:
+    if details in (OPENAI, OPENAI_WRITE):
         usage = {
             "prompt_tokens": 10_000,
             "completion_tokens": 3,
             "total_tokens": 10_003,
-            "prompt_tokens_details": {"cached_tokens": 9_000},
+            "prompt_tokens_details": {
+                "cached_tokens": details["cache_read"],
+                "cache_write_tokens": details.get("cache_creation"),
+            },
         }
         billed = frame() | {"choices": [], "usage": usage}
         return nullcontext(Provider([frame("답"), billed, "[DONE]"]).install(monkeypatch))
@@ -250,7 +260,7 @@ async def test_a_streamed_answer_is_booked_at_the_price_that_it_shows(
     details: dict[str, int],
     expected: float,
 ) -> None:
-    provider = "openai" if details is OPENAI else "anthropic"
+    provider = "openai" if details in (OPENAI, OPENAI_WRITE) else "anthropic"
     source = await make_model(db, provider=provider, model_name="priced")
     for name, value in PRICES.items():
         setattr(source, name, value)
@@ -271,7 +281,7 @@ async def test_a_streamed_answer_is_booked_at_the_price_that_it_shows(
     )
     [event] = (await db.scalars(select(SpendEvent))).all()
     assert shown and shown.cache_creation_tokens == (
-        500 if details in (FIVE_MINUTES, ONE_HOUR) else 0
+        500 if details in (FIVE_MINUTES, ONE_HOUR, OPENAI_WRITE) else 0
     )
     _everywhere(
         {

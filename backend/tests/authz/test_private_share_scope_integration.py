@@ -12,7 +12,7 @@ from app.models.user import User
 from tests.authz.native_company_selection import select_second_company
 from tests.authz.test_registration_policy_integration import signup_app
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("share_saver")]
 
 
 @pytest.mark.parametrize("other_company", [False, True])

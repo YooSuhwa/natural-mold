@@ -7,10 +7,30 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry import trace as otel
+
 from app.observability.langfuse_chat import RunObservations
 from app.observability.langfuse_redaction import capture_io_enabled, redact_payload
+from app.observability.langsmith import langsmith_bodies
 
-from .otlp import CURRENT, Trace, observe, set_json
+from .otlp import CURRENT, Trace, fail, observe, set_json
+
+
+def _failure_code(error: BaseException, default: str) -> str:
+    from app.agent_runtime.run_error_codes import run_error_code
+
+    return run_error_code(error, default)
+
+
+def run_failed(error: BaseException) -> None:
+    """Put the code of a failed run on its top span: a list of traces shows only that one.
+
+    A stream that already began ends with an error event instead of raising, so its runner
+    calls this itself.
+    """
+    trace, span = CURRENT.get(), otel.get_current_span()
+    if trace is not None and span.get_span_context().trace_id == int(trace.trace_id, 16):
+        fail(span, _failure_code(error, "stream_error"))
 
 
 @dataclass(frozen=True)
@@ -28,7 +48,7 @@ class LangfuseRunContext:
     metadata: dict[str, Any] | None = None
     tags: list[str] | None = None
     root_name: str = "agent.chat"
-    chat: bool = False
+    chat: bool = True
 
     def configure_config(self, config: dict[str, Any]) -> Any:
         if self.spans is None:
@@ -44,6 +64,11 @@ class LangfuseRunContext:
         self, *, input_payload: Any | None = None, output_payload: Any | None = None
     ) -> Iterator[None]:
         """A conversation's text never leaves. Other runs send it only when the setting says so."""
+        with langsmith_bodies(chat=self.chat), self._spans(input_payload, output_payload):
+            yield
+
+    @contextmanager
+    def _spans(self, input_payload: Any | None, output_payload: Any | None) -> Iterator[None]:
         if self.spans is None:
             yield
             return
@@ -54,7 +79,11 @@ class LangfuseRunContext:
                     for name, body in (("input", input_payload), ("output", output_payload)):
                         if body is not None:
                             set_json(span, name, redact_payload(body))
-                yield
+                try:
+                    yield
+                except Exception as error:
+                    fail(span, _failure_code(error, "runtime_error"))
+                    raise
         finally:
             with suppress(ValueError):
                 CURRENT.reset(current)

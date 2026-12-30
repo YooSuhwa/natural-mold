@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+import httpx2
 from langchain_core.language_models import LanguageModelInput
 from pydantic import Field
 
@@ -52,11 +53,11 @@ def conversation_prompt_cache(
         _scope.reset(token)
 
 
-def _official_openai_base(base: object) -> bool:
-    if not isinstance(base, (str, httpx.URL)):
+def official_openai_base(base: object) -> bool:
+    if not isinstance(base, (str, httpx2.URL)):
         return False
     try:
-        url = httpx.URL(base)
+        url = httpx.URL(str(base))
     except httpx.InvalidURL:
         return False
     return url in _OPENAI_URLS
@@ -67,7 +68,7 @@ _OPENAI_URLS = frozenset(httpx.URL(f"https://api.openai.com/v1{suffix}") for suf
 
 def prompt_cache_options(provider: str, base_url: object, configured_key: object) -> dict[str, Any]:
     """Only opt the canonical provider model into the per-send scope lookup."""
-    if provider != "openai" or not _official_openai_base(base_url):
+    if provider != "openai" or not official_openai_base(base_url):
         return {}
     options: dict[str, Any] = {"cache_routing_supported": True}
     if isinstance(configured_key, str):
@@ -77,7 +78,7 @@ def prompt_cache_options(provider: str, base_url: object, configured_key: object
 
 def stored_answer_options(provider: str, base_url: object) -> dict[str, Any]:
     """OpenAI rejects the field that asks a gateway for an answer it has not stored."""
-    if provider != "openai_compatible" or _official_openai_base(base_url):
+    if provider != "openai_compatible" or official_openai_base(base_url):
         return {}
     return {"stores_answers": True}
 
@@ -96,7 +97,7 @@ class ConversationCacheChatOpenAI(GatewayChatOpenAI):
         if not self.cache_routing_supported or scope is None or scope.key is None:
             return payload
         if not all(
-            _official_openai_base(getattr(root, "base_url", None))
+            official_openai_base(getattr(root, "base_url", None))
             for root in (self.root_client, self.root_async_client)
         ):
             return payload

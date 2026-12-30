@@ -1790,7 +1790,7 @@
       "sort": {
         "recent": "Recently used",
         "created": "Created",
-        "updated": "Updated"
+        "updated": "Recent activity"
       },
       "session": {
         "fallbackTitle": "New conversation",
@@ -1974,6 +1974,7 @@
       "llm_credential_required": "Model credentials required",
       "model_refused": "Model refused",
       "output_truncated": "Model output limit reached",
+      "repeated_steps": "Repeated the same step",
       "runtime_error": "Runtime error",
       "worker_lost": "Worker disconnected",
       "stream_error": "Streaming error",
@@ -2102,6 +2103,7 @@
         "model_refused": "The model declined to answer under its provider's policy. Try changing the request.",
         "output_truncated": "The model reached its output limit before finishing. Split the request or ask for a shorter answer.",
         "call_limit_reached": "The agent reached a call limit in its settings, so it stopped. Raise the limit in the agent settings or make the scheduled task smaller.",
+        "repeated_steps": "The agent kept repeating the same step and the result didn't change, so it stopped. Make the scheduled request more specific or split it up.",
         "team_wait_skipped": "The run stopped because the model did not wait for the subagent's result. Run it again.",
         "moldy_input_limit_missing": "The model's input limit couldn't be checked. Check the model settings.",
         "moldy_input_limit_exceeded": "The request exceeds the model's input limit. Narrow it or choose a model with a larger limit.",
@@ -3074,6 +3076,7 @@
         "scheduledAt": "Scheduled At",
         "cron": "Cron",
         "prompt": "Prompt (optional)",
+        "stopCondition": "Stop condition (optional)",
         "maxRuns": "Max runs",
         "autoPause": "Stop after failures",
         "endAt": "End time",
@@ -3090,6 +3093,7 @@
         "name": "Name",
         "cron": "0 9 * * mon-fri",
         "prompt": "Prompt",
+        "stopCondition": "e.g. When stock at the Busan warehouse reaches 100 or more",
         "conversationId": "Conversation ID",
         "conversation": "Select conversation"
       },
@@ -3114,6 +3118,13 @@
       "confirmDay": "Change the days of this schedule.",
       "defaultMessage": "Please run the scheduled task.",
       "promptDefault": "Leave blank to send “Please run the scheduled task.”",
+      "stopCondition": {
+        "hint": "The agent checks this on every run. When it's met, the schedule pauses after that run finishes. If the agent can't tell, the schedule keeps running. Up to {max} characters.",
+        "value": "Stops when: {condition}",
+        "met": "Paused because the stop condition was met. {reason}",
+        "judged": "The agent found the stop condition met. {reason}",
+        "judgedManual": "The agent found the stop condition met. You ran this yourself, so the schedule keeps running. {reason}"
+      },
       "create": "Create",
       "update": "Edit schedule",
       "cancel": "Cancel",
@@ -3470,7 +3481,9 @@
     "copyLink": "Copy link",
     "copy": "Copy",
     "copied": "Copied",
-    "sharedHint": "Anyone with the link can read this conversation without signing in. The published snapshot stays fixed even if new messages or edits are added later.",
+    "sharedHint": "This link shows the conversation as of {date}. Anyone with the link can read it without signing in. Messages and title changes made after that aren't included.",
+    "conversationChanged": "The conversation has changed since you shared it.",
+    "update": "Update to current version",
     "privateHint": "This conversation is still private. Create a share link to let anyone view it read-only.",
     "revoke": "Disable sharing",
     "create": "Create share link",
@@ -3479,6 +3492,8 @@
       "copyFailed": "Failed to copy the link.",
       "created": "Share link created.",
       "createFailed": "Failed to create the share link.",
+      "updated": "The link now shows the current conversation.",
+      "updateFailed": "Couldn't update the shared conversation.",
       "revoked": "Sharing disabled.",
       "revokeFailed": "Failed to disable sharing."
     },
@@ -4233,6 +4248,7 @@
         "team_wait_skipped": "The run stopped because the model did not wait for the subagent’s result. Please try again.",
         "output_truncated": "The model reached its output limit before it could finish the answer. Ask for a shorter answer, or split the request and send it again.",
         "call_limit_reached": "The run stopped because the agent reached a call limit in its settings. Raise the limit in the agent settings, or split the request and send it again.",
+        "repeated_steps": "The run stopped because the agent kept repeating the same step and the result didn't change. Make the request more specific, or split it and send it again.",
         "provider_disconnected": "The connection to the model server was lost. Try again in a moment.",
         "provider_failed": "The model couldn't process the request. Check the model settings, API key, and usage limits, then try again.",
         "provider_temporarily_unavailable": "The model is temporarily unavailable. Please try again later.",
@@ -4635,7 +4651,9 @@
         "openDetails": "Open sub-agent details",
         "messageCount": "{count} messages",
         "toolCount": "{count} tools",
-        "waiting": "Sub-agent output will appear here as it streams."
+        "waiting": "Sub-agent output will appear here as it streams.",
+        "failed": "Couldn't finish its task.",
+        "cancelled": "This task was cancelled."
       }
     },
     "builderApproval": {
@@ -5430,6 +5448,10 @@
           "name": "Research search",
           "description": "Look up web sources for research."
         },
+        "stop_this_schedule": {
+          "name": "Pause this schedule",
+          "description": "When the stop condition is met, pauses the schedule after this run finishes."
+        },
         "tavily_search": {
           "name": "Tavily search",
           "description": "Find web pages using Tavily."
@@ -5556,6 +5578,7 @@
         "arguments": "Tool input",
         "subject": "Subject",
         "query": "Search terms",
+        "reason": "Reason",
         "change": "Change",
         "order": "Sort",
         "page": "Page",
@@ -8625,6 +8648,7 @@
   },
   "sharedConversation": {
     "brand": "Moldy",
+    "sharedAt": "Shared on {date}",
     "headerCta": "Create your own agent →",
     "eyebrow": "Shared conversation",
     "history": "Conversation history",

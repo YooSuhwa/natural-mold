@@ -24,7 +24,9 @@ class ShareLinkResponse(BaseModel):
     share_token: str
     conversation_id: uuid.UUID
     created_at: UtcDatetime
+    published_at: UtcDatetime
     revoked_at: UtcDatetime | None = None
+    has_unpublished_changes: bool = False
 
     model_config = {"from_attributes": True}
 

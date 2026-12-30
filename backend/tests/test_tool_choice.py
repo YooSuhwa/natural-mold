@@ -9,8 +9,8 @@ from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID
 
-import httpx
 import httpx2
+import openai
 import pytest
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware
@@ -99,15 +99,15 @@ class Strict(AnthropicWire):
             return httpx2.Response(400, json={"type": "error", "error": error})
         return super().__call__(request)
 
-    def completions(self, request: httpx.Request) -> httpx.Response:
+    def completions(self, request: httpx2.Request) -> httpx2.Response:
         if self._rejected(request.content):
-            return httpx.Response(400, json={"error": {"message": "tool_choice must be auto"}})
+            return httpx2.Response(400, json={"error": {"message": "tool_choice must be auto"}})
         [block] = self.answers[len(self.bodies) - 1]
         message: dict[str, Any] = {"role": "assistant", "content": block.get("text")}
         if block["type"] == "tool_use":
             function = {"name": block["name"], "arguments": json.dumps(block["input"])}
             message["tool_calls"] = [{"id": block["id"], "type": "function", "function": function}]
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "id": "c",
@@ -167,14 +167,48 @@ async def test_every_connection_asks_a_claude_model_the_way_it_accepts(
     assert ("forced" if kind in ("tool", "function") else kind) == sent
 
 
+@pytest.mark.parametrize("leased", [False, True, "gateway"], ids=["chat", "leased", "gateway"])
+@pytest.mark.parametrize("model_name", ["gpt-6-astra", "gpt-5.6-sol"])
+@pytest.mark.parametrize(
+    ("provider", "base", "path"),
+    [
+        ("openai_compatible", GATEWAY, "/v1/chat/completions"),
+        ("openrouter", GATEWAY, "/v1/chat/completions"),
+        ("custom", GATEWAY, "/v1/chat/completions"),
+        ("openai", None, "/v1/responses"),
+    ],
+)
+async def test_a_forced_tool_reaches_the_endpoint_that_serves_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+    leased: bool | str,
+    model_name: str,
+    provider: str,
+    base: str | None,
+    path: str,
+) -> None:
+    asked: list[tuple[str, Any]] = []
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        asked.append((request.url.path, json.loads(request.content)["tool_choice"]))
+        return httpx2.Response(400, json={"error": {"message": "stop here"}})
+
+    with one_wire_for_both_paths(monkeypatch, refuse):
+        async with model_for(leased, provider, base, model_name) as model:
+            bound = model.bind_tools([find_meeting], tool_choice="find_meeting")
+            with pytest.raises(openai.BadRequestError):
+                await bound.ainvoke("회의를 찾아 줘")
+    name = {"name": "find_meeting"}
+    forced = name if path == "/v1/responses" else {"function": name}
+    assert asked == [(path, {"type": "function", **forced})]
+
+
 @pytest.mark.parametrize("provider", ["openai", "openai_compatible", "openrouter", "custom"])
 def test_every_openai_form_connection_uses_the_outbound_client(
     monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
-    ready, ready_sync = httpx.AsyncClient(), httpx.Client()
-    monkeypatch.setattr(model_provider_builders, "outbound_http_client", lambda **_: ready)
+    ready, ready_sync = httpx2.AsyncClient(), httpx2.Client()
     monkeypatch.setattr(
-        model_provider_builders, "outbound_sync_http_client", lambda **_: ready_sync
+        model_provider_builders, "outbound_model_http_clients", lambda **_: (ready_sync, ready)
     )
     base = "https://api.openai.com/v1" if provider == "openai" else GATEWAY
     model: Any = model_provider_builders.create_chat_model(provider, "m", "test", base)

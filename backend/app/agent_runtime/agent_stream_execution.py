@@ -32,6 +32,7 @@ from app.conversation_gate.decisions import GateReason, GateRejected
 from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.llm_gateway.lifetime import model_lifetime
 from app.observability.langfuse import LangfuseTraceRecord
+from app.observability.langfuse_context import run_failed
 
 
 async def _run_agent_stream(
@@ -175,6 +176,8 @@ async def _stream_with_secrets(
                 excluded_capabilities=excluded_capabilities_of(cfg),
             ):
                 yield chunk
+            if stream_errors:
+                run_failed(stream_errors[0].error)
     except asyncio.CancelledError:
         if ctx is not None and usage_sink:
             await stream_attr("hooks").run_post(

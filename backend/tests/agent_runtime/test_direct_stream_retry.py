@@ -13,7 +13,6 @@ from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import Mock
 
-import httpx
 import httpx2
 import openai
 import pytest
@@ -62,9 +61,9 @@ def _error(message: str) -> dict[str, Any]:
     return {"error": {"type": "openai_error", "message": message}}
 
 
-def _stream(*frames: dict[str, Any]) -> httpx.Response:
+def _stream(*frames: dict[str, Any]) -> httpx2.Response:
     data = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames)
-    return httpx.Response(
+    return httpx2.Response(
         200,
         headers={"content-type": "text/event-stream"},
         content=data + "data: [DONE]\n\n",
@@ -73,13 +72,13 @@ def _stream(*frames: dict[str, Any]) -> httpx.Response:
 
 @dataclass
 class Gateway:
-    respond: Callable[[], httpx.Response]
+    respond: Callable[[], httpx2.Response]
     models: list[str] = field(default_factory=list)
     hosts: list[str] = field(default_factory=list)
     authorization: list[str] = field(default_factory=list)
     message_roles: tuple[str, ...] = ()
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
         payload = json.loads(request.content)
         assert request.method == "POST" and request.url.path == "/v1/chat/completions"
         assert payload["stream"] is True
@@ -113,7 +112,7 @@ async def gateway(
     def reject_network(*_args: Any, **_kwargs: Any) -> Any:
         pytest.fail("provider test attempted to connect outside its mock wire")
 
-    for library in (httpx, httpx2):
+    for library in (httpx2, httpx2):
         monkeypatch.setattr(library.AsyncHTTPTransport, "handle_async_request", reject_network)
         monkeypatch.setattr(library.HTTPTransport, "handle_request", reject_network)
     monkeypatch.setattr("app.database.async_session", TestSession)
@@ -122,15 +121,14 @@ async def gateway(
     from tests.authz.lease_provider_wire import install_wire
 
     install_wire(monkeypatch).handler = lambda request, lib: wire.handle(request)
-    transport = httpx.MockTransport(wire.handle)
-    with httpx.Client(transport=transport) as client:
-        async with httpx.AsyncClient(transport=transport) as async_client:
+    transport = httpx2.MockTransport(wire.handle)
+    with httpx2.Client(transport=transport) as client:
+        async with httpx2.AsyncClient(transport=transport) as async_client:
             monkeypatch.setattr(model_provider_builders, "_MODEL_CACHE", OrderedDict())
             monkeypatch.setattr(
-                model_provider_builders, "outbound_http_client", lambda **kw: async_client
-            )
-            monkeypatch.setattr(
-                model_provider_builders, "outbound_sync_http_client", lambda **kw: client
+                model_provider_builders,
+                "outbound_model_http_clients",
+                lambda **kw: (client, async_client),
             )
             monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", InMemorySaver)
             monkeypatch.setattr(settings, "chat_stream_retry_providers", {"openai_compatible"})
@@ -276,7 +274,7 @@ async def test_a_fifth_early_error_in_one_health_window_stops_the_retry(
         ("held", openai.APIError),
         ("role", openai.APIError),
         ("tool", openai.APIError),
-        ("tool_disconnect", (httpx.ReadError, openai.APIConnectionError)),
+        ("tool_disconnect", (httpx2.ReadError, openai.APIConnectionError)),
         ("unknown", openai.APIError),
         ("401", openai.AuthenticationError),
         ("403", openai.PermissionDeniedError),
@@ -285,9 +283,9 @@ async def test_a_fifth_early_error_in_one_health_window_stops_the_retry(
 async def test_direct_chat_wiring_never_replays_partial_or_denied(
     gateway: Gateway, mode: str, expected_error: type[Exception] | tuple[type[Exception], ...]
 ) -> None:
-    def response() -> httpx.Response:
+    def response() -> httpx2.Response:
         if mode in {"401", "403"}:
-            return httpx.Response(int(mode), json={"error": {"message": TIMEOUT}})
+            return httpx2.Response(int(mode), json={"error": {"message": TIMEOUT}})
         if mode == "unknown":
             return _stream(_error("Unsupported response format"))
         if mode == "role":
@@ -305,12 +303,12 @@ async def test_direct_chat_wiring_never_replays_partial_or_denied(
         chunk = _chunk(tool_calls=[fragment])
         if mode == "tool_disconnect":
 
-            class InterruptedStream(httpx.AsyncByteStream):
+            class InterruptedStream(httpx2.AsyncByteStream):
                 async def __aiter__(self) -> AsyncIterator[bytes]:
                     yield f"data: {json.dumps(chunk)}\n\n".encode()
-                    raise httpx.ReadError("test connection closed")
+                    raise httpx2.ReadError("test connection closed")
 
-            return httpx.Response(
+            return httpx2.Response(
                 200, headers={"content-type": "text/event-stream"}, stream=InterruptedStream()
             )
         return _stream(chunk, _error(CONCURRENCY))
@@ -374,21 +372,21 @@ async def test_a_provider_without_direct_retries_never_repeats_output_the_user_s
         "nothing": [],
     }[shown]
 
-    class Disconnected(httpx.AsyncByteStream):
+    class Disconnected(httpx2.AsyncByteStream):
         async def __aiter__(self) -> AsyncIterator[bytes]:
             for frame in first:
                 yield f"data: {json.dumps(frame)}\n\n".encode()
             if cut == "garbled":
                 yield b"data: <html>bad gateway</html>\n\n"
                 return
-            raise httpx.ReadError("test connection closed")
+            raise httpx2.ReadError("test connection closed")
 
-    def response() -> httpx.Response:
+    def response() -> httpx2.Response:
         if len(gateway.models) > 1:
             return _stream(_chunk(content="finished"))
         if cut == "error":
             return _stream(*first, _error(TIMEOUT))
-        return httpx.Response(
+        return httpx2.Response(
             200, headers={"content-type": "text/event-stream"}, stream=Disconnected()
         )
 
@@ -423,7 +421,7 @@ async def test_stop_before_retry_does_not_send_again(gateway: Gateway) -> None:
 
     first_send = asyncio.Event()
 
-    def response() -> httpx.Response:
+    def response() -> httpx2.Response:
         first_send.set()
         return _stream(_error(TIMEOUT))
 
@@ -457,7 +455,7 @@ async def test_stop_before_retry_does_not_send_again(gateway: Gateway) -> None:
 
 
 async def test_gateway_exhaustion_honors_configured_total_across_fallback(gateway: Gateway) -> None:
-    gateway.respond = lambda: httpx.Response(
+    gateway.respond = lambda: httpx2.Response(
         429, json={"error": {"type": "rate_limit_exceeded", "message": "Too many requests"}}
     )
     graph, history, config = await _prepare_agent(
@@ -612,7 +610,7 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs(
         function = {"name": name, "arguments": json.dumps(args)}
         return {"index": 0, "id": f"call-{name}", "type": "function", "function": function}
 
-    def respond() -> httpx.Response:
+    def respond() -> httpx2.Response:
         roles.append(gateway.message_roles)
         if in_child and len(roles) == 1:
             task = {"subagent_type": "general-purpose", "description": "Count"}
@@ -627,6 +625,11 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs(
     graph, history, config = await _prepare_agent(
         cfg, messages_history=[{"role": "user", "content": "Count"}]
     )
+    if in_child:
+        frames = [frame async for frame in _messages(graph, history, config)]
+        assert _text(frames)[-1] == "Counted"
+        assert ["tool" in seen for seen in roles] == [False] * (len(roles) - 1) + [True]
+        return
     with pytest.raises(OutputLimitError):
         async for _ in _messages(graph, history, config):
             pass
@@ -649,7 +652,7 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
         effects.append(number)
         return "recorded"
 
-    def tool_frame(name: str, args: dict[str, Any]) -> httpx.Response:
+    def tool_frame(name: str, args: dict[str, Any]) -> httpx2.Response:
         call = {
             "index": 0,
             "id": f"call-{name}",
@@ -658,7 +661,7 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
         }
         return _stream(_chunk(tool_calls=[call]))
 
-    def respond() -> httpx.Response:
+    def respond() -> httpx2.Response:
         model = gateway.models[-1]
         number = gateway.models.count(model)
         if model == "child-effect":
@@ -700,14 +703,12 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
         async for frame in _messages(graph, history, config):
             events.append(frame)
 
-    with pytest.raises(
-        PartialModelStreamError if failure in {"partial", "held"} else openai.APIError
-    ):
-        await consume()
+    await consume()
     assert effects == [7]
     child_sends = 3 if failure == "exhausted" else 2
-    assert gateway.models == ["gpt-4o-mini", *(["child-effect"] * child_sends)]
-    assert "".join(_text(events)).strip() == (CHILD_ANSWER if failure == "partial" else "")
+    assert gateway.models == ["gpt-4o-mini", *(["child-effect"] * child_sends), "gpt-4o-mini"]
+    kept = CHILD_ANSWER if failure == "partial" else ""
+    assert "".join(_text(events)).split() == f"{kept} Parent done".split()
 
 
 async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_output_limit(
@@ -726,12 +727,12 @@ async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_ou
         effects.append(number)
         return "recorded"
 
-    def ask(name: str, args: dict[str, Any], *rest: dict[str, Any]) -> httpx.Response:
+    def ask(name: str, args: dict[str, Any], *rest: dict[str, Any]) -> httpx2.Response:
         function = {"name": name, "arguments": json.dumps(args)}
         call = {"index": 0, "id": f"call-{name}", "type": "function", "function": function}
         return _stream(_chunk(tool_calls=[call]), *rest)
 
-    def respond() -> httpx.Response:
+    def respond() -> httpx2.Response:
         if gateway.models[-1] != "child-effect":
             if "tool" in gateway.message_roles:
                 return _stream(_chunk(content="Parent done"))
@@ -768,9 +769,8 @@ async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_ou
     graph, history, config = await _prepare_agent(
         cfg, messages_history=[{"role": "user", "content": "Record one item"}]
     )
-    with pytest.raises(OutputLimitError):
-        async for _ in _messages(graph, history, config):
-            pass
+    events = [frame async for frame in _messages(graph, history, config)]
+    assert "".join(_text(events)).endswith("Parent done")
     assert effects == [7]
 
 
@@ -823,7 +823,7 @@ async def test_only_fallback_provider_opted_in_shares_the_attempt_budget(gateway
     assert "openrouter" not in settings.chat_stream_retry_providers
     responses = iter(
         [
-            httpx.Response(404, json={"error": {"message": "Retired model"}}),
+            httpx2.Response(404, json={"error": {"message": "Retired model"}}),
             _stream(_error(TIMEOUT)),
             _stream(_chunk(content="finished")),
         ]
@@ -870,21 +870,21 @@ async def test_unverified_origin_stops_sse_retry(
 
         original = lease_owned_model_client.new_owned_async_client
 
-        def redirected(lib: Any = httpx) -> Any:
+        def redirected(lib: Any = httpx2) -> Any:
             client = original(lib)
             client.follow_redirects = True
             return client
 
         monkeypatch.setattr(lease_owned_model_client, "new_owned_async_client", redirected)
 
-    def response() -> httpx.Response:
+    def response() -> httpx2.Response:
         if gateway.hosts[-1] == response_host:
             return _stream(_error(TIMEOUT))
         if mode == "redirect":
-            return httpx.Response(
+            return httpx2.Response(
                 307, headers={"Location": f"https://{response_host}/v1/chat/completions"}
             )
-        return httpx.Response(429, json={"error": {"message": "Too many requests"}})
+        return httpx2.Response(429, json={"error": {"message": "Too many requests"}})
 
     gateway.respond = response
     graph, history, config = await _prepare_agent(
@@ -950,7 +950,7 @@ async def test_unverified_fallback_cannot_receive_in_band_retry(
     if http_status == 200:
         failure = _stream(_error(TIMEOUT))
     else:
-        failure = httpx.Response(429, json={"error": {"message": "Too many requests"}})
+        failure = httpx2.Response(429, json={"error": {"message": "Too many requests"}})
     gateway.respond = lambda: (
         failure if len(gateway.hosts) == 1 else _stream(_chunk(content="done"))
     )
@@ -1048,10 +1048,10 @@ async def test_direct_policy_resend_uses_one_authorized_send_before_output(
 
     from app.agent_runtime.runtime.model_refusal import RefusalRetry
 
-    def response() -> httpx.Response:
+    def response() -> httpx2.Response:
         if len(gateway.hosts) == 2:
             return (
-                httpx.Response(503, json={"error": {"message": "busy"}})
+                httpx2.Response(503, json={"error": {"message": "busy"}})
                 if fallback_fails
                 else _stream(_chunk(content="finished"))
             )
@@ -1059,7 +1059,7 @@ async def test_direct_policy_resend_uses_one_authorized_send_before_output(
             filtered = _chunk()
             filtered["choices"][0]["finish_reason"] = "content_filter"
             return _stream(_chunk(content="partial"), filtered)
-        return httpx.Response(
+        return httpx2.Response(
             400, json={"error": {"message": "filtered", "code": "content_filter"}}
         )
 
@@ -1105,9 +1105,9 @@ async def test_normal_fallback_policy_uses_the_target_key_and_one_sdk_send(
     audit = AsyncMock()
     monkeypatch.setattr("app.agent_runtime.runtime_preparation.record_refusal_resend", audit)
     gateway.respond = lambda: (
-        httpx.Response(400, json={"error": {"message": "filtered", "code": "content_filter"}})
+        httpx2.Response(400, json={"error": {"message": "filtered", "code": "content_filter"}})
         if len(gateway.hosts) == 1
-        else httpx.Response(503, json={"error": {"message": "busy"}})
+        else httpx2.Response(503, json={"error": {"message": "busy"}})
     )
     graph, history, config = await _prepare_agent(
         _config(), messages_history=[{"role": "user", "content": "Test a refusal"}]
@@ -1133,7 +1133,7 @@ async def test_missing_fallback_key_never_sends_the_primary_credential(
     cfg = _config()
     assert cfg.model_fallback_chain
     cfg.model_fallback_chain[0]["api_key"] = None
-    gateway.respond = lambda: httpx.Response(
+    gateway.respond = lambda: httpx2.Response(
         400, json={"error": {"message": "filtered", "code": "content_filter"}}
     )
     graph, history, config = await _prepare_agent(

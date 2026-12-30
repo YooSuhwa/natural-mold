@@ -48,6 +48,18 @@ class Decision:
 class Applied:
     text: str
     decisions: tuple[Decision, ...]
+    replaced: tuple[tuple[int, int, int], ...] = ()
+
+    def place(self, at: int) -> int:
+        """Where ``at`` in the text that was checked is now: before all that replaces its span."""
+        moved = 0
+        for start, end, length in self.replaced:
+            if at <= start:
+                break
+            if at < end:
+                return start + moved
+            moved += length - (end - start)
+        return at + moved
 
     @property
     def blocked(self) -> bool:
@@ -119,6 +131,7 @@ def apply(
     ``pseudonymize`` rule redacts instead (nothing could restore the value)."""
     pieces: list[str] = []
     decisions: list[Decision] = []
+    replaced: list[tuple[int, int, int]] = []
     cursor = 0
     for start, end, entity, rule in _spans(findings, rules, stage):
         decisions.append(Decision(rule.id, entity, rule.action, start, end))
@@ -130,9 +143,11 @@ def apply(
             pieces.append(pseudonym(entity, value, rule) if pseudonym else f"[{label(entity)}]")
         else:
             pieces.append(_replacement(value, entity, rule.action, hash_key))
+        if pieces[-1] != value:
+            replaced.append((start, end, len(pieces[-1])))
         cursor = end
     pieces.append(text[cursor:])
-    return Applied("".join(pieces), tuple(decisions))
+    return Applied("".join(pieces), tuple(decisions), tuple(replaced))
 
 
 def _entity_names(decisions: tuple[Decision, ...], action: Action) -> str:

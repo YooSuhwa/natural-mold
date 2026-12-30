@@ -157,6 +157,7 @@ def test_factory_wrappers_preserve_legacy_patch_points(
             "SummarizationMiddleware",
             "ModelRefusalMiddleware",
             "PatchToolCallsMiddleware",
+            "ChildFailureResult",
         ]
         assert kwargs["subagents"] == normalized
         return result
@@ -248,6 +249,7 @@ def test_factory_preserves_opaque_subagent_identity_and_non_deleting_middleware(
         "SummarizationMiddleware",
         "ModelRefusalMiddleware",
         "PatchToolCallsMiddleware",
+        "ChildFailureResult",
     ]
     assert tuple(tool.name for tool in captured["middleware"][0].tools) == (
         "ls",

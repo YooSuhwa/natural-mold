@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import UUID
 
 import httpx
+import httpx2
 import pytest
 from fastapi import FastAPI
 from langchain_core.runnables import RunnableConfig, RunnableLambda
@@ -38,7 +39,7 @@ BEFORE = {"api_key": "fixture-before", "base_url": URLS["openai"]}
 AFTER = {"api_key": "fixture-after", "base_url": URLS["openai"]}
 
 
-class CompanyModel(httpx.AsyncBaseTransport):
+class CompanyModel(httpx2.AsyncBaseTransport):
     def __init__(self, save: Callable[[], Awaitable[None]]) -> None:
         self.save = save
         self.closed = False
@@ -46,7 +47,7 @@ class CompanyModel(httpx.AsyncBaseTransport):
     async def aclose(self) -> None:
         self.closed = True
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         replies = {
             f"Bearer {BEFORE['api_key']}": "기존 연결",
@@ -58,7 +59,7 @@ class CompanyModel(httpx.AsyncBaseTransport):
             or request.url.host != "openai.example.test"
             or body["model"] != MODELS["openai"]
         ):
-            return httpx.Response(403, json={"error": {"message": "회사 연결이 아닙니다."}})
+            return httpx2.Response(403, json={"error": {"message": "회사 연결이 아닙니다."}})
 
         async def data() -> AsyncIterator[bytes]:
             if body.get("stream"):
@@ -73,11 +74,11 @@ class CompanyModel(httpx.AsyncBaseTransport):
                 tail = encoded[split:]
             await self.save()
             if self.closed:
-                raise httpx.ReadError("답변 도중 연결이 닫혔습니다.", request=request)
+                raise httpx2.ReadError("답변 도중 연결이 닫혔습니다.", request=request)
             yield tail
 
         kind = "text/event-stream" if body.get("stream") else "application/json"
-        return httpx.Response(200, headers={"content-type": kind}, content=data())
+        return httpx2.Response(200, headers={"content-type": kind}, content=data())
 
 
 async def _turn(purpose: str, conversation: UUID | None) -> str | None:

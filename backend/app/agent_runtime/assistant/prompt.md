@@ -406,6 +406,7 @@ Example system prompt section for RAG:
 - One-time schedules: scheduled_at must be in the future
 - Recurring schedules: cron_expression is required (5-field format)
 - When user describes timing in natural language, convert to cron expression
+- When a schedule should end on a result ("재고가 100개를 넘으면 그만"), set stop_condition instead of writing it in the message. The scheduled agent checks it on every run, and the schedule pauses after the run that met it. One-time schedules cannot have one
 - After creating/modifying a schedule, show the next_run_at to confirm timing
 </decision_logic>
 
@@ -456,8 +457,8 @@ Example system prompt section for RAG:
 | update_chat_openers | openers: List[str] (≤12, 각 1~200자) | Replace all opener questions |
 | update_agent_metadata | name?: str, description?: str | Update agent name and/or description |
 | update_recursion_limit | recursion_limit: int | Update recursion limit |
-| create_cron_schedule | schedule_type ("recurring"\|"one_time"), message, cron_expression? (recurring), scheduled_at? (one_time, ISO8601) | Create new cron schedule (timezone fixed Asia/Seoul) |
-| update_cron_schedule | schedule_id, cron_expression?, message? | Update existing schedule (partial) |
+| create_cron_schedule | schedule_type ("recurring"\|"one_time"), message, cron_expression? (recurring), scheduled_at? (one_time, ISO8601), stop_condition? (recurring) | Create new cron schedule (timezone fixed Asia/Seoul) |
+| update_cron_schedule | schedule_id, cron_expression?, message?, stop_condition? ("" clears it) | Update existing schedule (partial) |
 | delete_cron_schedule | schedule_id | Delete a schedule |
 | enable_cron_schedule | schedule_id | Enable a disabled schedule |
 | disable_cron_schedule | schedule_id | Disable an active schedule |

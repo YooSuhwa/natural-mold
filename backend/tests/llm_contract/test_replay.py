@@ -8,7 +8,7 @@ from functools import reduce
 from operator import add
 from typing import Any
 
-import httpx
+import httpx2
 import openai
 import pytest
 from langchain_core.messages import AIMessage, convert_to_messages
@@ -39,7 +39,7 @@ ANSWERS = {
 }
 STREAMS = [name for name in ANSWERS if EVERY[name]["request"]["stream"]]
 REJECTED = ["over_limit", "unknown_model"]
-BROKEN = {"dropped_connection": httpx.RemoteProtocolError, "error_in_stream": openai.APIError}
+BROKEN = {"dropped_connection": openai.APIConnectionError, "error_in_stream": openai.APIError}
 every_path = pytest.mark.parametrize(
     "leased", [False, True, "gateway"], ids=["chat", "leased", "gateway"]
 )
@@ -51,7 +51,7 @@ async def _stream(events: list[Any], order: list[str]) -> AsyncIterator[bytes]:
         order.append("sent")
         yield f"data: {data}\n\n".encode()
     if events[-1] != DONE:
-        raise httpx.RemoteProtocolError("peer closed connection without sending complete body")
+        raise httpx2.RemoteProtocolError("peer closed connection without sending complete body")
 
 
 async def ask(
@@ -72,12 +72,12 @@ async def ask(
     request, answer, sent = recording["request"], recording["response"], []
     order = [] if order is None else order
 
-    def respond(received: httpx.Request) -> httpx.Response:
+    def respond(received: httpx2.Request) -> httpx2.Response:
         sent.append((str(received.url), json.loads(received.content)))
         if isinstance(answer, dict):
-            return httpx.Response(recording["status"], json=answer)
+            return httpx2.Response(recording["status"], json=answer)
         headers = {"content-type": "text/event-stream"}
-        return httpx.Response(recording["status"], headers=headers, content=_stream(answer, order))
+        return httpx2.Response(recording["status"], headers=headers, content=_stream(answer, order))
 
     settings = {"max_tokens": request["max_completion_tokens"]}
     if request["model"] == "claude-sonnet-5-5":

@@ -36,4 +36,17 @@ class ShareLink(RequiredOrgScope, Base):
         nullable=False,
     )
     artifact_versions: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
+    checkpoint_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    snapshot_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    snapshot_at: Mapped[datetime | None] = mapped_column(nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+    @property
+    def published_at(self) -> datetime:
+        """When the published content was last fixed. Links made before pins: creation."""
+        return self.snapshot_at or self.created_at
+
+    @property
+    def edition(self) -> str:
+        """Changes whenever the owner publishes again, even at the same checkpoint."""
+        return self.published_at.isoformat()

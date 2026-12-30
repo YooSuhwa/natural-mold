@@ -3,12 +3,16 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.conversation import Conversation
+from app.models.share_link import ShareLink
 from app.services import share_cache
 from tests.test_share_artifacts_router import _create_artifact, _stub_public_share_messages
+
+pytestmark = pytest.mark.usefixtures("share_saver")
 
 
 async def test_cached_personal_share_cannot_serve_a_room_conversation(
@@ -47,9 +51,10 @@ async def test_cached_personal_share_cannot_serve_a_room_conversation(
             assert response.content == b"Shared notes"
     conversation = await db.get(Conversation, UUID(conversation_id))
     assert conversation is not None
-    checkpoint = conversation.active_branch_checkpoint_id
-    assert share_cache.get_snapshot(token, checkpoint) is not None
-    assert share_cache.get_envelope(token, checkpoint) is not None
+    link = await db.scalar(select(ShareLink).where(ShareLink.share_token == token))
+    assert link is not None
+    assert share_cache.get_snapshot(token, link.edition) is not None
+    assert share_cache.get_envelope(token, link.edition) is not None
 
     conversation.source = "room"
     await db.commit()

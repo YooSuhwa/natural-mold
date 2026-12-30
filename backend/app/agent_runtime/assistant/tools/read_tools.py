@@ -343,6 +343,8 @@ def build_read_tools(
             "max_runs": t.max_runs,
             "end_at": str(t.end_at) if t.end_at else None,
             "auto_pause_after_failures": t.auto_pause_after_failures,
+            "stop_condition": t.stop_condition,
+            "stop_reason": t.stop_reason,
         }
 
     async def list_cron_schedules() -> str:

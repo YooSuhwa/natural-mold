@@ -603,6 +603,7 @@ test.describe('Document artifact viewers', () => {
 
     let lastName = cases[cases.length - 1].filename
     if (test.info().config.metadata.requireEngines) {
+      lastName = '검수 내역.hwpx'
       for (const [marker, name] of [
         ['E2E_CHECKED_REPORT', '검수 보고서.docx'],
         ['E2E_CHECKED_SHEET', '검수 집계표.xlsx'],
@@ -616,11 +617,7 @@ test.describe('Document artifact viewers', () => {
         await waitForRunStatus(api, setup.conversationId, resumedId, 'completed')
         const created = await waitForArtifactByName(api, setup.conversationId, name)
         expect(created.extension).toBe(name.split('.').pop())
-        await page
-          .getByRole('button', { name: name + ' 파일 열기', exact: true })
-          .first()
-          .click()
-        lastName = name
+        await openArtifactViewer(page, name)
         const panel = artifactViewerPanel(page, name)
         if (name.endsWith('.docx'))
           await expect(wordText(panel, '서울 120건')).toBeVisible({ timeout: 30000 })
@@ -635,6 +632,10 @@ test.describe('Document artifact viewers', () => {
             .poll(() => visibleCanvasPixelCount(canvas), { timeout: 30000 })
             .toBeGreaterThan(100)
         } else await expect(panel.getByRole('img', { name })).toBeVisible({ timeout: 30000 })
+        if (name !== lastName) {
+          await panel.getByRole('button', { name: '패널 닫기', exact: true }).click()
+          await expect(panel).toBeHidden()
+        }
       }
     }
 

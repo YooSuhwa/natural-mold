@@ -15,6 +15,8 @@ from tests.artifact_test_helpers import seed_artifact_conversation
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
+pytestmark = pytest.mark.usefixtures("share_saver")
+
 
 async def _create_artifact_for_conversation(
     tmp_path: Path,
@@ -274,6 +276,57 @@ async def test_public_share_artifact_download_is_scoped_to_shared_conversation(
     blocked = await client.get(f"/api/shares/{token}/artifacts/{other_artifact_id}/download")
 
     assert blocked.status_code == 404
+
+
+async def _edit_file(client: AsyncClient, cid: str, aid: str, before: str, after: str) -> None:
+    url = f"/api/artifacts/{aid}"
+    versions = (await client.get(f"{url}/versions")).json()["items"]
+    proposed = await client.post(
+        f"{url}/proposals",
+        json={
+            "mode": "edit",
+            "target_conversation_id": cid,
+            "base_version_id": versions[0]["version_id"],
+            "request_id": str(uuid.uuid4()),
+            "changes": [{"op": "replace", "before": before, "value": after}],
+        },
+    )
+    assert proposed.status_code == 202, proposed.text
+    proposal = proposed.json()
+    saved = await client.post(
+        f"{url}/proposals/{proposal['proposal_id']}/commit",
+        json={key: proposal[key] for key in ("request_id", "base_version_id", "digest")},
+    )
+    assert saved.status_code == 201, saved.text
+
+
+async def test_an_edited_file_stays_private_until_the_owner_publishes_again(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "artifacts"))
+    message = str(uuid.uuid4())
+    cid, aid = await _create_artifact(
+        tmp_path,
+        assistant_msg_id="shared-then-edited",
+        filename="report.md",
+        content="shared text",
+        linked_message_ids=[message],
+    )
+    await _stub_public_share_messages(
+        monkeypatch, conversation_id=cid, visible_message_ids=[message]
+    )
+    share = f"/api/conversations/{cid}/share"
+    token = (await client.post(share)).json()["share_token"]
+    public_file = f"/api/shares/{token}/artifacts/{aid}/download"
+    assert (await client.get(share)).json()["has_unpublished_changes"] is False
+
+    await _edit_file(client, cid, aid, "shared text", "later text")
+
+    assert (await client.get(public_file)).content == b"shared text"
+    assert (await client.get(share)).json()["has_unpublished_changes"] is True
+    assert (await client.put(share)).status_code == 200
+    assert (await client.get(public_file)).content == b"later text"
+    assert (await client.get(share)).json()["has_unpublished_changes"] is False
 
 
 @pytest.mark.asyncio

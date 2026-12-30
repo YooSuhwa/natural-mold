@@ -6,6 +6,7 @@ conversation's latest, stays interrupted with the connection asked in its own tr
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timedelta
@@ -29,12 +30,15 @@ from app.agent_runtime.runtime.connection_guard_items import auth_interrupt_of, 
 from app.config import settings
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
+from app.models.share_link import ShareLink
 from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
 from app.schemas.conversation import MessageResponse
 from app.services import trace_storage
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
+
+pytestmark = pytest.mark.usefixtures("share_saver")
 
 CREDENTIAL = "cred-notion-private"
 SERVER_ID = "5d1f0c2e-8f4b-4a57-9c3e-2b6a7d9e1f40"
@@ -47,13 +51,20 @@ APPROVAL = {
 async def _record(
     client: AsyncClient, token: str, messages: Sequence[MessageResponse] = ()
 ) -> tuple[dict[str, Any], str]:
+    """The record as published now, without the time of publication: runs after the last
+    publication are not part of it, and publishing again moves nothing but that time."""
+    async with TestSession() as db:
+        link = (await db.scalars(select(ShareLink).where(ShareLink.share_token == token))).one()
+    published = await client.put(f"/api/conversations/{link.conversation_id}/share")
+    assert published.status_code == 200, published.text
     with patch(
         "app.routers.shares.chat_service.list_messages_from_checkpointer",
         new=AsyncMock(return_value=list(messages)),
     ):
         response = await client.get(f"/api/shares/{token}")
     assert response.status_code == 200, response.text
-    return response.json(), response.text
+    view = {**response.json(), "shared_at": None}
+    return view, json.dumps(view, ensure_ascii=False)
 
 
 def _run(conversation: Conversation, status: str, source: str, **values: Any) -> ConversationRun:
@@ -72,7 +83,7 @@ def _run(conversation: Conversation, status: str, source: str, **values: Any) ->
 async def _approved_then_stopped(conversation_id: uuid.UUID) -> uuid.UUID:
     """The chat run interrupted for an approval, and its resume run interrupted for a
     connection; neither run keeps a connection in its metadata."""
-    start = utc_now_naive()
+    start = utc_now_naive() - timedelta(minutes=1)
     async with TestSession() as db:
         conversation = await db.get_one(Conversation, conversation_id)
         approval = _run(conversation, "interrupted", "chat", created_at=start)
@@ -308,7 +319,7 @@ async def test_a_request_stopped_in_its_resume_run_ends_the_record_without_a_wai
     conversation_id = await seed_conversation_with_agent()
     created = await client.post(f"/api/conversations/{conversation_id}/share")
     token = created.json()["share_token"]
-    start = utc_now_naive()
+    start = utc_now_naive() - timedelta(minutes=1)
 
     records = [await _record(client, token)]
     approval = await _interrupted(conversation_id, "chat", APPROVAL, start)
