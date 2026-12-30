@@ -1351,7 +1351,7 @@ def test_a_password_named_for_its_place_is_hidden(line: str, place: str) -> None
             'reply="비밀번호: 아래 참고\\n1. 본사: [비밀값]\\n2. 판교: [비밀값]"',
         ),
         (
-            'printf "Password: temp %s\\n" harbor2231',
+            'printf "Password: temp %s\\n" Summer24',
             'printf "Password: [비밀값] %s\\n" [비밀값]',
         ),
         (
@@ -1380,7 +1380,7 @@ def test_a_password_named_for_its_place_is_hidden(line: str, place: str) -> None
             "비밀번호: 아래 참조\\n- 본사: [비밀값] 판교: [비밀값]",
         ),
         (
-            "비밀번호: 아래와 같이 변경\n- CORP\\nkim / harbor2231\n- CORP\\tlee / ocean7742",
+            "비밀번호: 아래와 같이 변경\n- CORP\\nkim / Summer24\n- CORP\\tlee / ocean7742",
             "비밀번호: 아래와 같이 변경\n- CORP\\nkim / [비밀값]\n- CORP\\tlee / [비밀값]",
         ),
         (
