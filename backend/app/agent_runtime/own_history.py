@@ -7,18 +7,19 @@ continues, for the reads inside it. Nothing can be written through it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import TYPE_CHECKING
 from uuid import UUID
 
-from langchain_core.runnables import RunnableConfig
-from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.runtime_hydration_guard import HydrationDeniedError, active_lease_run
+from app.agent_runtime.runtime_hydration_guard import active_lease_run
 from app.database import TenantScoped
+
+if TYPE_CHECKING:
+    from app.agent_runtime.checkpointer import ThreadReader
 
 _reading: ContextVar[bool] = ContextVar("moldy_own_history", default=False)
 
@@ -30,30 +31,6 @@ def own_history() -> Iterator[None]:
         yield
     finally:
         _reading.reset(token)
-
-
-class ThreadReader:
-    """The committed checkpoints of one conversation thread."""
-
-    def __init__(self, saver: BaseCheckpointSaver[Any], thread_id: str) -> None:
-        self._saver = saver
-        self._thread_id = thread_id
-
-    def _own(self, config: RunnableConfig | None) -> RunnableConfig:
-        if config is None or config.get("configurable", {}).get("thread_id") != self._thread_id:
-            raise HydrationDeniedError("other_thread")
-        return config
-
-    def alist(self, config: RunnableConfig | None, **limits: Any) -> AsyncIterator[CheckpointTuple]:
-        return self._saver.alist(self._own(config), **limits)
-
-    async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
-        return await self._saver.aget_tuple(self._own(config))
-
-    async def aget_delta_channel_history(self, *, config: RunnableConfig, channels: Any) -> Any:
-        return await self._saver.aget_delta_channel_history(
-            config=self._own(config), channels=channels
-        )
 
 
 async def own_thread(db: AsyncSession, thread_id: str, ctx: TenantScoped) -> ThreadReader | None:
