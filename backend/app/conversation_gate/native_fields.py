@@ -19,6 +19,7 @@ from app.conversation_gate.history_ids import (
 )
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
 from app.conversation_gate.message_usage import checked_usage_fields
+from app.conversation_gate.model_messages import is_thinking
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_control_protocol import (
     RoomControls,
@@ -90,6 +91,16 @@ async def _saved_call_id(policy: GatePolicy, value: object) -> str:
     return await checked_saved_id(policy, value, direction="egress", tool=True)
 
 
+def _call_id(block: Mapping[str, Any]) -> object:
+    """The call a saved answer's block repeats, in LangChain's form or its provider's own."""
+    match block.get("type"):
+        case "tool_call" | "tool_use":
+            return block.get("id")
+        case "function_call":
+            return block.get("call_id")
+    return None
+
+
 async def _state_message(
     raw: object, policy: GatePolicy, room_tools: RoomControls
 ) -> dict[str, Any]:
@@ -144,8 +155,10 @@ async def _state_message(
                 part = item
             else:
                 block = _fields(item)
-                if block.get("type") == "tool_call" and block.get("id") in call_ids:
-                    tool_blocks.append({"type": "tool_call", "id": block["id"]})
+                if kind == "ai" and is_thinking(block):
+                    continue
+                if (call_id := _call_id(block)) in call_ids:
+                    tool_blocks.append({"type": "tool_call", "id": call_id})
                     continue
                 if block.get("type") != "text" or not isinstance(block.get("text"), str):
                     raise GateRejected(GateReason.UNSUPPORTED_FIELD)

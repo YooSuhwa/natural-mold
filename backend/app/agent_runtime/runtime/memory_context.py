@@ -192,11 +192,12 @@ async def _user_memory_context_in(
     cfg: AgentConfig, db: AsyncSession | None
 ) -> tuple[str, list[dict[str, Any]]]:
     """Plan 15 (5.0, 5.4): the memory rules and the profile documents go in the system
-    prompt; automatic recall becomes ``cfg.memory_recall_block`` (a one-off message the
-    root agent's model calls carry) and ``search_memory`` reads the rest."""
+    prompt; ``cfg.memory_recalls_placed`` holds the recalls that the root agent's model calls
+    carry in front of their questions, and ``search_memory`` reads the rest."""
     assert_pre_marker("_load_memory_context")
 
     cfg.memory_recall_block = None
+    cfg.memory_recalls_placed = ()
     cfg.memory_search_scopes = None
     if cfg.room_execution is not None:
         cfg.recalled_memories = None
@@ -244,8 +245,10 @@ async def _user_memory_context_in(
             exclude=profile.source_ids,
             owner=db,
             local_only=cfg.independent_job,
+            question_id=cfg.regenerated_question,
         )
         cfg.memory_recall_block = recall.block or None
+        cfg.memory_recalls_placed = recall.placed
         briefs.extend(_recalled_memory_briefs(list(recall.records)))
     parts = [MEMORY_USE_RULES]
     if profile.prompt:

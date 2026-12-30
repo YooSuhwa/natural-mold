@@ -457,6 +457,8 @@ class MemoryRecallRun(RequiredOrgScope, Base):
     tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     dropped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     fallback: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    question_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    """The question the recall was first sent with; later turns put it back in front of it."""
     created_at: Mapped[datetime] = mapped_column(default=_now_naive, nullable=False)
 
 

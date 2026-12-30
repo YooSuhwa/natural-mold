@@ -21,6 +21,7 @@ CHILD_RECEIPTS_CHANNEL: Final = "moldy_child_model_receipts"
 PRIVATE_STEER_CHANNELS: Final[frozenset[str]] = frozenset(
     (STEER_RECEIPTS_CHANNEL, CHILD_RECEIPTS_CHANNEL)
 )
+THINKING_PREFIX: Final = "moldy_thinking_prefix"
 
 
 def agent_inbox_metadata(metadata: object) -> bool:

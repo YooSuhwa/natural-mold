@@ -11,11 +11,11 @@ from app.agent_runtime.projection_memo import repeated_text
 from app.agent_runtime.run_secrets import get_run_secrets
 from app.guardrails.public_sources import OMITTED, has_signed_link
 from app.marketplace.redaction import prepare_secret_values, replace_prepared_secret_values
-from app.schemas.conversation_graph_input import PRIVATE_STEER_CHANNELS
+from app.schemas.conversation_graph_input import PRIVATE_STEER_CHANNELS, THINKING_PREFIX
 
 REDACTED_MEMORY_FIELD: Final = "<redacted>"
 REDACTED_SENSITIVE_FIELD: Final = "<redacted>"
-_PRIVATE_KEYS: Final = PRIVATE_STEER_CHANNELS | {"moldy_cost_usd_e8"}
+_PRIVATE_KEYS: Final = PRIVATE_STEER_CHANNELS | {THINKING_PREFIX, "moldy_cost_usd_e8"}
 
 SAFE_TOKEN_METRIC_KEYS: Final = frozenset(
     {

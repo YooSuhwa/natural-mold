@@ -385,7 +385,9 @@ async def _legacy_fork(
         return PreparedCommand(forked)
 
     def guidance(resolved: AgentConfig) -> AgentConfig:
-        return with_regeneration_guidance(resolved, SimpleNamespace(content=previous))
+        return with_regeneration_guidance(
+            resolved, SimpleNamespace(content=previous), forked["messages"].value
+        )
 
     return PreparedCommand(forked, guidance)
 

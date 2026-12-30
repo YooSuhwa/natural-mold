@@ -77,6 +77,71 @@ async def test_state_does_not_publish_an_incomplete_assistant_chunk(method: str)
     assert fragment not in str(exc.value)
 
 
+_CALL = {"id": "call_a", "name": "save_note", "args": {"title": "note"}}
+_WEB = replace(_POLICY, surface="web_chat")
+
+
+@pytest.mark.parametrize(
+    "thinking",
+    [
+        {"type": "reasoning", "reasoning": _CONTACT, "extras": {"signature": _CONTACT}},
+        {"type": "non_standard", "value": {"type": "redacted_thinking", "data": _CONTACT}},
+        {"type": "thinking", "thinking": _CONTACT, "signature": _CONTACT},
+        {"type": "redacted_thinking", "data": _CONTACT},
+        {"type": "reasoning", "summary": [{"type": "summary_text", "text": _CONTACT}]},
+    ],
+    ids=["streamed", "streamed-redacted", "whole", "whole-redacted", "summary"],
+)
+@pytest.mark.parametrize(
+    ("rest", "calls", "shown"),
+    [
+        ([], [], ""),
+        ([{"type": "text", "text": "Saved."}], [], "Saved."),
+        ([{"type": "tool_call", **_CALL}], [_CALL], [{"type": "tool_call", "id": "call_a"}]),
+        ([{"type": "tool_use", **_CALL}], [_CALL], [{"type": "tool_call", "id": "call_a"}]),
+        (
+            [{"type": "function_call", "id": "fc_a", "call_id": "call_a", "arguments": _CONTACT}],
+            [_CALL],
+            [{"type": "tool_call", "id": "call_a"}],
+        ),
+    ],
+    ids=["alone", "text", "call", "claude-call", "openai-call"],
+)
+async def test_state_leaves_out_the_thinking_of_a_saved_answer(
+    thinking: dict[str, object], rest: list[object], calls: list[object], shown: object
+) -> None:
+    answer = {"id": "answer", "type": "ai", "content": [thinking, *rest], "tool_calls": calls}
+
+    (result,) = await protect_native_fields(_event("values", {"messages": [answer]}), _WEB)
+
+    assert result["data"]["messages"][0]["content"] == shown
+    assert _CONTACT not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    ("kind", "block"),
+    [
+        ("ai", {"type": "unknown", "text": "x"}),
+        ("ai", {"type": "non_standard", "value": {"type": "unknown"}}),
+        ("ai", {"type": "tool_use", "id": "call_b"}),
+        ("ai", {"type": "function_call", "id": "call_a", "call_id": "call_b"}),
+        ("ai", {"type": "tool_call"}),
+        ("human", {"type": "thinking", "thinking": "x"}),
+    ],
+    ids=["unknown", "wrapped", "claude-call", "openai-call", "call-without-id", "question"],
+)
+async def test_state_still_refuses_a_block_that_nothing_accounts_for(
+    kind: str, block: dict[str, object]
+) -> None:
+    calls = [_CALL] if kind == "ai" else []
+    message = {"id": "saved", "type": kind, "content": [block], "tool_calls": calls}
+
+    with pytest.raises(GateRejected) as refused:
+        await protect_native_fields(_event("values", {"messages": [message]}), _WEB)
+
+    assert refused.value.reason == GateReason.UNSUPPORTED_FIELD
+
+
 async def test_state_tool_receipt_keeps_recovery_identity_without_argument_or_result() -> None:
     call = {"id": "call-reader", "name": "search", "args": {"query": _CONTACT}}
     state = _event(

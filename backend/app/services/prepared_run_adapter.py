@@ -105,8 +105,10 @@ def chat_config_resolver(
                 room_text_policy=gate if gate is not None and gate.surface == "room_text" else None,
             )
         from app.services.conversation_goal_worker import configure_goal_runtime
+        from app.services.regeneration_resume import continue_regeneration
 
         await configure_goal_runtime(db, run, cfg)
+        cfg = await continue_regeneration(db, run, cfg)
         cfg.run_path = origin
         configure_run_steering(run, cfg)
         return cfg
@@ -377,6 +379,7 @@ class PreparedRunResolver:
         if isolated:
             cfg.memory_search_scopes = None
             cfg.memory_recall_block = None
+            cfg.memory_recalls_placed = ()
         read_scopes = cfg.memory_search_scopes
         cfg.memory_search_scopes = None
         from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
@@ -384,7 +387,7 @@ class PreparedRunResolver:
         tiers = memory_tiers_prompt(
             read_scopes=read_scopes,
             write_scopes=None,
-            recall=cfg.memory_recall_block is not None,
+            recall=read_scopes is not None,
             search=False,
             shared_memo="read" if "<shared_agent_notes>" in memory_prompt else None,
         )

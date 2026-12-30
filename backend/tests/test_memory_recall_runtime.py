@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -10,6 +11,7 @@ import httpx
 import numpy as np
 import pytest
 from langchain.agents import create_agent
+from langchain.agents.middleware import ModelRequest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -21,8 +23,9 @@ from app.agent_runtime.protocol_redaction import redact_memory_content
 from app.agent_runtime.runtime.memory_recall_middleware import (
     RECALL_MESSAGE_NAME,
     MemoryRecallMiddleware,
-    with_recall,
+    recall_text,
 )
+from app.agent_runtime.runtime.placed_context import PlacedRecall
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.jobs.context import JobContext
@@ -36,7 +39,9 @@ from tests.conftest import TEST_USER_ID
 from tests.sqlite_test_engine import TestSession
 from tests.test_memory_service import _seed_agent
 
-BLOCK = "<recalled_memories>세션 만료는 30분</recalled_memories>"
+LINE = (uuid.UUID(int=1), "- 세션 만료는 30분")
+RECALL = PlacedRecall(None, "2026-12-29", (LINE,))
+BLOCK = recall_text(RECALL.day, [LINE[1]])
 
 
 class _Capture(GenericFakeChatModel):
@@ -52,7 +57,7 @@ async def test_the_recall_block_reaches_the_model_but_never_the_checkpoint() -> 
     _Capture.seen = []
     model = _Capture(messages=iter([AIMessage(content="ok"), AIMessage(content="ok")]))
     agent = create_agent(
-        model, tools=[], middleware=[MemoryRecallMiddleware(BLOCK)], checkpointer=InMemorySaver()
+        model, tools=[], middleware=[MemoryRecallMiddleware([RECALL])], checkpointer=InMemorySaver()
     )
     config: Any = {"configurable": {"thread_id": "t"}}
     await agent.ainvoke({"messages": [HumanMessage(content="세션 몇 분이야?")]}, config)
@@ -66,12 +71,13 @@ async def test_the_recall_block_reaches_the_model_but_never_the_checkpoint() -> 
 def test_the_block_goes_before_the_latest_user_message() -> None:
     """The guardrail's input check reads the latest human message: the person's text."""
     messages = [
-        HumanMessage(content="first"),
+        HumanMessage(content="first", id="q1"),
         AIMessage(content="answer"),
-        HumanMessage(content="latest"),
+        HumanMessage(content="latest", id="q2"),
         AIMessage(content="", tool_calls=[{"name": "x", "args": {}, "id": "c1"}]),
     ]
-    out = with_recall(messages, BLOCK)
+    request = ModelRequest(model=MagicMock(), messages=messages)
+    out = MemoryRecallMiddleware([RECALL]).wrap_model_call(request, lambda sent: sent.messages)
     human = [m for m in out if isinstance(m, HumanMessage)]
     assert [m.content for m in human] == ["first", BLOCK, "latest"]
     assert next(m for m in reversed(out) if isinstance(m, HumanMessage)).content == "latest"
@@ -80,7 +86,7 @@ def test_the_block_goes_before_the_latest_user_message() -> None:
 
 
 def test_a_lease_accepts_the_recall_middleware() -> None:
-    assert unsupported_middleware([MemoryRecallMiddleware(BLOCK)]) is None
+    assert unsupported_middleware([MemoryRecallMiddleware([RECALL])]) is None
 
 
 def _cfg(**overrides: Any) -> AgentConfig:
@@ -107,7 +113,7 @@ async def test_only_the_root_agent_gets_recall_and_search(
     from app.agent_runtime import runtime_component_builder as executor
 
     async def fake_context(cfg: AgentConfig) -> tuple[str, list[dict[str, Any]]]:
-        cfg.memory_recall_block = BLOCK
+        cfg.memory_recalls_placed = (RECALL,)
         cfg.memory_search_scopes = "both"
         return "## 기억 사용 규칙", [{"id": "m", "scope": "user", "content": "x", "path": "auto"}]
 
@@ -119,7 +125,7 @@ async def test_only_the_root_agent_gets_recall_and_search(
     monkeypatch.setattr(executor, "_memory_write_policy_for_run", AsyncMock(return_value="off"))
     monkeypatch.setattr(executor, "_load_memory_context", fake_context)
     cfg = _cfg()
-    cfg.memory_recall_block = None if root else BLOCK
+    cfg.memory_recalls_placed = () if root else (RECALL,)
     cfg.memory_search_scopes = None if root else "both"
     components = await executor._prepare_runtime_components(
         cfg,

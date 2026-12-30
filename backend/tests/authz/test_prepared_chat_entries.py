@@ -157,7 +157,10 @@ async def test_edit_and_regenerate_seed_the_exact_fork_checkpoint(
     _assert_prepared(harness, row, sends=3)
     assert harness.leases[-1].checkpoint_seed.checkpoint_id == fork_id
     system = str(ekit.SEEN[-1][0].content)
-    assert "재생성 요청" in system and "first" in system
+    assert "재생성 요청" not in system
+    note, question = [m for m in ekit.SEEN[-1] if isinstance(m, HumanMessage)]
+    assert note.name == "moldy_regeneration" and "first" in str(note.content)
+    assert question.content == "hi"
 
 
 @pytest.mark.asyncio

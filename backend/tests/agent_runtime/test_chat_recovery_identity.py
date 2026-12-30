@@ -17,6 +17,7 @@ from langchain_core.tools import tool
 from app.agent_runtime import temporal
 from app.agent_runtime.attachment_inputs import AttachmentInputs
 from app.agent_runtime.run_error_codes import run_error_code
+from app.agent_runtime.runtime.placed_context import PlacedRecall
 from app.agent_runtime.runtime.prompts import (
     _system_prompt_with_temporal_context,
     recovery_prompt_time,
@@ -113,6 +114,24 @@ def test_the_api_conversation_run_field_preserves_existing_chat_recovery_pins(
         old_pin = recovery_runtime_digest(cfg)
     assert old_pin is not None and recovery_runtime_digest(cfg) == old_pin
     assert recovery_runtime_digest(replace(cfg, conversation_run_id=str(uuid.uuid4()))) == old_pin
+
+
+def test_a_taken_over_run_keeps_its_pin_once_its_question_is_recorded() -> None:
+    cfg = _config()
+    told = replace(
+        cfg,
+        goal_context="goal",
+        goal_placed=(("q1", "earlier goal"),),
+        goal_keep_question=AsyncMock(),
+        memory_recalls_placed=(PlacedRecall("q1", "2026-12-28", ()),),
+        room_instructions_placed=(("q1", "earlier instructions"),),
+        regeneration_note="again",
+        regenerated_question="q1",
+    )
+
+    assert recovery_runtime_digest(told) == recovery_runtime_digest(
+        replace(cfg, goal_context="goal")
+    )
 
 
 def test_config_pin_tracks_effective_authority_and_ignores_the_resume_cursor() -> None:

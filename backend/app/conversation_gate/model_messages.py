@@ -76,7 +76,7 @@ def without_thinking(message: AIMessage) -> AIMessage:
     if isinstance(message.content, str):
         return message
     return message.model_copy(
-        update={"content": [block for block in message.content if not _is_thinking(block)]}
+        update={"content": [block for block in message.content if not is_thinking(block)]}
     )
 
 
@@ -101,7 +101,7 @@ def without_copied_calls(message: AIMessage) -> AIMessage:
     return message.model_copy(update={"content": content, "additional_kwargs": extra})
 
 
-def _is_thinking(block: object) -> bool:
+def is_thinking(block: object) -> bool:
     """LangChain streams a redacted thinking block inside a ``non_standard`` one."""
     if isinstance(block, dict) and block.get("type") == "non_standard":
         block = block.get("value")
