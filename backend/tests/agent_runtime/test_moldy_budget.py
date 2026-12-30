@@ -6,7 +6,14 @@ from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from app.agent_runtime.moldy_budget import calculate, cap, estimate, reduce_history
+from app.agent_runtime.moldy_budget import (
+    MainHistory,
+    MainInputLimitExceeded,
+    calculate,
+    cap,
+    estimate,
+    reduce_history,
+)
 
 
 def prompt(messages, *, limit=128000, **kw):
@@ -369,6 +376,33 @@ async def test_main_first_turn_overflow_survives_protection_without_dispatch(lim
     )
     assert request.messages == [ask]
     assert len(request.tools) == 15
+
+
+@pytest.mark.parametrize(
+    ("turns", "error", "lengths"),
+    [
+        (3, ContextOverflowError("too long"), [7, 2]),
+        (0, ContextOverflowError("too long"), [1]),
+        (3, MainInputLimitExceeded("too long"), [7]),
+        (3, ValueError("bad tool"), [7]),
+    ],
+    ids=["long chat", "long question", "own limit", "another error"],
+)
+async def test_only_a_chat_that_the_model_finds_too_long_is_sent_again_shorter(
+    turns, error, lengths
+):
+    asked = HumanMessage("이어서 정리해 주세요", id="asked")
+    messages = [*(m for i in range(turns) for m in exchange(i)), asked]
+    sent = []
+
+    async def refuse(request):
+        sent.append(request.messages)
+        raise error
+
+    with pytest.raises(type(error)):
+        await MainHistory().awrap_model_call(prompt(messages), refuse)
+    assert [len(m) for m in sent] == lengths
+    assert all(m[-1] is asked for m in sent)
 
 
 def test_provider_overflow_is_not_a_local_limit_decision():

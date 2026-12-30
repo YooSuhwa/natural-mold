@@ -14,6 +14,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+import httpx2
 import pytest
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -69,6 +70,20 @@ def regeneration_notice(answer: str) -> str:
     return with_regeneration_guidance(cfg, AIMessage(answer)).system_prompt
 
 
+class Claude(AnthropicWire):
+    """Refuses a chat that is longer than ``limit`` letters, whatever limit the app has saved."""
+
+    limit = 10**9
+    refusals = 0
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        if len(json.dumps(json.loads(request.content)["messages"])) <= self.limit:
+            return super().__call__(request)
+        self.refusals += 1
+        error = {"type": "invalid_request_error", "message": "prompt is too long: 9 tokens"}
+        return httpx2.Response(400, json={"type": "error", "error": error})
+
+
 @dataclass
 class Talk:
     """The main chat of a person, answered by scripted blocks."""
@@ -78,7 +93,7 @@ class Talk:
     address: dict[str, Any]
     saver: InMemorySaver
     path: str
-    wire: AnthropicWire = field(default_factory=AnthropicWire)
+    wire: Claude = field(default_factory=Claude)
 
     async def main(self) -> dict[str, Any]:
         home = (await self.client.get(HOME)).json()
@@ -317,6 +332,18 @@ async def test_a_shortened_chat_starts_the_same_before_and_after_a_result(talk, 
     start, *_ = before["messages"]
     assert "주제 발췌입니다" in str(start)
     assert delivered["messages"][0] == after["messages"][0] == start
+
+
+async def test_a_chat_goes_on_when_the_model_takes_less_than_its_saved_limit(talk):
+    for number in range(3):
+        await talk.post(f"{number}번째 질문", [text("답변 " * 5000)])
+    talk.wire.limit = 20_000
+    (sent,) = await talk.post("이어서 정리해 주세요", [text("정리했습니다.")])
+    assert talk.wire.refusals == 1
+    topics, question = sent["messages"]
+    assert "주제 발췌입니다" in str(topics) and "2번째 질문" in str(topics)
+    assert "이어서 정리해 주세요" in str(question)
+    assert [m.text for m in (await talk.heads())[0][1]][-1] == "정리했습니다."
 
 
 @pytest.mark.parametrize("found", ["redact", "block"])

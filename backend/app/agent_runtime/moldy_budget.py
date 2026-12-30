@@ -16,6 +16,8 @@ from langchain_core.messages.utils import count_tokens_approximately
 
 from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
 from app.guardrails.history import current_inputs
+from app.llm_gateway.contracts import LLMErrorKind
+from app.llm_gateway.errors import classify
 from app.tool_gateway.catalog import sent_tools
 
 
@@ -158,16 +160,21 @@ def _held_cutoff(request: ModelRequest, choices: list[int], step: int) -> int:
     return choices[bisect_left(choices, held, hi=newest, key=size)]
 
 
-def reduce_history(request: ModelRequest, asked: list[AnyMessage] | None = None) -> Selection:
-    """``asked`` holds the same messages without the skills and references put on questions."""
+def reduce_history(
+    request: ModelRequest, asked: list[AnyMessage] | None = None, *, refused: bool = False
+) -> Selection:
+    """``asked`` holds the same messages without the skills and references put on questions.
+
+    A model that ``refused`` the length gets only the latest turn after the topics.
+    """
     asked = asked or request.messages
     budget = cap(request)
     pressure = calculate(estimate(request), budget)
     selected = _excerpts(request, 2048) if pressure else request
-    choices = _cutoffs(selected.messages) if pressure >= 2 else []
+    choices = _cutoffs(selected.messages) if refused or pressure >= 2 else []
     cutoff = 0
     topics = ()
-    if pressure >= 3 and choices:
+    if pressure >= 3 and choices and not refused:
         whole = selected
         newest = choices[max(0, len(choices) - 3)]
         for cutoff in (_held_cutoff(whole, choices, max(1, budget // 10)), newest):
@@ -175,7 +182,7 @@ def reduce_history(request: ModelRequest, asked: list[AnyMessage] | None = None)
             selected = whole.override(messages=[summary, *whole.messages[cutoff:]])
             if calculate(estimate(selected), budget) < 4:
                 break
-    if calculate(estimate(selected), budget) >= 4:
+    if refused or calculate(estimate(selected), budget) >= 4:
         selected = _excerpts(request, 512)
         if choices:
             cutoff = choices[-1]
@@ -237,7 +244,7 @@ def _with_materials(message: AnyMessage, suffix: str) -> AnyMessage:
     )
 
 
-async def prepare(request: ModelRequest) -> ModelRequest:
+async def prepare(request: ModelRequest, *, refused: bool = False) -> ModelRequest:
     from app.agent_runtime.moldy_platform import NAME, Boundary, PlatformRead
     from app.chat_recovery.fence import (
         ExecutionPermissionChanged,
@@ -287,7 +294,7 @@ async def prepare(request: ModelRequest) -> ModelRequest:
             ]
         )
     try:
-        selection = reduce_history(request, asked)
+        selection = reduce_history(request, asked, refused=refused)
     except ContextOverflowError:
         latest = current_inputs(request.messages)
         if (
@@ -359,4 +366,15 @@ class MainHistory(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        return await handler(await prepare(request))
+        sent = await prepare(request)
+        try:
+            return await handler(sent)
+        except Exception as error:
+            if isinstance(error, (MainInputLimitMissing, MainInputLimitExceeded)):
+                raise
+            if classify(error).kind is not LLMErrorKind.CONTEXT:
+                raise
+            shorter = await prepare(request, refused=True)
+            if estimate(shorter) >= estimate(sent):
+                raise
+            return await handler(shorter)
