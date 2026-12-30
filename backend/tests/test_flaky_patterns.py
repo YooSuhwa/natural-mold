@@ -20,7 +20,7 @@ TESTS = Path(__file__).resolve().parent
 SUSPECT = re.compile(
     r"StaticPool|create_async_engine|sleep\(|timeout|wait_for\(|fail_after|move_on_after"
     r"|monotonic|perf_counter|current_time|\.time\(\)|\.(?:wait|join|result|exception)\(\s*[\d.A-Z]"
-    r"|(?:Lease|Protected)CheckpointSaver"
+    r"|(?:Lease|Protected)CheckpointSaver|runId"
 )
 MEMORY_DATABASE = re.compile(r"sqlite\+aiosqlite://(?:['\"?]|/:memory:|[^'\"]*mode=memory)")
 NEVER_SECONDS = 30
@@ -208,6 +208,28 @@ def unordered_checkpoints(source: Source) -> Iterator[int]:
                 yield keyword.lineno
 
 
+def random_run_ids(source: Source) -> Iterator[int]:
+    """Only the ID that starts a run is inspected. A unit test's ``uuid4`` is always accepted."""
+    for node in source.nodes if source.postgres else ():
+        sent = None
+        match node:
+            case ast.Call(keywords=words):
+                sent = next((word.value for word in words if word.arg == "runId"), None)
+            case ast.Assign(targets=[ast.Subscript(slice=ast.Constant(value="runId"))]):
+                sent = node.value
+            case ast.Dict(keys=keys, values=values):
+                given = dict(zip(map(source.value, keys), values, strict=True))
+                sent = given.get("runId") if given.keys() & {"threadId", None} else None
+        if sent is None:
+            continue
+        made = source.meaning(sent)
+        parts = map(source.meaning, ast.walk(made))
+        if _name(getattr(made, "func", None)) != "server_run_id" and any(
+            _name(getattr(part, "func", None)) == "uuid4" for part in parts
+        ):
+            yield sent.lineno
+
+
 class Rule(NamedTuple):
     find: Callable[[Source], Iterator[int]]
     advice: str
@@ -243,6 +265,13 @@ RULES = {
         unordered_checkpoints,
         "LangGraph가 체크포인트를 뒤에서 저장해, 순서를 검사하는 저장소에서는 가끔 실패합니다.\n"
         'graph.ainvoke(..., durability="sync")나 graph.bind(durability="sync")로 실행하세요.',
+    ),
+    "random run ID": Rule(
+        random_run_ids,
+        "무작위 UUID는 전화번호나 사업자등록번호처럼 읽힐 때가 있어, 개인정보를 막는 대화에서는 "
+        "가끔 실행이 거절됩니다.\n"
+        "브라우저가 보내는 것처럼 숫자가 없는 번호를 쓰세요: "
+        '"runId": web_run_id() (tests/authz/g03_support.py)',
     ),
 }
 KNOWN: dict[str, dict[str, int]] = {
@@ -362,6 +391,16 @@ def test_no_test_gets_a_new_way_to_fail_now_and_then() -> None:
             "def graph(saver):\n    return builder.compile(checkpointer=saver)\n"
             "saver = LeaseCheckpointSaver(store)",
         ),
+        ("random run ID", "command = {'threadId': chat, 'runId': str(uuid4())}"),
+        (
+            "random run ID",
+            "def test():\n    key = uuid.uuid4().hex\n    ag_ui_run_input(chat, runId=key)",
+        ),
+        (
+            "random run ID",
+            "def test():\n    run = uuid4()\n    post(url, json={**body, 'runId': str(run)})",
+        ),
+        ("random run ID", "body['runId'] = f'run-{uuid4()}'"),
     ],
 )
 def test_a_pattern_is_refused(rule: str, text: str) -> None:
@@ -390,6 +429,9 @@ def test_a_pattern_is_refused(rule: str, text: str) -> None:
         "graph = builder.compile(checkpointer=saver).bind(durability='sync')",
         "def test():\n    saver = InMemorySaver()\n    builder.compile(checkpointer=saver)\n"
         "    ProtectedCheckpointSaver(saver)",
+        "command = {'threadId': chat, 'runId': web_run_id(), 'messages': [{'id': str(uuid4())}]}",
+        "def test():\n    wait = uuid4()\n    body['runId'] = server_run_id('moldy-', wait)",
+        "def test():\n    run = uuid4()\n    get(url, params={'runId': str(run)})",
     ],
 )
 def test_the_way_to_write_it_instead_is_accepted(text: str) -> None:
@@ -400,3 +442,8 @@ def test_the_way_to_write_it_instead_is_accepted(text: str) -> None:
 def test_a_unit_test_may_set_short_limits_that_become_longer_by_themselves() -> None:
     text = "async def test():\n    await asyncio.wait_for(done.wait(), 1)\n    ready.wait(1)"
     assert list(short_limits(Source(text, postgres=False))) == [3]
+
+
+def test_a_unit_test_may_send_a_random_run_id() -> None:
+    text = "command = {'threadId': chat, 'runId': str(uuid4())}"
+    assert list(random_run_ids(Source(text, postgres=False))) == []

@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from fastapi.responses import StreamingResponse
@@ -37,6 +37,7 @@ from app.services import (
     conversation_stream_service,
 )
 from app.services.conversation_run_task_registry import RunTaskRegistry
+from tests.authz.g03_support import web_run_id
 from tests.authz.unit_scope_fixture import unit_context
 from tests.integration.ag_ui_legacy_child_graph import build_graph, config
 from tests.login_fixture import fixture_access, fixture_csrf
@@ -119,7 +120,7 @@ async def assert_standard_resume(
         app = create_app()
         app.dependency_overrides[get_db] = isolated_db
         csrf = fixture_csrf(case.user_id)
-        public_id = uuid4().hex
+        public_id = web_run_id()
         request = {
             "threadId": tid,
             "runId": public_id,
