@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.authz.conversation_run_scope import RunConversationTarget, RunExecutionTarget
 from app.chat_recovery.fence import fence_for_run
 from app.chat_recovery.receipts import ToolDispatch, ToolRecoveryBlocked, reserve_dispatch
+from app.models.conversation_run import ConversationRun
 from app.models.execution_contract import Continuation
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
@@ -122,3 +123,25 @@ async def test_browser_zone_is_pinned_on_acceptance(db, monkeypatch):
     assert request.timezone == "America/New_York"
     assert run.metadata_json
     assert run.metadata_json["basic_tools_v2"][2] == request.timezone
+
+
+async def test_a_run_that_no_browser_asked_for_keeps_the_zone_of_the_last_question(db):
+    db.info["browser_timezone"] = "America/New_York"
+    _, asked, _ = await start(db)
+    assert asked.agent_id
+    await transition_run(db, asked, "completed")
+    del db.info["browser_timezone"]
+    accepted = await admit_chat_execution(
+        db,
+        OwnedExecutionRequest(
+            conversation_id=asked.conversation_id,
+            root_agent_id=asked.agent_id,
+            context=CTX,
+            source="chat",
+            input_preview=None,
+            run_metadata={"inbox_source": "team_message"},
+        ),
+    )
+    started = await db.get_one(ConversationRun, accepted.run_id)
+    assert started.execution_contract_version == 1
+    assert started.metadata_json["basic_tools_v2"][2] == "America/New_York"

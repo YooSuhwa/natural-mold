@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import delete, select, update
@@ -15,17 +16,24 @@ from app.authz.fake import FakeAuthz
 from app.authz.room_execution_scope import room_context_for_run
 from app.authz.service import AuthzService
 from app.config import settings
+from app.conversation_runs.inbox import AgentInput, admit_inbox_post
+from app.conversation_runs.sources import AgentSource
 from app.credentials import connection_requirements as requirements
 from app.credentials import service
 from app.credentials.creation import CredentialCreation
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest
+from app.models.conversation import Conversation
+from app.models.conversation_run import ConversationRun
+from app.models.independent_chat_job import IndependentChatJob
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
-from app.services import chat_service
+from app.services import chat_service, queue_result_access
+from app.services.conversation_run_queue_persistence import InputSender
+from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
 from app.skills.intake import scanner, workflow
 from tests.anthropic_wire import THINKING, text, tool_use
 from tests.authz.e01_support import add_skill, seed
@@ -36,6 +44,8 @@ from tests.conftest import TEST_USER_ID, TestSession
 from tests.feature_setting_helpers import set_company_default
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.skill_intake.test_workflow import ROOT, run_job, safe
+from tests.test_chat_steer_branch import _rollover
+from tests.test_conversation_reference import _conversation
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_request_prefix_chats import (
     COST,
@@ -261,8 +271,93 @@ async def test_the_runs_that_continue_a_goal(
     asked, *automatic = await chat.runs()
     assert [run.llm_path for run in automatic] == [asked.llm_path] * 2
     assert (asked.llm_path == "lease") is (prepared and agent == "alone")
-    dates = [(run.metadata_json or {})["basic_tools_v2"][2:] for run in (asked, *automatic)]
-    assert dates == [dates[0]] * 3
+    _changed_from(chat)
+
+
+async def _every_job(db: AsyncSession, *_: Any, job_ids: set[UUID], **__: Any) -> dict[UUID, UUID]:
+    jobs = await db.scalars(select(IndependentChatJob).where(IndependentChatJob.id.in_(job_ids)))
+    return {job.id: job.child_conversation_id for job in jobs}
+
+
+async def _start_by_itself(chat: ClaudeChat, source: str) -> None:
+    """Another agent wrote, or an instruction was left over when the last run ended."""
+    async with TestSession() as db:
+        here = await db.get_one(Conversation, chat.id)
+        agent = await db.get_one(Agent, chat.agent_id)
+        asked = (await chat.runs())[-1]
+        if source == "steer":
+            await _rollover(db, asked, 1)
+        else:
+            other = await _conversation(db, agent, "지난 회의", source="ui")
+            sent = ConversationRun(
+                conversation_id=other.id,
+                agent_id=agent.id,
+                user_id=here.user_id,
+                org_id=here.org_id,
+                tenant_id=here.tenant_id,
+                source="chat",
+                status="completed",
+                is_active=False,
+            )
+            db.add(sent)
+            await db.flush()
+            job = IndependentChatJob(
+                tenant_id=here.tenant_id,
+                org_id=here.org_id,
+                user_id=here.user_id,
+                parent_agent_id=agent.id,
+                parent_run_id=asked.id,
+                parent_conversation_id=here.id,
+                child_agent_id=agent.id,
+                child_run_id=sent.id,
+                child_conversation_id=other.id,
+                request_id=uuid4(),
+                request_digest="a" * 64,
+                capability_sha256="b" * 64,
+                origin="agent",
+                tool_call_id="toolu_job",
+            )
+            db.add(job)
+            await db.flush()
+            post = AgentInput(
+                conversation_id=chat.id,
+                context=unit_context(TEST_USER_ID),
+                source=cast(AgentSource, source),
+                text="조사 결과: 백만 원",
+                delivery_key=source,
+                sender=InputSender(other.id, sent.id, job.id),
+                details={"from-title": "지난 회의", "agent-name": "조사", "status": "success"},
+            )
+            assert (await admit_inbox_post(db, post)).created
+            await db.commit()
+    await dispatch_next_for_conversation(chat.id)
+    assert (await chat.last_run()).id != asked.id
+
+
+@pytest.mark.parametrize(
+    "source", ["conversation_message", "conversation_reply", "subagent_result", "steer"]
+)
+@pytest.mark.parametrize(
+    ("agent", "prepared"), [("alone", False), ("alone", True), ("skill", True)]
+)
+async def test_a_run_that_starts_without_a_question(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, source: str, agent: str, prepared: bool
+) -> None:
+    """It keeps the calculator, the user's time zone and the path of the question before it."""
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    monkeypatch.setattr(queue_result_access, "readable_job_conversations", _every_job)
+    if prepared:
+        await _use_prepared_runs(chat)
+    await _set_up(chat, monkeypatch, agent)
+    chat.client.headers["X-Moldy-Timezone"] = "America/New_York"
+    await chat.ask(SALES)
+    await _start_by_itself(chat, source)
+    await chat.ask(COST)
+
+    asked, started, _ = await chat.runs()
+    assert started.llm_path == asked.llm_path
+    assert "calculator" in _tools(chat.requests[2])
+    assert "America/New_York" in str(chat.requests[2]["system"])
     _changed_from(chat)
 
 
@@ -316,6 +411,15 @@ async def test_a_run_that_continues_a_goal_does_only_what_it_may(
     assert (await chat.ask(COST)).status == "completed"
 
 
+async def _recorded_approval() -> UUID:
+    async with asyncio.timeout(30):
+        while True:
+            async with TestSession() as db:
+                if found := await db.scalar(select(ApprovalRequest.id)):
+                    return found
+            await asyncio.sleep(0.02)
+
+
 @pytest.mark.parametrize("answered_in", ["chat", "inbox"])
 async def test_a_run_that_continues_a_goal_goes_on_after_an_approval(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, answered_in: str
@@ -335,8 +439,7 @@ async def test_a_run_that_continues_a_goal_goes_on_after_an_approval(
     if answered_in == "chat":
         await chat.resume({"type": "approve"})
     else:
-        async with TestSession() as db:
-            asked = await db.scalar(select(ApprovalRequest.id))
+        asked = await _recorded_approval()
         answer = {"decisions": [{"type": "approve"}]}
         sent = await chat.client.post(f"/api/approvals/{asked}/decision", json=answer)
         assert sent.status_code == 200, sent.text

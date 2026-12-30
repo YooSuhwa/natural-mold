@@ -421,6 +421,21 @@ async def test_return_worker_delivery_has_matching_admission(db, ended, monkeypa
     assert start.await_args and "조사 자료" in str(start.await_args.kwargs["input_payload"])
 
 
+async def test_a_result_keeps_the_time_zone_of_the_last_question(db, ended):
+    ctx = unit_context(TEST_USER_ID)
+    asked = await db.get_one(ConversationRun, ended.parent_run_id)
+    dates = [*asked.metadata_json["basic_tools_v2"]]
+    dates[2] = "America/New_York"
+    asked.metadata_json = {**asked.metadata_json, "basic_tools_v2": dates}
+    receipt = await results.deliver_result(db, ended, ctx)
+    await db.commit()
+    assert receipt and receipt.input
+    claimed = await claim_next_input(db, conversation_id=ended.parent_conversation_id, context=ctx)
+    assert claimed and claimed.run.execution_contract_version == 1
+    assert claimed.run.metadata_json
+    assert claimed.run.metadata_json["basic_tools_v2"][2:] == ["America/New_York", True]
+
+
 async def test_result_has_no_dispatch_when_contract_disabled(db, ended, monkeypatch):
     ctx = unit_context(TEST_USER_ID)
     receipt = await results.deliver_result(db, ended, ctx)
