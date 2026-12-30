@@ -79,6 +79,7 @@ export interface MoldyAgUiAgentOptions {
   readonly onAccessConflict?: (errorCode: string, text?: string) => void
   readonly onMainConflict?: (text: string) => void
   readonly onMainBlocked?: (text: string, reason?: 'quota') => void
+  readonly onBranchConflict?: () => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: () => number | undefined
@@ -446,6 +447,9 @@ export class MoldyAgUiAgent extends HttpAgent {
             if (error.status === 429 && error.code === 'quota_exceeded')
               session.options.onMainBlocked?.(text, 'quota')
           }
+        }
+        if (command.forwardedProps?.moldy?.operation && error instanceof ApiError) {
+          if (error.status === 409) session.options.onBranchConflict?.()
         }
         announceLinkRequired(
           error,

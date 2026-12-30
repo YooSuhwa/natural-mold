@@ -5,7 +5,7 @@ from typing import Any, Final, Literal
 
 type WriteFailure = Literal["timeout", "disconnected", "unconfirmed", "not_started"]
 WRITE_NOTICE: Final = "요청이 처리됐을 수 있습니다. 다시 보내기 전에 결과를 확인해 주세요."
-NOT_STARTED_NOTICE: Final = "이번 답변에서는 쓸 수 없는 도구라 실행하지 않았습니다."
+NOT_STARTED_NOTICE: Final = "이번 답변에서는 쓸 수 없어 실행하지 않았습니다."
 
 
 def write_notice(outcome: WriteFailure) -> str:

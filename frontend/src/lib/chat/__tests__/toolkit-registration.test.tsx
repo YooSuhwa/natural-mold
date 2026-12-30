@@ -138,11 +138,11 @@ describe('assistant-ui toolkit registration', () => {
         toolkit={ALL_TOOLKIT}
         errorFlag
         writeFailure="not_started"
-        result="이번 답변에서는 쓸 수 없는 도구라 실행하지 않았습니다."
+        result="이번 답변에서는 쓸 수 없어 실행하지 않았습니다."
       />,
     )
     await userEvent.click(screen.getByText('실행 안 함'))
-    expect(screen.getByText('이번 답변에서는 쓸 수 없는 도구라 실행하지 않았어요.')).toBeVisible()
+    expect(screen.getByText('이번 답변에서는 쓸 수 없어 실행하지 않았어요.')).toBeVisible()
     for (const claim of ['완료', '실행 실패', '결과 미확인'])
       expect(screen.queryByText(claim)).not.toBeInTheDocument()
   })

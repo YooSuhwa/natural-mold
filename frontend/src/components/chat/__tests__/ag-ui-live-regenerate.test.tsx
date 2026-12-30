@@ -8,6 +8,7 @@ import {
   storedAnswerId,
   threadId,
 } from '../../../../tests/ag-ui/ordinary-chat-api'
+import { toast } from 'sonner'
 import { csrfStore } from '@/lib/auth/csrf'
 import { dispatchMoldyBranchSwitched } from '@/lib/chat/branch-switch-events'
 import { EvidenceConversation } from '../context/document-evidence'
@@ -142,3 +143,53 @@ it.each(['ready', 'missing its parent checkpoint', 'switched before confirmation
     }
   },
 )
+
+it('says why when the server no longer takes the branch', async () => {
+  csrfStore.set('synthetic-csrf')
+  const told = vi.spyOn(toast, 'message')
+  const api = installChatApi({ textOnly: true })
+  const serve = globalThis.fetch
+  let refused = 0
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+      .pathname
+    if (path.endsWith('/ag-ui/runs') && api.commands.length) {
+      refused += 1
+      return Response.json(
+        { error: { code: 'MOLDY_CONTEXT_CHANGED', message: '대화가 변경됐습니다.' } },
+        { status: 409 },
+      )
+    }
+    const response = await serve(input, init)
+    if (!api.commands.length || !path.endsWith('/ag-ui/snapshot')) return response
+    const snapshot: BranchSnapshot = await response.json()
+    for (const link of snapshot.messageLinks)
+      if (link.messageId === 'assistant-done') link.parentCheckpointId = 'checkpoint-before-answer'
+    return Response.json(snapshot)
+  })
+  render(
+    <AgUiRuntimeSection
+      agentId="synthetic-agent"
+      conversationId={threadId}
+      serverMessages={[]}
+      serverLatestRun={null}
+      onRuntimeStatusChange={vi.fn()}
+      onStreamEnd={vi.fn()}
+      threadProps={{ conversationId: threadId }}
+    />,
+  )
+  const user = userEvent.setup()
+  await user.type(await screen.findByRole('textbox'), question)
+  await user.click(screen.getByRole('button', { name: '전송' }))
+  expect(await screen.findByText(answer)).toBeVisible()
+  const reload = () => screen.getByRole('button', { name: '재생성' })
+  await waitFor(() => expect(reload()).toBeEnabled())
+  expect(told).not.toHaveBeenCalled()
+  await user.click(reload())
+  await waitFor(() =>
+    expect(told).toHaveBeenCalledExactlyOnceWith(
+      '대화가 바뀌어 요청을 처리하지 못했어요. 바뀐 대화를 확인해 주세요.',
+    ),
+  )
+  expect(refused).toBe(1)
+})

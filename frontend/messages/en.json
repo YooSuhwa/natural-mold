@@ -4203,6 +4203,7 @@
       "error": "Error",
       "canceling": "Canceling",
       "canceled": "Canceled",
+      "branchConflict": "The conversation changed, so your request wasn't processed. Check the updated conversation.",
       "partialOutput": "Saved partial response",
       "partialOutputLoading": "Loading the response…",
       "partialOutputUnavailable": "The saved response for this run is unavailable.",

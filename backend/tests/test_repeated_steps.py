@@ -14,7 +14,13 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
-from app.agent_runtime.moldy_refused_calls import NO_DRAFT, NO_PROPOSAL, RESULT_TURN
+from app.agent_runtime.moldy_refused_calls import (
+    _REASONS,
+    NO_DRAFT,
+    NO_PROPOSAL,
+    RESULT_TURN,
+    was_refused,
+)
 from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.runtime.repeated_steps import (
     _REFUSED_NOTICE,
@@ -253,6 +259,31 @@ REFUSALS = {
         for n in range(STOP_AT)
     ],
 }
+
+
+@pytest.mark.parametrize("reason", sorted(_REASONS))
+def test_a_refusal_is_told_by_its_failure_and_its_words(reason: str) -> None:
+    assert was_refused(ToolMessage(reason, tool_call_id="c", status="error"))
+    assert not was_refused(ToolMessage(reason, tool_call_id="c"))
+
+
+RAN: tuple[str, dict[str, Any], str] = ("ls", {"path": "/"}, "The folder does not exist.")
+
+
+@pytest.mark.parametrize(
+    ("steps", "refused"),
+    [("rrrrrarrr", True), ("aaaa", False), ("araara", False), ("rarrar", False)],
+)
+async def test_the_notice_fits_the_steps_that_repeat(steps: str, refused: bool) -> None:
+    """``r`` is a refused step and ``a`` one that ran."""
+    agent, model = _agent([AIMessage("done")])
+    turn: list[list[tuple[str, dict[str, Any], str]]] = [
+        [RAN if step == "a" else ("glob", {"n": n}, RESULT_TURN)] for n, step in enumerate(steps)
+    ]
+    await agent.ainvoke({"messages": _answered(*turn)})
+    [sent] = model.seen
+    assert sent[-1].name == NOTICE_NAME
+    assert (sent[-1].text == _REFUSED_NOTICE) is refused
 
 
 @pytest.mark.parametrize("steps", REFUSALS.values(), ids=REFUSALS)
