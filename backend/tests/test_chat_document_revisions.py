@@ -374,7 +374,7 @@ async def test_chat_resume_keeps_selected_document_scope_across_approvals(monkey
     ("status", "detail", "expected"),
     [
         (422, "CONVERSION_LOSS", "일치"),
-        (503, "DOCUMENT_ENGINE_INTERRUPTED", "변환기"),
+        (503, "DOCUMENT_ENGINE_INTERRUPTED", "변환 서비스"),
         (409, "SOURCE_CHANGED", "버전"),
         (404, "hidden other filename", "확인"),
     ],
