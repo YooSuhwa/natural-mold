@@ -202,6 +202,7 @@ def test_build_agent_calls_deep_agent(mock_create: MagicMock):
         "SummarizationMiddleware",
         "ModelRefusalMiddleware",
         "PatchToolCallsMiddleware",
+        "ChildFailureResult",
     ]
     filesystem = call["middleware"][0]
     assert tuple(tool.name for tool in filesystem.tools) == _MOLDY_FILESYSTEM_TOOL_NAMES
@@ -362,6 +363,7 @@ def test_build_agent_replaces_duplicate_compatibility_middleware_and_uses_child_
         "SummarizationMiddleware",
         "ModelRefusalMiddleware",
         "PatchToolCallsMiddleware",
+        "ChildFailureResult",
     ]
     assert call["middleware"][0].backend is backend
     assert call["middleware"][0]._permissions == parent_permissions
@@ -498,7 +500,11 @@ def test_build_agent_applies_stored_todo_policy_to_parent_and_children(
     call = mock_create.call_args.kwargs
     assert call["tools"] == [safe_tool]
     expected = [*expected_middleware_names, "SummarizationMiddleware", "ModelRefusalMiddleware"]
-    assert [item.name for item in call["middleware"]] == [*expected, "PatchToolCallsMiddleware"]
+    assert [item.name for item in call["middleware"]] == [
+        *expected,
+        "PatchToolCallsMiddleware",
+        "ChildFailureResult",
+    ]
     for child in call["subagents"]:
         assert [item.name for item in child["middleware"]] == expected
         assert [tool.name for tool in child["tools"]] == ["safe_search"]
@@ -549,6 +555,7 @@ def test_build_agent_preserves_nonstored_filesystem_manifest(
         "SummarizationMiddleware",
         "ModelRefusalMiddleware",
         "PatchToolCallsMiddleware",
+        "ChildFailureResult",
     ]
     assert [item.name for item in call["subagents"][0]["middleware"]] == [
         "FilesystemMiddleware",

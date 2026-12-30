@@ -47,7 +47,8 @@
       "SummarizationMiddleware",
       "HumanInTheLoopMiddleware",
       "ModelRefusalMiddleware",
-      "PatchToolCallsMiddleware"
+      "PatchToolCallsMiddleware",
+      "ChildFailureResult"
     ],
     "permissions": [
       {

@@ -207,8 +207,8 @@ async def _invoke_built_agent(
     try:
         with activation:
             result = await agent.ainvoke(graph_input, config=config)
-        if result.get("__interrupt__") and cfg.unattended_approval != "wait":
-            raise PublicRunError(UNANSWERED)
+            if result.get("__interrupt__") and cfg.unattended_approval != "wait":
+                raise PublicRunError(UNANSWERED)
     except asyncio.CancelledError:
         if ctx is not None and usage_sink:
             await stream_attr("hooks").run_post(

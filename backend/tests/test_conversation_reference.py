@@ -86,7 +86,9 @@ async def test_search_finds_only_my_ordinary_conversations_with_this_agent(
 ) -> None:
     agent = seeded.agent
     mine = await _conversation(db, agent, "분기 보고서 초안", age=1)
-    older = await _conversation(db, agent, "보고서 100% 완성본", age=3)
+    older = await _conversation(
+        db, agent, "보고서 100% 완성본", age=3, updated_at=datetime.now(UTC)
+    )
     other_agent = Agent(
         user_id=agent.user_id,
         name="Other",

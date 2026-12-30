@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-import httpx
+import httpx2
 import pytest
 
 from app.agent_runtime.openai_prompt_cache import (
@@ -26,7 +26,7 @@ from scripts.collect_prompt_cache import collect
 from scripts.compare_prompt_cache import compare
 from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
 
-type Requests = list[tuple[httpx.URL, dict[str, Any]]]
+type Requests = list[tuple[httpx2.URL, dict[str, Any]]]
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def requests(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
     captured: Requests = []
     omit = getattr(request, "param", None)
 
-    def respond(req: httpx.Request) -> httpx.Response:
+    def respond(req: httpx2.Request) -> httpx2.Response:
         body = json.loads(req.content)
         captured.append((req.url, body))
         if body.get("stream"):
@@ -65,14 +65,14 @@ def requests(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
                 headers["x-request-id"] = (
                     f"req-fixture-{1 if omit == 'duplicate_id' else len(captured)}"
                 )
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 headers=headers,
                 text="".join(f"data: {json.dumps(frame)}\n\n" for frame in frames)
                 + "data: [DONE]\n\n",
             )
         if req.url.path == "/v1/responses":
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 json={
                     "id": "resp_test",
@@ -93,7 +93,7 @@ def requests(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
                     "tool_choice": "auto",
                 },
             )
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "id": "chatcmpl-test",
@@ -119,10 +119,10 @@ def requests(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
             },
         )
 
-    async def isolated_async_send(_transport: Any, req: httpx.Request) -> httpx.Response:
+    async def isolated_async_send(_transport: Any, req: httpx2.Request) -> httpx2.Response:
         return respond(req)
 
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", isolated_async_send)
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", isolated_async_send)
     with one_wire_for_both_paths(monkeypatch, respond):
         yield captured
 

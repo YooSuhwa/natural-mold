@@ -14,7 +14,7 @@ from collections.abc import AsyncGenerator, Iterator
 from types import SimpleNamespace
 from typing import Any
 
-import httpx
+import httpx2
 import openai
 import pytest
 from httpx import AsyncClient, Response
@@ -222,7 +222,7 @@ async def test_a_failing_stream_ends_with_a_public_error_frame_and_logs_the_caus
         (OutputLimitError(), str(OutputLimitError())),
         (AppError("quota_exceeded", "사용 한도에 도달했습니다", 429), "사용 한도에 도달했습니다"),
         (
-            openai.APITimeoutError(httpx.Request("POST", "http://internal.example.test/v1")),
+            openai.APITimeoutError(httpx2.Request("POST", "http://internal.example.test/v1")),
             "모델 서버가 제때 응답하지 않았습니다. 잠시 후 다시 시도해 주세요.",
         ),
         (

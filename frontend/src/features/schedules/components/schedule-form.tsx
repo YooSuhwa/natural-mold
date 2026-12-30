@@ -29,6 +29,7 @@ import type { AgentTrigger, Conversation, TriggerCreateRequest } from '@/lib/typ
 import {
   DEFAULT_AUTO_PAUSE_AFTER_FAILURES,
   INTERVAL_OPTIONS,
+  STOP_CONDITION_MAX_LENGTH,
   WEEKDAY_CRON,
   WEEKDAY_KEYS,
   buildScheduleRequest,
@@ -174,7 +175,7 @@ function ConversationCombobox({
                       <span className="block truncate text-caption text-muted-foreground">
                         {conversation.unread_count > 0
                           ? t('unreadCount', { count: conversation.unread_count })
-                          : formatConversationDate(conversation.updated_at)}
+                          : formatConversationDate(conversation.last_activity_at)}
                       </span>
                     </span>
                     <CheckIcon
@@ -203,6 +204,7 @@ export function ScheduleForm({
 }: ScheduleFormProps) {
   const t = useTranslations('agent.schedule')
   const approvalPolicyLabelId = useId()
+  const stopConditionId = useId()
   const conversationsAgentId = agentId ?? trigger?.agent_id ?? ''
   const { data: conversations = [] } = useConversations(conversationsAgentId)
 
@@ -220,6 +222,7 @@ export function ScheduleForm({
   const [maxRunsLimited, setMaxRunsLimited] = useState(false)
   const [autoPauseEnabled, setAutoPauseEnabled] = useState(true)
   const [approvalPolicy, setApprovalPolicy] = useState<ApprovalPolicy>('inbox')
+  const [stopCondition, setStopCondition] = useState('')
 
   const typeOptions: { value: ScheduleType; label: string; icon: typeof ClockIcon }[] = [
     { value: 'minutes', label: t('types.minutes'), icon: TYPE_ICONS.minutes },
@@ -252,6 +255,7 @@ export function ScheduleForm({
       setMaxRunsLimited(!!trigger.max_runs)
       setAutoPauseEnabled(!!trigger.auto_pause_after_failures)
       setApprovalPolicy(trigger.approval_policy === 'blocked' ? 'blocked' : 'inbox')
+      setStopCondition(trigger.stop_condition ?? '')
     } else {
       setForm(getDefaultScheduleFormState())
       setScheduleName('')
@@ -264,6 +268,7 @@ export function ScheduleForm({
       setMaxRunsLimited(false)
       setAutoPauseEnabled(true)
       setApprovalPolicy('inbox')
+      setStopCondition('')
     }
   }, [trigger])
   /* eslint-enable react-hooks/set-state-in-effect */
@@ -337,6 +342,8 @@ export function ScheduleForm({
         maxRunsLimited,
         autoPauseEnabled,
         approvalPolicy,
+        stopCondition,
+        savedStopCondition: trigger ? (trigger.stop_condition ?? null) : undefined,
       },
     )
   }
@@ -607,6 +614,29 @@ export function ScheduleForm({
             />
             <p className="text-caption text-muted-foreground">{t('promptDefault')}</p>
           </div>
+
+          {form.type !== 'one_time' ? (
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium" htmlFor={stopConditionId}>
+                {t('labels.stopCondition')}
+              </label>
+              <Textarea
+                id={stopConditionId}
+                aria-describedby={`${stopConditionId}-hint`}
+                value={stopCondition}
+                onChange={(e) => setStopCondition(e.target.value)}
+                placeholder={t('placeholders.stopCondition')}
+                maxLength={STOP_CONDITION_MAX_LENGTH}
+                rows={2}
+              />
+              <p
+                id={`${stopConditionId}-hint`}
+                className="text-caption break-keep text-muted-foreground"
+              >
+                {t('stopCondition.hint', { max: STOP_CONDITION_MAX_LENGTH })}
+              </p>
+            </div>
+          ) : null}
 
           <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
             <div className="font-medium text-foreground">{t('resultStorage.title')}</div>

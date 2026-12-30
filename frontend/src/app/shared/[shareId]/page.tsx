@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { isPublicShareUnavailable, usePublicShare } from '@/lib/hooks/use-share'
-import { formatLongDate, formatMediumDate } from '@/lib/utils/format-relative-time'
+import { formatMediumDate, formatSessionTime } from '@/lib/utils/format-relative-time'
 import type { Message } from '@/lib/types'
 import type { SharedConversationView } from '@/lib/types/share'
 
@@ -136,9 +136,9 @@ function Hero({
 
   const t = useTranslations('sharedConversation')
   const readingMinutes = useReadingMinutes(visibleMessages)
-  const dateLabel = useMemo(
-    () => formatLongDate(data.conversation_created_at, locale),
-    [data.conversation_created_at, locale],
+  const sharedAt = useMemo(
+    () => formatSessionTime(data.shared_at, locale).long,
+    [data.shared_at, locale],
   )
 
   return (
@@ -152,7 +152,12 @@ function Hero({
         <AgentAvatar imageUrl={data.agent.image_url} name={data.agent.name} size="md" />
         <div className="min-w-0 text-left wrap-anywhere">
           <p className="text-sm font-semibold text-foreground">{data.agent.name}</p>
-          <p className="text-xs tracking-wide text-muted-foreground">{dateLabel}</p>
+          <p
+            className="text-xs tracking-wide text-muted-foreground"
+            data-slot="share-hero-shared-at"
+          >
+            {t('sharedAt', { date: sharedAt })}
+          </p>
         </div>
       </div>
 

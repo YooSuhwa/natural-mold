@@ -110,6 +110,7 @@ GET	/api/conversations/{conversation_id}/runs/{run_id}/steers	path.conversation_
 DELETE	/api/conversations/{conversation_id}/share	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/share	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/share	path.conversation_id	deny-room-id
+PUT	/api/conversations/{conversation_id}/share	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/side-chats	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/side-chats/save	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/steers	path.conversation_id	deny-room-id

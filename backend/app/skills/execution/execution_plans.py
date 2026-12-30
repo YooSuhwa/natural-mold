@@ -18,6 +18,7 @@ from app.chat_recovery.fence import RunFence, lock_run_fence
 from app.config import settings
 from app.guardrails.policy import resolve_tool_risk
 from app.marketplace import skill_execution_profiles as profiles
+from app.models.conversation_artifact import ConversationArtifact
 from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.organization import Tenant
 from app.models.skill_execution import SkillPlan, SkillPlanRun, SkillPolicySnapshot
@@ -281,12 +282,14 @@ async def resolve(
         "inspection_changed",
     )
     profile = await profiles.registered(db, skill, proof)
-    from app.skills.execution.skill_adapters import bundled_documents
+    from app.skills.execution.skill_adapters import bundled_documents, verified_document
 
     bundled = None if profile else await bundled_documents.resolve(slug, args["command"], tree)
     cmd = bundled or parse(args["command"])
     spec = profile.spec if profile else {}
     adapter = spec.get("adapter", "isolated_script")
+    if not profile and verified_document.handles(slug, cmd, tree):
+        adapter = "verified_document"
     require(not spec.get("hosts") and not spec.get("credential_bindings"))
     if desc.original_storage_path != desc.runtime_storage_path:
         await asyncio.to_thread(
@@ -298,6 +301,7 @@ async def resolve(
         require(spec.get("adapter_version") == 1 and spec.get("image_digest"))
     files = []
     image = None
+    draft_text = None
     output = "new_file"
     if adapter == "studio":
         require(
@@ -331,6 +335,24 @@ async def resolve(
         except ValueError as exc:
             raise ContractError("draft_incomplete") from exc
         engine = document_engine.image("diagram")
+    elif adapter == "verified_document":
+        checked = await verified_document.load(cmd, tree, ctx)
+        require(
+            await document_engine.available(checked.kind)
+            if action == "prepare"
+            else document_engine.enabled(checked.kind),
+            "engine_unavailable",
+        )
+        same_name = select(ConversationArtifact.id).filter_by(
+            **scope(fence), logical_path=checked.name
+        )
+        require(
+            not await db.scalar(same_name.where(ConversationArtifact.status != "deleted")),
+            "version_conflict",
+        )
+        engine = document_engine.image(checked.kind)
+        output = fingerprint(checked.name)
+        draft_text = checked.text
     elif adapter == "image":
         from app.skills.execution.skill_images import quote_image
 
@@ -376,6 +398,8 @@ async def resolve(
     }
     if bundled and (working_input := await bundled_documents.bind_input(cmd, ctx.output_dir)):
         data["working_input"] = working_input
+    if draft_text:
+        data["working_input"] = fingerprint(draft_text)
     if image:
         data["price"] = image.identity()
     return Target(

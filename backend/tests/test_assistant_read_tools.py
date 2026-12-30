@@ -426,6 +426,8 @@ async def test_get_cron_schedule(db: AsyncSession, patch_read_session):
         trigger_type="cron",
         schedule_config={"type": "cron", "expression": "30 * * * *"},
         input_message="상세 조회 테스트",
+        stop_condition="재고가 100개 이상이면",
+        stop_reason="재고가 132개입니다.",
         org_id=TEST_ORG_ID,
         tenant_id=TEST_TENANT_ID,
     )
@@ -443,6 +445,8 @@ async def test_get_cron_schedule(db: AsyncSession, patch_read_session):
     assert data["timezone"] == "Asia/Seoul"
     assert data["conversation_policy"] == "schedule_thread"
     assert data["auto_pause_after_failures"] is None
+    assert data["stop_condition"] == "재고가 100개 이상이면"
+    assert data["stop_reason"] == "재고가 132개입니다."
     assert "result_conversation_id" in data
 
 

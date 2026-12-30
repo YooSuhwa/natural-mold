@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Any
 
-import httpx
+import httpx2
 import openai
 import pytest
 from langchain.agents import create_agent
@@ -119,7 +119,7 @@ async def test_redirected_error_even_on_another_approved_origin_is_not_replayed(
     guard = endpoint()._lease_guard
     notes = Notes()
     guard = replace(guard, ledger=notes)
-    request = httpx.Request("POST", f"https://{BACKUP}/v1/chat/completions")
+    request = httpx2.Request("POST", f"https://{BACKUP}/v1/chat/completions")
 
     async def stream() -> AsyncIterator[Any]:
         raise openai.APIError(TIMEOUT, request, body=event(TIMEOUT)["error"])

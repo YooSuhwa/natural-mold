@@ -417,6 +417,9 @@ documents:
   - path: docs/design-docs/korean-pii-detector-benchmark.md
     lifecycle: generated-evidence
     status: generated
+  - path: docs/design-docs/langchain-openai-1.8-upgrade-evidence.md
+    lifecycle: generated-evidence
+    status: generated
   - path: docs/design-docs/langfuse-trace-debugger-plan.md
     lifecycle: active-plan
     status: active

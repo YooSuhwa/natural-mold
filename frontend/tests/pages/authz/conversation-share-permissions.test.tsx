@@ -10,6 +10,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/hooks/use-share', () => ({
   useActiveShare: () => mocks.active(),
   useCreateShare: () => ({ mutateAsync: mocks.create, isPending: false }),
+  useUpdateShare: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useRevokeShare: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 vi.mock('@/lib/hooks/use-organizations', () => ({

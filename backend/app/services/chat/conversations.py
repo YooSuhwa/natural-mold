@@ -121,7 +121,7 @@ async def list_conversations(
             Conversation.source == "ui",
             private_scope_predicate(Conversation, context),
         )
-        .order_by(Conversation.is_pinned.desc(), Conversation.updated_at.desc())
+        .order_by(Conversation.is_pinned.desc(), Conversation.last_activity_at.desc())
     )
     return list(result.scalars().all())
 

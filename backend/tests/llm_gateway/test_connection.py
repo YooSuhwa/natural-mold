@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import httpx
+import httpx2
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -200,9 +201,9 @@ async def test_failed_moderation_releases_its_reservation_and_only_the_next_requ
     monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
     replies = iter((200, 503, 200) if restore else (503, 200))
 
-    def reply(request: httpx.Request) -> httpx.Response:
+    def reply(request: httpx2.Request) -> httpx2.Response:
         assert str(request.url) == "https://api.openai.com/v1/moderations"
-        return httpx.Response(
+        return httpx2.Response(
             next(replies),
             json={
                 "id": "checked",
@@ -212,12 +213,11 @@ async def test_failed_moderation_releases_its_reservation_and_only_the_next_requ
             },
         )
 
-    wire = httpx.MockTransport(reply)
+    wire = httpx2.MockTransport(reply)
     monkeypatch.setattr(
-        outbound, "outbound_http_client", lambda **_kw: httpx.AsyncClient(transport=wire)
-    )
-    monkeypatch.setattr(
-        outbound, "outbound_sync_http_client", lambda **_kw: httpx.Client(transport=wire)
+        outbound,
+        "outbound_model_http_clients",
+        lambda **_kw: (httpx2.Client(transport=wire), httpx2.AsyncClient(transport=wire)),
     )
     clear_model_cache()
     try:

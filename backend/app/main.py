@@ -85,6 +85,11 @@ async def _lock_seed_catalog(db: AsyncSession) -> None:
 async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     enforce_production_safety(settings)
     await enforce_rls_role_safety(settings)
+    from app.observability.langsmith import configure_langsmith
+    from app.observability.otlp import check_destinations
+
+    configure_langsmith()
+    check_destinations()
 
     async with platform_session("seed.startup") as db:
         await _lock_seed_catalog(db)

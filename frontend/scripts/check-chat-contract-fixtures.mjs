@@ -63,6 +63,7 @@ test('rejects retired write methods while preserving transcript and branch reque
     scan({
       'src/app/chat/page.tsx': `
         import { Client } from '@langchain/langgraph-sdk'
+        import { AIMessage } from '@langchain/core/messages'
         fetch('/api/conversations/id/messages')
         fetch('/api/conversations/id/messages/switch-branch', { method: 'POST' })
         fetch('/api/conversations/id/messages', { method: 'POST' })
@@ -71,6 +72,7 @@ test('rejects retired write methods while preserving transcript and branch reque
       `,
     }),
     [
+      'legacy-package:src/app/chat/page.tsx:@langchain/core/messages',
       'legacy-package:src/app/chat/page.tsx:@langchain/langgraph-sdk',
       'legacy-runtime-selection:src/app/chat/page.tsx:NEXT_PUBLIC_CHAT_RUNTIME',
       'legacy-url:src/app/chat/page.tsx:/ag-ui-stream',

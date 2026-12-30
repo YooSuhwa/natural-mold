@@ -838,7 +838,7 @@ async def test_classifier_tracks_both_supported_transports_under_the_old_caller_
 ) -> None:
     import json
 
-    import httpx
+    import httpx2
 
     from app.config import settings
     from app.llm_authz.tokens import verify
@@ -871,11 +871,11 @@ async def test_classifier_tracks_both_supported_transports_under_the_old_caller_
         "app.services.run_model_routing.open_model_credential",
         AsyncMock(return_value=("fixture-model-key", None, selected)),
     )
-    wire: list[httpx.Request] = []
+    wire: list[httpx2.Request] = []
 
-    def reply(request: httpx.Request) -> httpx.Response:
+    def reply(request: httpx2.Request) -> httpx2.Response:
         wire.append(request)
-        return httpx.Response(200, json=ANSWERS["openai"]("light"))
+        return httpx2.Response(200, json=ANSWERS["openai"]("light"))
 
     async def classify() -> Choice:
         return await ask_classifier(

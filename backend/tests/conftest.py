@@ -12,6 +12,7 @@ from importlib import import_module
 import pytest
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
+from langgraph.checkpoint.memory import InMemorySaver
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -632,3 +633,13 @@ async def legacy_skill_policy(request: pytest.FixtureRequest) -> bool:
         }
         await session.commit()
     return True
+
+
+@pytest.fixture
+def share_saver(monkeypatch: pytest.MonkeyPatch) -> InMemorySaver:
+    """A share link pins a saved state, and the app of a unit test has nowhere to save one."""
+    from app.agent_runtime import checkpointer
+
+    saver = InMemorySaver()
+    monkeypatch.setattr(checkpointer, "get_checkpointer", lambda: saver)
+    return saver

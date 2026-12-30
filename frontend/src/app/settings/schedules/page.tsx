@@ -27,6 +27,7 @@ import { useScheduleSummary } from '@/features/schedules/lib/use-schedule-summar
 import { scheduleInstant } from '@/features/schedules/lib/schedule-form-state'
 import { ScheduleDialog } from '@/features/schedules/components/schedule-dialog'
 import { ScheduleRunList } from '@/features/schedules/components/schedule-run-list'
+import { ScheduleStopCondition } from '@/features/schedules/components/stop-condition'
 import { TriggerFailure } from '@/features/schedules/components/trigger-stop-reason'
 import {
   Select,
@@ -283,7 +284,8 @@ export default function SchedulesPage() {
                             )}
                             {trigger.input_message}
                           </div>
-                          <div className="mt-1 max-w-xs empty:hidden">
+                          <div className="mt-1 max-w-xs space-y-1 empty:hidden">
+                            <ScheduleStopCondition trigger={trigger} />
                             <TriggerFailure error={trigger.last_error} />
                           </div>
                         </td>

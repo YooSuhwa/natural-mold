@@ -114,6 +114,15 @@ async def _ensure_under_schedule_limit(db: AsyncSession, context: OrgContext) ->
         raise ValueError(LIMIT_MESSAGE)
 
 
+def _stop_condition(value: str | None, trigger_type: str) -> str | None:
+    from app.agent_runtime.schedule_stop import normalize
+
+    condition = normalize(value)
+    if condition is not None and trigger_type == "one_time":
+        raise ValueError("a one-time schedule cannot have a stop condition")
+    return condition
+
+
 async def create_trigger(
     db: AsyncSession,
     agent_id: uuid.UUID,
@@ -157,6 +166,7 @@ async def create_trigger(
             "auto_pause_after_failures",
         ),
         approval_policy=data.approval_policy,
+        stop_condition=_stop_condition(data.stop_condition, data.trigger_type),
     )
     db.add(trigger)
     await db.commit()
@@ -235,6 +245,13 @@ async def update_trigger(
         )
     if data.approval_policy is not None:
         trigger.approval_policy = data.approval_policy
+    if "stop_condition" in provided_fields:
+        trigger.stop_condition = _stop_condition(data.stop_condition, trigger.trigger_type)
+        trigger.stop_reason = None
+    elif trigger.trigger_type == "one_time":
+        trigger.stop_condition = None
+    if data.status == "active":
+        trigger.stop_reason = None
 
     await db.commit()
     await db.refresh(trigger)

@@ -204,23 +204,25 @@ async def test_missing_usage_is_visible_and_not_retried(db: AsyncSession, follow
     "header", ["NaN", "Infinity", "-1", "99999999999", "invalid", "1e333333333"]
 )
 async def test_gateway_rejects_invalid_costs(header: str):
-    import httpx
+    import httpx2
 
     from app.agent_runtime.gateway_cost import capture_gateway_cost, observe_gateway_cost
 
     with capture_gateway_cost() as receipt:
-        await observe_gateway_cost(httpx.Response(200, headers={"x-litellm-response-cost": header}))
+        await observe_gateway_cost(
+            httpx2.Response(200, headers={"x-litellm-response-cost": header})
+        )
         assert receipt.cost is None
 
 
 async def test_header_fallback_is_isolated_and_never_billed_twice(db: AsyncSession, followup):
-    import httpx
+    import httpx2
 
     from app.agent_runtime.gateway_cost import capture_gateway_cost, observe_gateway_cost
 
     async def report(*args):
         await observe_gateway_cost(
-            httpx.Response(200, headers={"x-litellm-response-cost": "0.00018075"})
+            httpx2.Response(200, headers={"x-litellm-response-cost": "0.00018075"})
         )
         return followup.invoke.return_value
 
@@ -356,7 +358,7 @@ async def test_gateway_suggestion_waits_for_a_completed_authorized_turn(
 async def test_gateway_revocation_hides_the_returned_suggestion_but_settles_usage(
     db: AsyncSession, gateway_followup, monkeypatch: pytest.MonkeyPatch
 ):
-    import httpx
+    import httpx2
 
     from app.agent_runtime import lease_owned_model_client
     from app.models.execution_contract import Attempt, Reservation
@@ -364,11 +366,11 @@ async def test_gateway_revocation_hides_the_returned_suggestion_but_settles_usag
 
     case = gateway_followup
 
-    async def revoked(request: httpx.Request) -> httpx.Response:
+    async def revoked(request: httpx2.Request) -> httpx2.Response:
         member = await db.get_one(OrganizationMember, (case.run.org_id, TEST_USER_ID))
         await db.delete(member)
         await db.commit()
-        return case.wire.answer(httpx)(request)
+        return case.wire.answer(httpx2)(request)
 
     monkeypatch.setattr(
         lease_owned_model_client, "_new_async_transport", lambda lib: lib.MockTransport(revoked)
@@ -391,13 +393,13 @@ async def test_gateway_incomplete_suggestion_does_not_reopen_or_charge_an_answer
 ):
     import asyncio
 
-    import httpx
+    import httpx2
 
     from app.models.execution_contract import Attempt, Reservation
 
     case = gateway_followup
     case.wire.script = [
-        {"timeout": httpx.ReadTimeout, "cancelled": "도중 취소", "server": 503}[reason],
+        {"timeout": httpx2.ReadTimeout, "cancelled": "도중 취소", "server": 503}[reason],
         "다시 보내면 안 되는 응답",
     ]
     if reason == "cancelled":
@@ -405,8 +407,8 @@ async def test_gateway_incomplete_suggestion_does_not_reopen_or_charge_an_answer
 
         dispatched = asyncio.Event()
 
-        async def pending(request: httpx.Request) -> httpx.Response:
-            reply = case.wire.answer(httpx)(request)
+        async def pending(request: httpx2.Request) -> httpx2.Response:
+            reply = case.wire.answer(httpx2)(request)
             dispatched.set()
             await asyncio.Event().wait()
             return reply

@@ -135,6 +135,7 @@ async def test_assistant_delegation_writer_denies_archived_child_before_link(
     )
 
 
+@pytest.mark.usefixtures("share_saver")
 async def test_share_cache_rechecks_archived_agent_before_cached_snapshot_use(
     secondary_fence_case: SecondaryFenceCase,
     raw_client: AsyncClient,
@@ -170,7 +171,7 @@ async def test_share_cache_rechecks_archived_agent_before_cached_snapshot_use(
     )
     control = await raw_client.get(f"/api/shares/{link.share_token}")
     assert control.status_code == 200, control.text
-    assert share_cache.get_snapshot(link.share_token, conversation.active_branch_checkpoint_id)
+    assert share_cache.get_snapshot(link.share_token, link.edition)
 
     agent.archived_at = datetime.now(UTC).replace(tzinfo=None)
     agent.archived_by = case.private_scopes.first.user_id

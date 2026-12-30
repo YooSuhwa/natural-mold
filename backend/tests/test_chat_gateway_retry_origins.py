@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Literal
 
-import httpx
+import httpx2
 import openai
 import pytest
 from aiohttp import web
@@ -75,15 +75,15 @@ async def gateways(
 ) -> AsyncIterator[tuple[Gateway, Gateway]]:
     async with _serve() as a, _serve() as b:
         permitted = {a.origin, b.origin}
-        request_impl = httpx.AsyncHTTPTransport.handle_async_request
+        request_impl = httpx2.AsyncHTTPTransport.handle_async_request
 
         async def loopback_only(
-            transport: httpx.AsyncHTTPTransport, request: httpx.Request
-        ) -> httpx.Response:
+            transport: httpx2.AsyncHTTPTransport, request: httpx2.Request
+        ) -> httpx2.Response:
             assert f"{request.url.scheme}://{request.url.netloc.decode()}" in permitted
             return await request_impl(transport, request)
 
-        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", loopback_only)
+        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", loopback_only)
         monkeypatch.setattr(settings, "chat_stream_retry_providers", {"openai_compatible"})
         monkeypatch.setattr(
             settings, "chat_stream_retry_origins", {"openai_compatible": [a.origin]}
@@ -93,13 +93,12 @@ async def gateways(
         monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", InMemorySaver)
         monkeypatch.setattr(model_provider_builders, "_MODEL_CACHE", OrderedDict())
         monkeypatch.setenv("OPENAI_BASE_URL", f"{a.origin}/v1")
-        with httpx.Client(trust_env=False) as sync_client:
-            async with httpx.AsyncClient(trust_env=False, follow_redirects=True) as async_client:
+        with httpx2.Client(trust_env=False) as sync_client:
+            async with httpx2.AsyncClient(trust_env=False, follow_redirects=True) as async_client:
                 monkeypatch.setattr(
-                    model_provider_builders, "outbound_http_client", lambda **_: async_client
-                )
-                monkeypatch.setattr(
-                    model_provider_builders, "outbound_sync_http_client", lambda **_: sync_client
+                    model_provider_builders,
+                    "outbound_model_http_clients",
+                    lambda **_: (sync_client, async_client),
                 )
                 monkeypatch.setattr(
                     lease_owned_model_client,
@@ -199,7 +198,7 @@ def test_missing_origin_never_falls_back_to_other_classifier(
     monkeypatch.setattr(settings, "chat_stream_retry_origins", {"openai_compatible": [origin]})
     url = "/v1/chat/completions" if missing == "request" else f"{origin}/v1/chat/completions"
     exc = openai.APIError(
-        TIMEOUT, httpx.Request("POST", url), body={"message": TIMEOUT, "type": "openai_error"}
+        TIMEOUT, httpx2.Request("POST", url), body={"message": TIMEOUT, "type": "openai_error"}
     )
     assert not stream_error_retryable(
         exc,

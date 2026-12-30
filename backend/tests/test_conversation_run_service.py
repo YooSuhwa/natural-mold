@@ -294,6 +294,7 @@ async def test_personal_completion_signal(db: AsyncSession, status, source, expe
     if not expected:
         return
     assert conv.last_unread_at == run.completed_at
+    assert conv.last_activity_at.replace(tzinfo=None) == run.completed_at
     rows, _, _ = await list_global_conversations_page(db, context, limit=5, unread_only=True)
     assert [r.id for r in rows] == [conv.id]
     await mark_conversation_read(db, conv.id, context)

@@ -1,10 +1,8 @@
 'use client'
 
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
-import type { AnyStream } from '@langchain/react'
-import { SubagentRuntimeProvider } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 import { useAuiState } from '@assistant-ui/react'
 import { TeamMessages } from './team-messages'
 import { SubagentTeamStrip } from './subagent-team-strip'
@@ -39,30 +37,5 @@ export function DelegatedChildTasks({ conversationId }: { readonly conversationI
         </Button>
       )}
     </>
-  )
-}
-
-interface ScopedRuntimeProps {
-  readonly conversationId?: string
-  readonly stream?: AnyStream | null
-  readonly children: ReactNode
-}
-
-export function ScopedSubagentRuntimeProvider(props: ScopedRuntimeProps) {
-  if (!props.conversationId)
-    return <SubagentRuntimeProvider>{props.children}</SubagentRuntimeProvider>
-  return <KnownConversationRuntime {...props} conversationId={props.conversationId} />
-}
-
-function KnownConversationRuntime({
-  conversationId,
-  stream,
-  children,
-}: ScopedRuntimeProps & { conversationId: string }) {
-  const { allowLegacyDetails } = useChildTasks(conversationId)
-  return (
-    <SubagentRuntimeProvider stream={allowLegacyDetails ? stream : null}>
-      {children}
-    </SubagentRuntimeProvider>
   )
 }

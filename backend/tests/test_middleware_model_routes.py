@@ -17,7 +17,7 @@ import contextlib
 import gc
 import sys
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -131,7 +131,7 @@ async def _prepare(cfg: AgentConfig) -> None:
 def _wire(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """Every provider SDK's async transport answers 401 here, keeping each request.
 
-    The OpenAI family sends through ``httpx``; the Anthropic SDK through ``httpx2``.
+    Google's SDK sends through ``httpx``; the OpenAI and Anthropic SDKs through ``httpx2``.
     """
     seen: list[Any] = []
     for http in (httpx, httpx2):
@@ -387,11 +387,11 @@ def _moderation_run(cfg: AgentConfig) -> Any:
     return middleware
 
 
-class _OpenAI(httpx.MockTransport):
+class _OpenAI(httpx2.MockTransport):
     """An in-memory OpenAI that flags nothing; notes the loop each async pool closes on."""
 
     def __init__(self) -> None:
-        super().__init__(lambda _request: httpx.Response(200, json=NOTHING_FLAGGED))
+        super().__init__(lambda _request: httpx2.Response(200, json=NOTHING_FLAGGED))
         self.closed_on: list[asyncio.AbstractEventLoop] = []
 
     async def aclose(self) -> None:
@@ -404,15 +404,12 @@ def _moderation_wire(monkeypatch: pytest.MonkeyPatch) -> tuple[_OpenAI, list[Any
     wire = _OpenAI()
     pools: list[Any] = []
 
-    def on_wire(cls: type[Any]) -> Callable[..., Any]:
-        def build(**_kw: Any) -> Any:
-            pools.append(cls(transport=wire))
-            return pools[-1]
+    def on_wire(**_kw: Any) -> tuple[httpx2.Client, httpx2.AsyncClient]:
+        pair = httpx2.Client(transport=wire), httpx2.AsyncClient(transport=wire)
+        pools.extend(pair)
+        return pair
 
-        return build
-
-    monkeypatch.setattr(outbound, "outbound_sync_http_client", on_wire(httpx.Client))
-    monkeypatch.setattr(outbound, "outbound_http_client", on_wire(httpx.AsyncClient))
+    monkeypatch.setattr(outbound, "outbound_model_http_clients", on_wire)
     return wire, pools
 
 

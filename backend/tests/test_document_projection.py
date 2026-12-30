@@ -10,6 +10,8 @@ from tests.conftest import TestSession
 from tests.integration._seed import seed_conversation_with_agent
 from tests.test_share_artifacts_router import _create_artifact, _stub_public_share_messages
 
+pytestmark = pytest.mark.usefixtures("share_saver")
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("view", ["public", "card", "legacy", "predates_file"])
@@ -36,6 +38,9 @@ async def test_share(view, client, raw_client, tmp_path, monkeypatch):
                 .where(ShareLink.share_token == token)
                 .values(
                     artifact_versions=null(),
+                    checkpoint_id=null(),
+                    snapshot_title=null(),
+                    snapshot_at=null(),
                     created_at=published - timedelta(days=1)
                     if view == "predates_file"
                     else published,

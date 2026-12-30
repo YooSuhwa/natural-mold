@@ -121,7 +121,8 @@ async def test_skill_builder_bindings_preserve_profile_and_security_policy(
     assert components.model is model
     assert components.backend is backend
     *middleware, partial = components.middleware
-    assert middleware == ["reliability", "provider"]
+    assert middleware[0].name == "RepeatedStepsGuard"
+    assert middleware[1:] == ["reliability", "provider"]
     assert isinstance(partial, PartialStreamMiddleware)
     assert [tool.name for tool in components.tools] == [
         "test_skill_draft",

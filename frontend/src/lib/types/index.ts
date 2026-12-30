@@ -281,6 +281,7 @@ export interface Conversation {
   last_read_at: string | null
   last_unread_at: string | null
   last_activity_source: string
+  last_activity_at: string
   created_at: string
   updated_at: string
   active_run?: ConversationRun | null
@@ -726,6 +727,8 @@ export interface AgentTrigger {
   end_at: string | null
   auto_pause_after_failures: number | null
   approval_policy: 'inbox' | 'blocked'
+  stop_condition?: string | null
+  stop_reason?: string | null
   created_at: string
   updated_at: string
   agent_name?: string | null
@@ -745,6 +748,7 @@ export interface TriggerCreateRequest {
   end_at?: string | null
   auto_pause_after_failures?: number | null
   approval_policy?: 'inbox' | 'blocked'
+  stop_condition?: string | null
 }
 
 export interface TriggerUpdateRequest {
@@ -760,6 +764,7 @@ export interface TriggerUpdateRequest {
   end_at?: string | null
   auto_pause_after_failures?: number | null
   approval_policy?: 'inbox' | 'blocked'
+  stop_condition?: string | null
 }
 
 export interface TriggerRun {
@@ -781,6 +786,8 @@ export interface TriggerRun {
   input_message: string
   error_message: string | null
   output_preview: string | null
+  stop_condition?: string | null
+  stop_reason?: string | null
   duration_ms: number | null
   thread_id: string | null
   checkpoint_id: string | null

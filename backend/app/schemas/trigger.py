@@ -23,6 +23,7 @@ class TriggerCreate(BaseModel):
     end_at: datetime | None = None
     auto_pause_after_failures: int | None = 10
     approval_policy: Literal["inbox", "blocked"] = "inbox"
+    stop_condition: str | None = None
 
 
 class TriggerUpdate(BaseModel):
@@ -38,6 +39,7 @@ class TriggerUpdate(BaseModel):
     end_at: datetime | None = None
     auto_pause_after_failures: int | None = None
     approval_policy: Literal["inbox", "blocked"] | None = None
+    stop_condition: str | None = None
 
 
 class TriggerResponse(BaseModel):
@@ -62,6 +64,8 @@ class TriggerResponse(BaseModel):
     end_at: datetime | None
     auto_pause_after_failures: int | None
     approval_policy: str = "inbox"
+    stop_condition: str | None = None
+    stop_reason: str | None = None
     created_at: datetime
     updated_at: datetime
     agent_name: str | None = None
@@ -85,6 +89,8 @@ class TriggerRunResponse(BaseModel):
     error_message: PublicTriggerError
     reason_code: str | None = None
     output_preview: str | None
+    stop_condition: str | None = None
+    stop_reason: str | None = None
     duration_ms: int | None
     thread_id: str | None
     checkpoint_id: str | None

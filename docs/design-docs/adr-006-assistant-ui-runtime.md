@@ -178,7 +178,7 @@ NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 E2E_TEST_HELPERS_ENABLED=true RATE_LIMIT_E
 
 ## 마지막 입력의 점유율과 누적 비용
 
-컨텍스트 게이지에는 마지막 응답을 만들 때의 입력 토큰 수를 사용한다. 세션 누계에는 앞선 실행과 출력 토큰도 들어 있어 현재 점유율을 과장한다. 공급자가 반환한 사용량을 우선하고 빠진 비용·소요 시간은 보강된 사용량 기록에서 읽는다. 개별 메시지 비용을 계산할 수 없는 이력 조회에서도 대화 합계가 있으면 그 값을 누적 비용으로 표시한다. [사용량 병합 검증](../../frontend/src/lib/chat/langgraph-runtime/__tests__/usage-timing-flow.test.ts) · [최근 응답 사용량 상태](../../frontend/src/lib/stores/chat-store.ts) · [대화 비용 합계](../../frontend/src/lib/types/index.ts)
+컨텍스트 게이지에는 마지막 응답을 만들 때의 입력 토큰 수를 사용한다. 세션 누계에는 앞선 실행과 출력 토큰도 들어 있어 현재 점유율을 과장한다. 실행 중에 받은 사용량을 우선하고, 화면을 다시 열면 저장된 사용량을 읽는다. 개별 메시지 비용을 계산할 수 없는 이력 조회에서도 대화 합계가 있으면 그 값을 누적 비용으로 표시한다. [사용량 표시 검증](../../frontend/src/lib/ag-ui/__tests__/activity-projection.test.ts) · [최근 응답 사용량 상태](../../frontend/src/lib/stores/chat-store.ts) · [대화 비용 합계](../../frontend/src/lib/types/index.ts)
 
 ## 실행 중인 메시지의 로딩 표시
 
