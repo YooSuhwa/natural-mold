@@ -50,7 +50,9 @@ logger = logging.getLogger(__name__)
 GOAL_INPUT_SOURCE = "goal_followup"
 ATTEMPT_KEY = "goal_attempt_id"
 INPUT_KEY = "goal_followup_input_id"
-GOAL_CONTINUE = "대화 목표를 이어서 진행하세요. 읽기와 이 대화의 파일 저장만 할 수 있습니다."
+GOAL_CONTINUE = (
+    "대화 목표를 이어서 진행하세요. 이번 차례에는 읽기와 이 대화의 파일 저장만 할 수 있습니다."
+)
 
 
 def _goal_context(goal: ConversationGoal) -> str:
