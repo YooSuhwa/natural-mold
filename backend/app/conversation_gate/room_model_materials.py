@@ -80,7 +80,7 @@ async def _sizes(
 
 
 def _other_rules(current: GatePolicy, pinned: GatePolicy) -> bool:
-    """A change of other company settings leaves the kept files where they are."""
+    """A change of other company settings leaves the files where they are."""
     from app.conversation_gate.room_delivery import room_policy_semantic_digest
 
     return room_policy_semantic_digest(current) != room_policy_semantic_digest(pinned)
@@ -148,7 +148,7 @@ async def room_materials(
         placed = _first_sent([*turns, (None, versions)], sizes, _kept_bytes(request))
         if placed:
             current = await read_room_text_policy(db, room.tenant_id)
-            if (current.version != policy.version) if versions else _other_rules(current, policy):
+            if _other_rules(current, policy):
                 raise GateRejected(GateReason.STALE_POLICY)
             policy = current
         for version_id in sorted(placed):

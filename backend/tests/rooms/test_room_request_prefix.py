@@ -432,12 +432,14 @@ async def test_a_change_on_the_way_ends_the_work_only_when_the_question_needs_th
     assert changed and _files(work)[1:] == ([] if needed else left)
 
 
-async def test_a_kept_file_stays_when_the_company_changes_other_settings_meanwhile(
-    busy: RoomWork, shelf: Shelf
+@pytest.mark.parametrize("needed", [False, True])
+async def test_a_file_stays_when_the_company_changes_other_settings_meanwhile(
+    busy: RoomWork, shelf: Shelf, needed: bool
 ) -> None:
     await busy.instruct("Follow the rules.", fileVersionIds=[await shelf.add("rules")])
     attempt = await busy.ask("Summarize the draft")
-    await busy.instruct("Be brief.", fileVersionIds=[])
+    if not needed:
+        await busy.instruct("Be brief.", fileVersionIds=[])
     plan = {"todos": [{"content": "Check the numbers", "status": "in_progress"}]}
     busy.wire.script = [[THINKING, tool_use("write_todos", plan)], [text("완성")]]
     busy.wire.meanwhile = {1: lambda: _change_settings(busy)}
