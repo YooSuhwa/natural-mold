@@ -12,6 +12,7 @@ from collections.abc import Collection, Sequence
 
 from ko_pii.core.types import DetectionResult
 from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME
+from ko_pii.dictionaries.surnames import surname_prefix_len
 from ko_pii.dictionaries.titles import is_title
 
 WORK_NOUNS = frozenset(
@@ -47,14 +48,21 @@ WORK_NOUNS = frozenset(
         "한도",
         "형식",
         "모델",
+        "매출표",
+        "기준일",
     }
 )
 
-_TAIL = r"의|에(?:서|는|도|만)?|에서(?:는|도|만|의)|도|만|까지|부터|마다|별(?:로)?|보다|처럼"
+_TAIL = r"의|도|만|까지|부터|보다|처럼"
 _CLOSED_TAIL = re.compile(rf"(?:은|이|을|과|(?:으)?로|이(?:며|고|면|나|지만|라서|라면)|{_TAIL})?")
 _OPEN_TAIL = re.compile(rf"(?:는|가|를|와|로|며|고|면|나|지만|라서|라면|{_TAIL})?")
 _SUBJECT = ("은", "이", "가", "는")
 _HANGUL_RUN = re.compile(r"[가-힣]*")
+
+_NEVER_A_NAME = re.compile(r"별(?:로|의)?|마다|에(?:서|는|도|만)?|에서(?:는|도|만|의)")
+_SPACED_SURNAME = re.compile(r"(?<![가-힣A-Za-z0-9])([가-힣])[ \t]+\Z")
+_DETERMINERS = frozenset("이전한매당제두내위")
+_DETERMINED = ("현 분기", "현 반기", "표 형식")
 
 _NAME_LABEL = r"(?:이[ \t]?름|성[ \t]?명|성함|실명)(?:은|는|이|가)?[ \t]*(?:[:：=]\s*)?"
 _THING_LABEL = re.compile(
@@ -74,7 +82,6 @@ _NAMED_BEFORE = re.compile(
     rf"(?:{_NAME_LABEL}|(?:{_ROLE})(?:[ \t]*[:：=(]\s*|(?:으?로)?[ \t]+)"
     r"|(?<!\S)@|\d:\d\d[ \t]+)[\"'“‘(]?\Z"
 )
-_TOPIC_BEFORE = re.compile(rf"(?:{_ROLE})[은는이가][ \t]+[\"'“‘(]?\Z")
 _ITEM_START = re.compile(
     r"(?m)(?:\A|[\n\t|,、·/;:：(\[\"'“‘]|^[ \t]*(?:[-*•]|\d{1,3}[.)]))[ \t]*\Z"
 )
@@ -138,6 +145,17 @@ def _near_a_name(text: str, start: int, end: int, people: Collection[int]) -> bo
     )
 
 
+def _surname_before(text: str, left: int, start: int, end: int) -> bool:
+    """Whether a surname stands apart from the name: ``박 형식이``, but not ``이 형식이``."""
+    surname = _SPACED_SURNAME.search(text, left, start)
+    return bool(
+        surname
+        and surname[1] not in _DETERMINERS
+        and surname_prefix_len(surname[1])
+        and f"{surname[1]} {text[start:end]}" not in _DETERMINED
+    )
+
+
 def is_work_noun(
     text: str, start: int, end: int, people: Collection[int] = (), values: Collection[int] = ()
 ) -> bool:
@@ -148,6 +166,8 @@ def is_work_noun(
     """
     run = _HANGUL_RUN.match(text, end)
     tail = run[0] if run else ""
+    if _NEVER_A_NAME.fullmatch(tail):
+        return True
     stop, left = end + len(tail), max(0, start - 24)
     if _THING_LABEL.search(text, left, start):
         return not tail
@@ -156,6 +176,7 @@ def is_work_noun(
         return False
     if (
         _NAMED_BEFORE.search(text, left, start)
+        or _surname_before(text, left, start, end)
         or _title_before(_LAST_WORD.search(text, left, start))
         or _near_a_name(text, start, end, people)
         or _MAIL_BEFORE.search(text, max(0, start - 64), start)
@@ -184,10 +205,7 @@ def is_work_noun(
         return False
     if tail:
         return _CLAUSE.match(text, stop) is not None
-    return not (
-        _ITEM_END.match(text, stop)
-        and (_ITEM_START.search(text, left, start) or _TOPIC_BEFORE.search(text, left, start))
-    )
+    return not (_ITEM_END.match(text, stop) and _ITEM_START.search(text, left, start))
 
 
 def work_noun_spans(text: str, results: Sequence[DetectionResult]) -> set[tuple[int, int]]:
