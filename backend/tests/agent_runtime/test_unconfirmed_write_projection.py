@@ -26,7 +26,9 @@ from app.agent_runtime.langgraph_protocol_adapter import (
 from app.agent_runtime.legacy_event_projection import project_protocol_event_to_legacy
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
 from app.agent_runtime.protocol_events import StoredProtocolEvent
+from app.agent_runtime.protocol_redaction import REDACTED_MEMORY_FIELD
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN, http_answer_failed, http_call_failed
+from app.agent_runtime.write_failure import NOT_STARTED_NOTICE, WriteFailureText
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import RunFence, run_fence_scope
 from app.chat_recovery.receipts import ToolRecoveryBlocked
@@ -53,11 +55,16 @@ class _Errors(AsyncCallbackHandler):
 
 
 def _project(
-    message: str, *, paired: bool = False, as_message: bool = False, **extra: Any
+    message: str,
+    *,
+    tool: str = "apply",
+    paired: bool = False,
+    as_message: bool = False,
+    **extra: Any,
 ) -> dict[str, Any]:
     first = PublicToolCalls("first", lambda *_: True)
     first.message(
-        {"type": "ai", "tool_calls": [{"id": "original", "name": "apply", "args": {}}]},
+        {"type": "ai", "tool_calls": [{"id": "original", "name": tool, "args": {}}]},
         owner=None,
         parent_id="pending",
         event_id="proposal",
@@ -189,6 +196,21 @@ def test_plain_messages_and_caller_fields_cannot_classify_a_write(
             metadata={"moldy": {"isError": True, "writeFailure": "timeout"}},
         )
         assert frame["content"] == PUBLIC_TOOL_FAILURE
+        assert frame["metadata"] == {"moldy": {"isError": True}}
+
+
+@pytest.mark.parametrize("name", ["save_user_memory", "propose_memory", "search_memory"])
+def test_a_private_result_says_only_that_its_call_did_not_run(name: str) -> None:
+    frame = _project(WriteFailureText.from_error("private-detail", "not_started"), tool=name)
+    assert frame["content"] == NOT_STARTED_NOTICE
+    assert frame["metadata"]["moldy"]["writeFailure"] == "not_started"
+    for text in (
+        WriteFailureText.from_error("private-detail", "timeout"),
+        NOT_STARTED_NOTICE,
+        "private-detail",
+    ):
+        frame = _project(text, tool=name, moldy_write_failure="not_started")
+        assert frame["content"] == REDACTED_MEMORY_FIELD
         assert frame["metadata"] == {"moldy": {"isError": True}}
 
 

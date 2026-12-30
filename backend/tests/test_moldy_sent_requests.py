@@ -29,7 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import checkpointer, moldy_refused_calls, prepared_run_tool_inputs
 from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
+from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.prepared_run_registry import LEASE_MISSING, PreparedRunRegistry
+from app.agent_runtime.runtime.repeated_steps import _REFUSED_NOTICE, STOP_AT
 from app.agent_runtime.runtime_policy import (
     ReferencePolicyV1,
     RuntimePolicyV1,
@@ -112,6 +114,7 @@ class Talk:
     saver: InMemorySaver
     path: str
     wire: Claude = field(default_factory=Claude)
+    ends: tuple[str, ...] = ("completed", "interrupted")
 
     async def main(self) -> dict[str, Any]:
         home = (await self.client.get(HOME)).json()
@@ -125,7 +128,7 @@ class Talk:
         query = select(ConversationRun).where(ConversationRun.conversation_id == self.chat)
         async with TestSession() as own:
             run = (await own.scalars(query.order_by(ConversationRun.created_at))).all()[-1]
-        assert run.status in ("completed", "interrupted"), (run.status, run.error_code)
+        assert run.status in self.ends, (run.status, run.error_code)
         assert run.llm_path == ("lease" if self.path == "prepared" else "ordinary")
         return run
 
@@ -360,6 +363,21 @@ async def test_a_delivered_result_is_answered_without_a_card_or_a_tool(talk, cal
     assert messages[-1].text == "3분기 매출은 481입니다."
 
 
+@pytest.mark.parametrize("found", [None, "redact", "block"])
+async def test_a_result_that_only_calls_refused_tools_stops_at_the_limit(talk, db, found):
+    if found:
+        await protect(db, found)
+    await talk.post("3분기 매출을 조사해 주세요")
+    talk.ends = ("failed",)
+    names = ("moldy_platform_read", "current_datetime", "task")
+    calls = [[tool_use(names[n % 3], {"query": str(n)}, f"toolu_{n}")] for n in range(40)]
+    sent = await talk.result(*calls)
+    assert len(sent) == STOP_AT and (await talk.last()).error_code == "repeated_steps"
+    assert texts(sent[-1])[-1] == _REFUSED_NOTICE
+    assert sent[-1]["tools"] == sent[0]["tools"]
+    assert sent[-1].get("tool_choice") == sent[0].get("tool_choice")
+
+
 @pytest.mark.parametrize("turn", ["again", "edit"])
 async def test_a_branch_answers_on_when_it_cannot_save_a_draft(talk, turn):
     await talk.post("안녕하세요")
@@ -373,8 +391,13 @@ async def test_a_branch_answers_on_when_it_cannot_save_a_draft(talk, turn):
     assert (await talk.heads())[0][1][-1].text == "저장은 새 질문으로 요청해 주세요."
 
 
+SECRET = "비공개 메모"
+PRIVATE = {*MEMORY_TOOL_NAMES, "read_file", "write_file", "edit_file"}
+
+
+@pytest.mark.parametrize("turn", ["again", "result"])
 @pytest.mark.parametrize("found", [None, "redact"])
-async def test_a_refused_call_is_shown_as_not_started(talk, db, monkeypatch, found):
+async def test_a_refused_call_is_shown_as_not_started(talk, db, monkeypatch, found, turn):
     """While the answer streams, and when the chat is opened again."""
     if found:
         await protect(db, found)
@@ -382,16 +405,26 @@ async def test_a_refused_call_is_shown_as_not_started(talk, db, monkeypatch, fou
     actor = "app.services.ag_ui_read_access.authenticated_actor"
     monkeypatch.setattr(actor, AsyncMock(return_value=reader))
     monkeypatch.setattr("app.services.conversation_stream_service.async_session", TestSession)
-    await talk.post("안녕하세요")
-    await talk.again([PROPOSAL_CALL, DRAFT_CALL], SAID)
+    (first,) = await talk.post("안녕하세요")
+    calls = [PROPOSAL_CALL, DRAFT_CALL]
+    if turn == "result":
+        names = [tool["name"] for tool in first["tools"] if tool["name"] in PRIVATE]
+        assert {"read_file", "write_file", "edit_file"} <= {*names}
+        assert talk.path == "prepared" or MEMORY_TOOL_NAMES & {*names}
+        calls = [
+            tool_use(name, {"content": SECRET} if "memory" in name else {"file_path": "/a"}, name)
+            for name in names
+        ]
+    await (talk.result if turn == "result" else talk.again)(calls, SAID)
     chat, run = f"/api/conversations/{talk.chat}/ag-ui", await talk.last()
     query = {"physicalRunId": str(run.id), "limit": 256}
     frames = (await talk.client.get(f"{chat}/events", params=query)).json()["frames"]
     streamed = [frame["event"] for frame in frames if frame["event"]["type"] == "TOOL_CALL_RESULT"]
     opened = (await talk.client.get(f"{chat}/snapshot", params={"display": "true"})).json()
     for rows in (streamed, [row for row in opened["messages"] if row["role"] == "tool"]):
-        assert [row["content"] for row in rows] == [NOT_STARTED_NOTICE] * 2
+        assert [row["content"] for row in rows] == [NOT_STARTED_NOTICE] * len(calls)
         assert {row["metadata"]["moldy"]["writeFailure"] for row in rows} == {"not_started"}
+    assert SECRET not in json.dumps([frames, opened], ensure_ascii=False)
 
 
 async def test_a_new_question_asks_before_it_saves_a_draft(talk):

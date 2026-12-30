@@ -14,8 +14,10 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
+from app.agent_runtime.moldy_refused_calls import NO_DRAFT, NO_PROPOSAL, RESULT_TURN
 from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.runtime.repeated_steps import (
+    _REFUSED_NOTICE,
     NOTICE_AT,
     NOTICE_NAME,
     STOP_AT,
@@ -221,6 +223,62 @@ async def test_same_answer_worded_differently_by_a_failing_tool() -> None:
     assert _notices(model) == [1]
     with pytest.raises(RepeatedStepsError):
         await agent.ainvoke({"messages": messages(STOP_AT)})
+
+
+def _answered(*steps: list[tuple[str, dict[str, Any], str]]) -> list[Any]:
+    """A turn of steps whose calls all failed, each with its answer."""
+    rows: list[Any] = [HumanMessage("go")]
+    for number, step in enumerate(steps):
+        ids = [f"c{number}-{at}" for at in range(len(step))]
+        calls = [
+            {"name": name, "args": args, "id": i}
+            for i, (name, args, _) in zip(ids, step, strict=True)
+        ]
+        rows.append(AIMessage("", tool_calls=calls))
+        rows += [
+            ToolMessage(said, tool_call_id=i, status="error")
+            for i, (*_, said) in zip(ids, step, strict=True)
+        ]
+    return rows
+
+
+REFUSALS = {
+    "another input": [[("read_file", {"path": f"/{n}"}, RESULT_TURN)] for n in range(STOP_AT)],
+    "another tool": [
+        [("wait_agent" if n % 2 else "ls", {"n": n}, NO_DRAFT if n % 3 else NO_PROPOSAL)]
+        for n in range(STOP_AT)
+    ],
+    "several at once": [
+        [("ls", {"n": n}, RESULT_TURN), ("glob", {"n": n}, RESULT_TURN)][: 1 + n % 2]
+        for n in range(STOP_AT)
+    ],
+}
+
+
+@pytest.mark.parametrize("steps", REFUSALS.values(), ids=REFUSALS)
+async def test_calls_that_are_all_refused_repeat_whatever_they_ask_for(steps: list[Any]) -> None:
+    agent, model = _agent([AIMessage("done")])
+    await agent.ainvoke({"messages": _answered(*steps[1:])})
+    [sent] = model.seen
+    assert (sent[-1].name, sent[-1].text) == (NOTICE_NAME, _REFUSED_NOTICE)
+    with pytest.raises(RepeatedStepsError):
+        await agent.ainvoke({"messages": _answered(*steps)})
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["The file does not exist.", RESULT_TURN.replace("작업", "일"), "[1] " + RESULT_TURN],
+    ids=["failed", "similar words", "quoted"],
+)
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside refused ones"])
+async def test_calls_that_ran_with_another_input_are_progress(said: str, beside: bool) -> None:
+    refused = [("write_file", {}, RESULT_TURN)] if beside else []
+    steps = [
+        [*refused, ("read_file", {"path": f"/{n}"}, said), *refused] for n in range(3 * STOP_AT)
+    ]
+    agent, model = _agent([AIMessage("done")])
+    await agent.ainvoke({"messages": _answered(*steps)})
+    assert _notices(model) == []
 
 
 async def test_a_new_message_starts_the_count_again_and_a_restart_does_not() -> None:

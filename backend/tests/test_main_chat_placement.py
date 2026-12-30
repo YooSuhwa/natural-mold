@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -20,6 +21,7 @@ from app.agent_runtime import moldy_budget
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.placed_context import PlacedRecall
 from app.async_tasks import results
+from app.chat_recovery.fence import current_run_fence, visible_main_messages
 from app.config import settings
 from app.conversation_runs.sources import SUBAGENT_RESULT
 from app.models.conversation_run import ConversationRun
@@ -31,6 +33,7 @@ from app.services.conversation_run_queue_claim import claim_next_input
 from app.services.conversation_run_queue_launch import launch_claimed_input_here
 from app.services.conversation_run_state import transition_run
 from tests.anthropic_wire import THINKING, direct_claude, text, tool_use
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import unit_context
 from tests.claude_chat import ChatWire, ClaudeChat, keep_chats_here
 from tests.claude_requests import misfit_thinking, spoken, texts
@@ -56,6 +59,14 @@ class MainChat(ClaudeChat):
         asked = body.pop("forwardedProps", {}).get("moldy", {})
         moldy = {"main": await self.main(), **asked}
         return await super().post(**body, forwardedProps={"moldy": moldy})
+
+    async def try_again(self, question: str) -> Response:
+        """The answer of the server when ``question`` is to be answered again."""
+        head, asked, _ = await self._around(question)
+        turn = {"operation": "regenerate", "checkpointId": asked, "expectedHead": head}
+        props = {"moldy": {"main": await self.main(), **turn}}
+        body = ag_ui_run_input(self.id, messages=[], forwardedProps=props)
+        return await self.client.post(f"/api/conversations/{self.id}/ag-ui/runs", json=body)
 
     async def hear_result(self) -> ConversationRun:
         """The run that tells what came of a task, which this gives away and finishes."""
@@ -282,6 +293,66 @@ async def test_a_branch_that_waits_for_approval_reads_on_after_it(
         assert KEPT in texts(body)
         assert WITHDRAWN not in str(body) and "숨길 답변" not in str(body)
     assert not misfit_thinking(main_chat.requests)
+    assert {run.llm_path == "lease" for run in await main_chat.runs()} == {prepared}
+
+
+async def test_only_a_run_that_branches_reads_on_from_where_it_left_the_chat(
+    main_chat: MainChat, db: AsyncSession
+) -> None:
+    """A run that goes on after an approval names a checkpoint too, and reads the selected one."""
+    await main_chat.ask(KEPT)
+    await _withdraw(db, await main_chat.ask(WITHDRAWN))
+    await main_chat.ask(NEXT)
+    await main_chat.regenerate(NEXT)
+    selected = {message.id for message in await main_chat.stored()}
+    seen: list[frozenset[str] | None] = []
+
+    async def look() -> None:
+        fence = current_run_fence()
+        assert fence and fence.fork_source == "regenerate"
+        for run in (fence, replace(fence, fork_source=None)):
+            seen.append(await visible_main_messages(run))
+
+    main_chat.wire.meanwhile[len(main_chat.requests) + 1] = look
+    await main_chat.regenerate(NEXT)
+    branch = {message.id for message in await main_chat.stored()}
+    branching, other = seen
+    assert branching and branching & (branch - selected) and not branching & (selected - branch)
+    assert other and other & (selected - branch) and not other & (branch - selected)
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+async def test_an_answer_that_went_away_with_a_result_is_not_written_again(
+    main_chat: MainChat, tasks: None, db: AsyncSession, prepared: bool
+) -> None:
+    """The person learns why before a run starts, and can still change the question."""
+    if prepared:
+        await _use_prepared_runs(main_chat)
+    await main_chat.ask(KEPT)
+    main_chat.wire.script = [[THINKING, text("조사를 마쳤습니다.")]]
+    heard = await main_chat.hear_result()
+    main_chat.wire.script = [[THINKING, text("조사 결과로 쓴 답변")]]
+    await main_chat.ask(NEXT)
+    again = await main_chat.regenerate(NEXT)
+    await db.execute(
+        update(ConversationRunInput)
+        .where(ConversationRunInput.run_id == heard.id)
+        .values(sender_task_id=None)
+    )
+    await db.commit()
+
+    sent = len(main_chat.requests)
+    refused = await main_chat.try_again(NEXT)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "MOLDY_CONTEXT_CHANGED"
+    assert (await main_chat.last_run()).id == again.id and len(main_chat.requests) == sent
+
+    edited, last = TOPICS[4:6]
+    assert (await main_chat.edit(NEXT, edited)).status == "completed"
+    await main_chat.regenerate(edited)
+    await main_chat.ask(last)
+    for body in main_chat.requests[sent:]:
+        assert KEPT in texts(body) and "조사" not in str(body["messages"])
     assert {run.llm_path == "lease" for run in await main_chat.runs()} == {prepared}
 
 

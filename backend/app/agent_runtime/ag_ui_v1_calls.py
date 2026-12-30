@@ -599,11 +599,12 @@ class PublicToolCalls:
         if value is _ABSENT and not failed:
             return events
         metadata = {"moldy": {"isError": True}} if failed else None
+        outcome = native_write_failure(data)
         if failed and call.name in _FILESYSTEM_TOOLS and value == FILESYSTEM_PERMISSION_DENIED:
             result = FILESYSTEM_PERMISSION_DENIED
-        elif call.private_result:
+        elif call.private_result and outcome != "not_started":
             result = REDACTED_MEMORY_FIELD
-        elif outcome := native_write_failure(data):
+        elif outcome:
             result = write_notice(outcome)
             metadata = write_metadata(outcome)
         elif failed:

@@ -47,6 +47,11 @@ NO_CHILD_DRAFT: Final = _content(
     "하위 에이전트는 글을 저장할 수 없어 저장하지 않았습니다. 저장할 글을 결과로 돌려주세요.",
     saved=False,
 )
+_REASONS: Final = frozenset({READ_ONLY, RESULT_TURN, NO_PROPOSAL, NO_DRAFT, NO_CHILD_DRAFT})
+
+
+def was_refused(answer: ToolMessage) -> bool:
+    return answer.status == "error" and answer.text in _REASONS
 
 
 async def refused(call: ToolCall, *, saves: bool = True) -> ToolMessage | None:

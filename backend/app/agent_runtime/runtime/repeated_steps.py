@@ -11,6 +11,9 @@ ends as failed, and any step with a new call or a new result starts the count ag
 work that is still going on gets no notice and a higher limit: a tool or an input that waits, or a
 short result that says so (``pending``, ``processing``, "진행 중"). A long result is data that may
 hold such a word anywhere.
+
+A step whose calls were all refused before they ran is the same step whatever it called: another
+tool or another input gets the same answer.
 """
 
 from __future__ import annotations
@@ -22,6 +25,8 @@ from typing import Any, Final
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
+
+from app.agent_runtime.moldy_refused_calls import was_refused
 
 NOTICE_AT: Final = 3
 STOP_AT: Final = 10
@@ -44,6 +49,11 @@ _NOTICE: Final = (
     "없으면 지금까지 얻은 결과로 답하세요. 시간이 지나야 바뀌는 일이면 지금 상태와 나중에 다시 "
     "확인해야 한다는 점을 사용자에게 알리고 마치세요. 계속 되풀이하면 실행이 중단됩니다."
 )
+_REFUSED_NOTICE: Final = (
+    "이번 답변에서는 최근에 부른 도구들을 쓸 수 없어 모두 실행하지 않았습니다. 입력을 바꾸거나 "
+    "비슷한 도구들을 불러도 결과는 같습니다. 지금까지 얻은 결과로 답하세요. 계속 부르면 실행이 "
+    "중단됩니다."
+)
 
 _SAVED: Final = re.compile(
     r"\ATool result too large, the result of this tool call \S+ was saved in the filesystem "
@@ -52,6 +62,7 @@ _SAVED: Final = re.compile(
 
 type Outcome = tuple[str, list[Any]] | None
 type Step = tuple[tuple[str, str, Outcome], ...]
+_REFUSED: Final[Step] = (("", "", None),)
 
 
 class RepeatedStepsError(RuntimeError):
@@ -88,13 +99,15 @@ def latest_steps(messages: Sequence[AnyMessage], limit: int) -> list[Step]:
             break
         elif isinstance(message, AIMessage) and message.tool_calls:
             step = []
+            ran = False
             for call in message.tool_calls:
                 result = results.get(call["id"] or "")
                 if result is None:
                     return steps
                 args = json.dumps(call["args"], sort_keys=True, ensure_ascii=False, default=str)
                 step.append((call["name"], args, _outcome(result)))
-            steps.append(tuple(sorted(step, key=lambda item: item[:2])))
+                ran |= not was_refused(result)
+            steps.append(tuple(sorted(step, key=lambda item: item[:2])) if ran else _REFUSED)
             results = {}
     return steps
 
@@ -137,7 +150,9 @@ class RepeatedStepsGuard(AgentMiddleware):
             raise RepeatedStepsError
         if waiting:
             return request
-        notice = HumanMessage(content=_NOTICE.format(count=count - 1), name=NOTICE_NAME)
+        refused = all(step == _REFUSED for step in steps[:count])
+        said = _REFUSED_NOTICE if refused else _NOTICE.format(count=count - 1)
+        notice = HumanMessage(content=said, name=NOTICE_NAME)
         return request.override(messages=[*request.messages, notice])
 
     def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], Any]) -> Any:
