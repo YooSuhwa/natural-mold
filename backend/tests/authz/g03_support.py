@@ -24,6 +24,7 @@ from app.models.model import Model
 from app.models.user import User
 from app.services import ag_ui_resume
 from app.services.ag_ui_pending_checkpoint import PendingCheckpoint, _interrupt_value
+from app.services.ag_ui_server_submission import server_run_id
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TEST_USER_ID, override_get_current_user
@@ -176,10 +177,15 @@ async def seed_native_interrupt(
     return str(pending.id)
 
 
+def web_run_id() -> str:
+    """As the browser writes it: a protected chat may read digits as a phone number."""
+    return server_run_id("moldy-", uuid.uuid4())
+
+
 def ag_ui_run_input(conversation_id: uuid.UUID | str, **overrides: Any) -> dict[str, Any]:
     return {
         "threadId": str(conversation_id),
-        "runId": str(uuid.uuid4()),
+        "runId": web_run_id(),
         "protocolVersion": "1.0",
         "messages": [{"id": "g03-message", "role": "user", "content": "hi"}],
         **overrides,
