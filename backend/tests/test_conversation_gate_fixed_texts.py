@@ -11,7 +11,10 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from deepagents.backends.filesystem import FilesystemBackend
 from deepagents.backends.utils import format_content_with_line_numbers
+from deepagents.middleware.filesystem import FilesystemMiddleware
+from langchain.tools import ToolRuntime
 
 from app.agent_runtime import schedule_stop
 from app.approvals.unattended import UNANSWERED, blocked_text
@@ -119,6 +122,27 @@ async def test_the_guide_of_an_original_studio_reads_unchanged(
     told = json.dumps({"runtime": originals.runtime_guide(kind)}, ensure_ascii=False)
     for text in (guide, format_content_with_line_numbers(guide), told):
         assert not await _changed(policy, text)
+
+
+@BOTH
+@pytest.mark.parametrize("offset", [0, 100, 1500, 1899])
+async def test_any_part_of_a_long_file_can_be_read(
+    policy: GatePolicy, offset: int, tmp_path: Path
+) -> None:
+    (tmp_path / "log.md").write_text("Sales rose by 3%.\n" * 2_000, encoding="utf-8")
+    files = FilesystemMiddleware(backend=FilesystemBackend(root_dir=tmp_path, virtual_mode=True))
+    [read_file] = [tool for tool in files.tools if tool.name == "read_file"]
+    runtime = ToolRuntime(
+        state={"messages": []},
+        context=None,
+        config={},
+        stream_writer=lambda _: None,
+        tool_call_id="read",
+        store=None,
+    )
+    result = read_file.func(file_path="/log.md", offset=offset, limit=100, runtime=runtime)
+    assert f"{offset + 1}-{offset + 100}" in result.content
+    assert not await _changed(policy, result.content)
 
 
 @BOTH

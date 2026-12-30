@@ -708,6 +708,7 @@ _LINE_NUMBER = re.compile(
     r"(?P<shown>(?P<line>[1-9]\d{0,6})(?P<rest>\.\d+)?)(?:  |\t)",
     re.MULTILINE,
 )
+_READ_LINES = re.compile(r"^@@ lines (\d{1,6}-\d{1,6})(?= (?:[^\n]* )?@@$)", re.MULTILINE)
 _UNIT_VALUES = frozenset({"AGE", "HEIGHT", "WEIGHT"})
 _UNIT_ENDS = re.compile(
     r"(?:입니|이다|이고|이며|이라|이었|였)|"
@@ -717,9 +718,12 @@ _UNIT_ENDS = re.compile(
 
 
 def _without_line_numbers(text: str) -> tuple[str, set[int]]:
-    """``text`` with spaces for the numbers put before the lines of a file, which go up by one from
-    a line to the next, and where other lines that begin with a number do. JSON of one line has no
-    next."""
+    """``text`` with spaces for the line numbers of a file, and where other lines that begin with a
+    number do.
+
+    The numbers go up by one from a line to the next, though JSON of one line has no next, or
+    ``read_file`` tells them above the lines: ``@@ lines 101-200 of 640 @@``.
+    """
     rows = [*_LINE_NUMBER.finditer(text)]
     counted = {at for at, row in enumerate(rows) if text.startswith(("{", "["), row.end())}
     for at, (row, below) in enumerate(pairwise(rows)):
@@ -730,8 +734,8 @@ def _without_line_numbers(text: str) -> tuple[str, set[int]]:
         ):
             counted |= {at, at + 1}
     letters = list(text)
-    for at in counted:
-        start, end = rows[at].span("shown")
+    numbers = [rows[at].span("shown") for at in counted]
+    for start, end in (*numbers, *(shown.span(1) for shown in _READ_LINES.finditer(text))):
         letters[start:end] = " " * (end - start)
     alone = {row.start("shown") for at, row in enumerate(rows) if at not in counted}
     return "".join(letters), alone

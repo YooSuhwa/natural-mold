@@ -427,6 +427,13 @@ def test_a_spaced_value_that_opens_an_ordinary_line_is_found(
         assert (entity, value) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
 
 
+@pytest.mark.parametrize("text", ["@@ lines 1588-1234", "lines 1588-1234 of 2000 @@"])
+def test_a_phone_number_outside_the_header_of_a_file_is_found(text: str) -> None:
+    assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [
+        ("PHONE", "1588-1234")
+    ]
+
+
 def test_spaced_ages_on_lines_apart_are_not_line_numbers() -> None:
     text = "37  세\n다음 분입니다.\n38  세"
     found = [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
