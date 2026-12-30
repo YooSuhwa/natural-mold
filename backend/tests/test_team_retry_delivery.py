@@ -52,8 +52,9 @@ class _Model(FakeMessagesListChatModel):
         return self
 
     def _generate(self, messages: Any, *args: Any, **kwargs: Any) -> Any:
+        said = _human_text(messages)
         self.seen.append(
-            [name for name in ("first report", "late report") if name in _human_text(messages)]
+            [name for name in ("first report", "late report") for _ in range(said.count(name))]
         )
         step = self.script[len(self.seen) - 1]
         if isinstance(step, Exception):
@@ -121,9 +122,9 @@ async def test_the_model_can_answer_a_question_in_the_second_request(db: Any, pr
     assert all("reply_team_message" in names for names in model.offered)
 
 
-async def test_the_next_step_does_not_get_the_report_again(db: Any, priced: Any) -> None:
+async def test_the_next_step_still_has_the_report_that_was_read_once(db: Any, priced: Any) -> None:
     root, sender, _ = priced
-    await send(db, sender, "one", "report", "first report", to=root.task_id)
+    report = await send(db, sender, "one", "report", "first report", to=root.task_id)
     await db.commit()
 
     model, _ = await _run(
@@ -131,7 +132,10 @@ async def test_the_next_step_does_not_get_the_report_again(db: Any, priced: Any)
         [FAILURES["blank"], AIMessage("", id="second", tool_calls=[CALL]), AIMessage("done")],
     )
 
-    assert model.seen == [["first report"], ["first report"], []]
+    assert model.seen == [["first report"]] * 3
+    await db.refresh(report)
+    assert (report.state, report.model_output_id) == ("consumed", "second")
+    assert (await db.scalars(select(Delivery.state))).all() == ["consumed"]
 
 
 async def test_a_report_that_arrives_between_the_requests_waits_for_the_next_step(
@@ -161,5 +165,5 @@ async def test_a_report_that_arrives_between_the_requests_waits_for_the_next_ste
         Arrives(),
     )
 
-    assert model.seen == [["first report"], ["first report"], ["late report"]]
+    assert model.seen == [["first report"], ["first report"], ["first report", "late report"]]
     assert messages[-1].content == "done"

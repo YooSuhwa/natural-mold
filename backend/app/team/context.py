@@ -84,7 +84,8 @@ async def check_context(
     before: Message | None = None,
     consumer: UUID | None = None,
     active: RunFence | None = None,
-) -> None:
+) -> dict[UUID, Bound]:
+    """The members behind the messages that were proved, by task."""
     if not consumer:
         await returned_outputs(db, ctx, team)
     snapshot = (
@@ -152,6 +153,7 @@ async def check_context(
         wanted.update(dependencies(rows, row.sender_id, row, batch=batch))
     if wanted:
         raise deny()
+    return actors
 
 
 async def authorize_conversations(db: AsyncSession, ctx: OrgContext, teams: list[Team]) -> None:

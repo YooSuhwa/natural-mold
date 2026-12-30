@@ -1,5 +1,9 @@
+import asyncio
 import json
+from collections import defaultdict
 from decimal import Decimal
+from functools import wraps
+from itertools import pairwise
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
@@ -11,18 +15,18 @@ from app.chat_recovery.fence import fence_for_run, run_fence_scope
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.models.organization import Organization
 from app.models.team import Message, Task
+from app.team.live import TeamModelMiddleware
 from app.team.settings import TeamPolicy, save_policy
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
 from tests.feature_setting_helpers import enable_child_instructions
+from tests.test_team_slot import call, record_requests
 
 pytestmark = pytest.mark.usefixtures("enable_team_messaging")
 
 
-@pytest.mark.parametrize(("enabled", "budget"), [(True, True), (False, True), (True, False)])
-async def test_active_prepared_team(
-    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, enabled, budget
-):
+async def seed_team(db, monkeypatch, *, enabled=True, budget=True, peer=False):
+    """An agent and its subagent that may talk to each other."""
     from app.config import settings
     from app.models.agent import Agent
     from app.models.model import Model
@@ -33,19 +37,31 @@ async def test_active_prepared_team(
     adapter.patch_keys(monkeypatch)
     enable_child_instructions(monkeypatch, True)
     seeded = await adapter.seed(db, admit_chat=True)
-    root = await db.get_one(Agent, seeded.graph.agent_id)
-    priced = await db.get_one(Model, root.model_id)
-    priced.context_window, priced.max_output_tokens = 1000, 100
-    priced.cost_per_input_token = priced.cost_per_output_token = Decimal("0.01")
+    for actor in (seeded.graph.agent_id, seeded.child_agent_id):
+        agent = await db.get_one(Agent, actor)
+        priced = await db.get_one(Model, agent.model_id)
+        priced.context_window, priced.max_output_tokens = 1000, 100
+        priced.cost_per_input_token = priced.cost_per_output_token = Decimal("0.01")
     ctx = seeded.graph.context
     org = await db.get_one(Organization, ctx.org_id)
-    org.settings = {**(org.settings or {}), "features": {"agents.team_parent": True}}
+    org.settings = {
+        **(org.settings or {}),
+        "features": {"agents.team_parent": True, "agents.team_peer": peer},
+    }
     await db.flush()
     for actor in [seeded.graph.agent_id, seeded.child_agent_id]:
         await save_policy(
-            db, ctx, actor, TeamPolicy(revision=0, team_parent=enabled, team_peer=False)
+            db, ctx, actor, TeamPolicy(revision=0, team_parent=enabled, team_peer=peer)
         )
     await db.commit()
+    return registry, seeded
+
+
+@pytest.mark.parametrize(("enabled", "budget"), [(True, True), (False, True), (True, False)])
+async def test_active_prepared_team(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, enabled, budget
+):
+    registry, seeded = await seed_team(db, monkeypatch, enabled=enabled, budget=budget)
     prepare = adapter.resolver(seeded, tmp_path)
     seen = []
     generate = kit.GuardedScriptedModel._generate
@@ -111,6 +127,86 @@ async def test_active_prepared_team(
         assert report.state == "consumed" and report.model_event_id
     finally:
         await registry.terminalize(seeded.run_id)
+
+
+async def test_a_message_stays_where_the_subagent_first_read_it(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    """The second message arrives with an answer that is empty and has to be asked for again."""
+    registry, seeded = await seed_team(db, monkeypatch, peer=True)
+    prepare = adapter.resolver(seeded, tmp_path)
+    requests = record_requests(monkeypatch)
+    generate = kit.GuardedScriptedModel._agenerate
+    asked = defaultdict(asyncio.Event)
+    waits = {("조사", 1): ("분석", 1), ("조사", 3): ("분석", 3)}
+    waits |= {("분석", 2): ("조사", 3), ("분석", 3): ("조사", 4)}
+    words = {("조사", 2): "국내만", ("조사", 3): "추가 자료"}
+    looks = {("조사", 1), ("분석", 1), ("분석", 2), ("분석", 3)}
+
+    def heard(work):
+        return [one for one in requests if one[1] == ("human", work)]
+
+    @wraps(generate)
+    async def step(self, messages, *args, **kwargs):
+        result = await generate(self, messages, *args, **kwargs)
+        if self._tag != seeded.child_model:
+            return result
+        now = messages[1].content, len(heard(messages[1].content))
+        asked[now].set()
+        if now in waits:
+            await asked[waits[now]].wait()
+        answer = AIMessage("" if now == ("분석", 4) else "ready")
+        if now in looks:
+            answer = call("list_teammates")
+        elif now in words:
+            [listed] = [one for one in plain_tool_results(messages) if one.name == "list_teammates"]
+            peer = json.loads(str(listed.content))[-1]["id"]
+            answer = call("send_team_message", to=peer, kind="share", text=words[now])
+        for one in answer.tool_calls:
+            one["id"] = "-".join(map(str, now))
+        result.generations[0].message = answer
+        return result
+
+    send = TeamModelMiddleware.awrap_model_call
+
+    async def retried(self, request, handler):
+        answer = await send(self, request, handler)
+        if not answer.result[-1].text and not answer.result[-1].tool_calls:
+            answer = await send(self, request, handler)
+        return answer
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", step)
+    monkeypatch.setattr(TeamModelMiddleware, "awrap_model_call", retried)
+    both = [
+        {
+            "name": "task",
+            "id": work,
+            "args": {"description": work, "subagent_type": seeded.child_name},
+        }
+        for work in ("분석", "조사")
+    ]
+    scripts = {
+        seeded.root_model: [AIMessage(content="", tool_calls=both), AIMessage("done")],
+        seeded.child_model: [AIMessage(f"step {number}") for number in range(9)],
+    }
+    lease, _ = await adapter.materialize(seeded, prepare, scripts)
+    try:
+        run = await db.get_one(ConversationRun, seeded.run_id, populate_existing=True)
+        assert prepare.execution_cfg
+        fence = fence_for_run(run).with_config(prepare.execution_cfg)
+        await db.commit()
+        with run_fence_scope(fence), post_marker_execution(str(run.id)):
+            async with asyncio.timeout(60):
+                await lease.runnable.ainvoke({"messages": list(lease.messages)}, dict(lease.config))
+    finally:
+        await registry.terminalize(seeded.run_id)
+
+    analysis = heard("분석")
+    assert len(analysis) == 5 and analysis[4] == analysis[3]
+    for before, after in pairwise(analysis):
+        assert after[: len(before)] == before
+    for shared, times in (("국내만", [0, 0, 1, 1, 1]), ("추가 자료", [0, 0, 0, 1, 1])):
+        assert [sum(shared in said for _, said in one) for one in analysis] == times
 
 
 def test_implicit_child_cannot_inherit_team_tools():

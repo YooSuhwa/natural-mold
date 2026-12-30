@@ -365,9 +365,9 @@ async def required_roundtrip(
         from app.services.execution_contract.identity import ContractError
         from app.team import access, live
 
-        restore = live.restore_answers
+        restore = live.restore_inputs
 
-        async def check_revocation(db, session, team, history):
+        async def check_revocation(db, ctx, team, receiver, history):
             if completed == ["verify"] and child_scope.get():
                 consumer = asyncio.current_task()
 
@@ -383,13 +383,14 @@ async def required_roundtrip(
                 with monkeypatch.context() as patch:
                     patch.setattr(access, "settings", RevokedForConsumer())
                     with pytest.raises(ContractError):
-                        await restore(db, session, team, history)
+                        await restore(db, ctx, team, receiver, history)
                     assert not any(history.values())
                 completed.append("denied")
-            await restore(db, session, team, history)
+            await restore(db, ctx, team, receiver, history)
 
-        monkeypatch.setattr(live, "restore_answers", check_revocation)
+        monkeypatch.setattr(live, "restore_inputs", check_revocation)
     completed = []
+    answers = []
     role = "temporary-researcher" if dynamic else seed.child_name
     seen = []
     waits = []
@@ -425,7 +426,7 @@ async def required_roundtrip(
                 prior = [m for m in messages if "서울 조사" in str(m.content)]
                 assert len(prior) == 1 and prior[0].type == "human"
                 assert messages.index(prior[0]) < len(messages) - 2
-                assert "already consumed" in prior[0].content
+                assert [prior[0].content] == answers
                 return respond(AIMessage("지역 확인 완료", id="after-lookup"))
             if tools[-1].name in ("list_teammates", "glob"):
                 if directory:
@@ -448,6 +449,7 @@ async def required_roundtrip(
             assert receipt["message_id"] == receipt["question_id"]
             assert "final text" in receipt["on_answer"]
             if lookup:
+                answers.append(content)
                 completed.append("verify")
                 return respond(call("list_teammates", "verify"))
             return respond(AIMessage("지역 확인 완료", id="after-reply"))
@@ -1472,19 +1474,16 @@ def peer_model(seed, registered, seen, *, rejected_peer=False, intermediate=Fals
                         return emit(call("list_teammates", "check_scope"))
                 system = str([m.content for m in messages if m.type == "system"])
                 if not tools or tools[-1].name == "list_teammates":
-                    if intermediate:
-                        assert "sample count?" not in system
-                    match = re.search(
-                        r"question_id[^0-9a-f]+([0-9a-f-]{36})", system if intermediate else content
-                    )
-                    assert match
+                    (asked,) = [
+                        str(m.content) for m in messages if "sample count?" in str(m.content)
+                    ]
+                    match = re.search(r"question_id[^0-9a-f]+([0-9a-f-]{36})", asked)
+                    assert match and match.group(1) not in system
                     return emit(
                         call(
                             "reply_team_message", "answer", question_id=match.group(1), text="seven"
                         )
                     )
-                if intermediate:
-                    assert "Open team question_id" not in system
                 return emit(AIMessage("answered", id="sent"))
             if not tools:
                 return emit(call("list_teammates", "people"))

@@ -1,0 +1,307 @@
+"""A teammate's message stays in front of the answer it was first sent for."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from langchain.agents import create_agent
+from langchain.agents.middleware import HumanInTheLoopMiddleware
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.model_provider_builders import create_chat_model
+from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
+from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
+from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
+from app.chat_recovery.fence import (
+    ExecutionPermissionChanged,
+    RunFence,
+    claim_run_owner,
+    run_fence_scope,
+)
+from app.config import settings
+from app.models.conversation_run import ConversationRun
+from app.models.execution_contract import ExecutionRequest, Participant
+from app.models.organization import Organization
+from app.models.team import Delivery, Message
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
+from app.services.conversation_run_state import transition_run
+from app.services.execution_contract.admission import consume, transition
+from app.services.execution_contract.chat import _resume
+from app.team.live import History, TeamModelMiddleware, restore_chat_inputs
+from app.team.messages import TeamSession, send
+from app.team.tools import tools
+from app.tenancy.checkpoint_audit import run_configurable
+from tests.anthropic_wire import THINKING, direct_claude, text, tool_use
+from tests.claude_chat import ChatWire
+from tests.claude_requests import Request, misfit_thinking, rewritten, texts
+from tests.execution_contract.test_skill_plans import resume_worker
+from tests.test_team_runtime import priced
+
+__all__ = ["priced"]
+pytestmark = pytest.mark.usefixtures("enable_team_messaging")
+
+ANSWERING = {"reply_team_message", "request_user_decision"}
+
+
+@dataclass
+class ParentChat:
+    """The chat of the agent that teammates ask and report to, answered by Claude's wire."""
+
+    db: AsyncSession
+    root: TeamSession
+    peers: list[TeamSession]
+    wire: ChatWire
+    fence: RunFence
+    saver: InMemorySaver = field(default_factory=InMemorySaver)
+
+    @property
+    def requests(self) -> list[Request]:
+        return self.wire.requests
+
+    async def tell(self, kind: str, words: str, peer: int = 0) -> Message:
+        sent = await send(
+            self.db, self.peers[peer], str(uuid4()), kind, words, to=self.root.task_id
+        )
+        await self.db.commit()
+        return sent
+
+    def reply(self, question: Message, words: str = "국내") -> dict[str, Any]:
+        args = {"question_id": str(question.id), "text": words}
+        return tool_use("reply_team_message", args, f"toolu_{uuid4().hex[:12]}")
+
+    async def run(self, said: Any, *middleware: Any) -> None:
+        model = create_chat_model("anthropic", "claude-sonnet-5-5", "sk-ant-fixture", None)
+        graph = create_agent(
+            model,
+            tools=tools(child=False),
+            system_prompt="팀의 결과를 모아 답하세요.",
+            middleware=[
+                *middleware,
+                EmptyContentRetryMiddleware(max_retries=1),
+                TeamModelMiddleware(),
+                RecoveryToolMiddleware(),
+                ToolResultBoundary(),
+            ],
+            checkpointer=self.saver,
+        )
+        fence = self.fence
+        scope = run_configurable(str(fence.conversation_id), fence.run_id, fence.tenant.tenant_id)
+        with run_fence_scope(fence):
+            await graph.ainvoke(said, {"configurable": scope}, durability="sync")
+
+    async def ask(self, question: str, *answers: list[dict[str, Any]]) -> None:
+        self.wire.script = [[THINKING, *answer] for answer in answers]
+        await self.run({"messages": [HumanMessage(question, id=str(uuid4()))]})
+        assert not self.wire.script
+
+    async def next_turn(self) -> None:
+        """The run ends and the user's next question starts another one with its own request."""
+        run = await self.db.get_one(ConversationRun, self.fence.run_id, populate_existing=True)
+        await transition_run(self.db, run, "completed")
+        await self.db.commit()
+        assert run.agent_id
+        accepted = await admit_chat_execution(
+            self.db,
+            OwnedExecutionRequest(
+                conversation_id=run.conversation_id,
+                root_agent_id=run.agent_id,
+                context=self.fence.tenant,
+                source="chat",
+                input_preview=None,
+            ),
+        )
+        later = await self.db.get_one(ConversationRun, accepted.run_id)
+        await transition_run(self.db, later, "running", worker_instance_id="next")
+        self.fence = claim_run_owner(later, "next")
+        await self.db.commit()
+
+    async def resumed(self) -> None:
+        """Another run takes over the one that waits for the user's approval."""
+        run = await self.db.get_one(ConversationRun, self.fence.run_id, populate_existing=True)
+        root = await self.db.scalar(
+            select(Participant).filter_by(run_id=run.id, parent_path_id=None)
+        )
+        assert root
+        run.interrupt_id = "approval"
+        later, self.fence = await resume_worker(
+            self.db, run, SimpleNamespace(), actor_id=root.participant_id
+        )
+        later.interrupt_id = run.interrupt_id
+        later.recovery_runtime_digest = "b" * 64
+        await transition(self.db, run)
+        request = await self.db.get_one(ExecutionRequest, root.request_id)
+        event = await _resume(self.db, request, run.id, "approval")
+        await consume(self.db, request, event, later.id)
+        await self.db.commit()
+
+
+@pytest.fixture
+async def chat(
+    db: AsyncSession, priced: Any, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[ParentChat]:
+    root, *peers = priced
+    wire = ChatWire()
+    with direct_claude(monkeypatch, wire):
+        yield ParentChat(db, root, peers, wire, root.fence)
+
+
+def _kept(requests: list[Request]) -> None:
+    """Each request starts with the one before it, and no thinking lost what it was based on."""
+    assert not rewritten(requests)
+    assert not misfit_thinking(requests)
+    assert all({tool["name"] for tool in one["tools"]} >= ANSWERING for one in requests)
+
+
+def _times(request: Request, words: str) -> int:
+    return sum(said.count(words) for said in texts(request))
+
+
+def _answers(chat: ParentChat) -> History:
+    """The saved answers of the chat, before anything is put in front of them."""
+    [saved] = chat.saver.list(None, limit=1)
+    said = saved.checkpoint["channel_values"]["messages"]
+    return {one.id: [] for one in said if isinstance(one, AIMessage)}
+
+
+async def test_a_question_stays_where_it_was_asked_after_it_is_answered(chat: ParentChat) -> None:
+    question = await chat.tell("question", "대상 지역은?")
+    await chat.ask("시장 조사", [chat.reply(question)], [text("조사를 마쳤습니다.")])
+    await chat.ask("요약해 줘", [text("요약입니다.")])
+    await chat.next_turn()
+    await chat.ask("표로 바꿔 줘", [text("표입니다.")])
+
+    assert len(chat.requests) == 4
+    _kept(chat.requests)
+    assert [_times(one, "대상 지역은?") for one in chat.requests] == [1, 1, 1, 1]
+    assert not any(str(question.id) in str(one.get("system")) for one in chat.requests)
+
+
+async def test_reports_stay_in_the_order_and_place_they_arrived(chat: ParentChat) -> None:
+    question = await chat.tell("question", "기간은?")
+    await chat.tell("report", "첫째 보고", 1)
+    chat.wire.meanwhile = {0: lambda: chat.tell("report", "둘째 보고", 1)}  # type: ignore[dict-item]
+    await chat.ask("시장 조사", [chat.reply(question)], [text("조사를 마쳤습니다.")])
+    await chat.tell("report", "셋째 보고")
+    await chat.ask("요약해 줘", [text("요약입니다.")])
+    await chat.ask("표로 바꿔 줘", [text("표입니다.")])
+
+    _kept(chat.requests)
+    said = "".join(texts(chat.requests[-1]))
+    places = [said.index(words) for words in ("기간은?", "첫째 보고", "둘째 보고", "셋째 보고")]
+    assert places == sorted(places)
+    assert [_times(chat.requests[-1], f"{at} 보고") for at in ("첫째", "둘째", "셋째")] == [1, 1, 1]
+    rows = (await chat.db.scalars(select(Message).where(Message.kind != "reply"))).all()
+    assert {row.state for row in rows} == {"consumed"}
+
+
+async def test_a_message_is_sent_once_when_an_empty_answer_is_asked_for_again(
+    chat: ParentChat,
+) -> None:
+    question = await chat.tell("question", "대상 지역은?")
+    await chat.ask("시장 조사", [], [chat.reply(question)], [], [text("조사를 마쳤습니다.")])
+    await chat.ask("요약해 줘", [text("요약입니다.")])
+
+    assert len(chat.requests) == 5
+    _kept(chat.requests)
+    assert [_times(one, "대상 지역은?") for one in chat.requests] == [1] * 5
+    assert chat.requests[0]["messages"] == chat.requests[1]["messages"]
+    assert chat.requests[2]["messages"] == chat.requests[3]["messages"]
+
+
+async def test_a_message_stays_when_another_run_continues_after_approval(chat: ParentChat) -> None:
+    question = await chat.tell("question", "대상 지역은?")
+    approval = HumanInTheLoopMiddleware(interrupt_on={"reply_team_message": True})
+    chat.wire.script = [[THINKING, chat.reply(question)], [THINKING, text("조사를 마쳤습니다.")]]
+    await chat.run({"messages": [HumanMessage("시장 조사", id="asked")]}, approval)
+    assert len(chat.requests) == 1
+    await chat.resumed()
+    await chat.run(Command(resume={"decisions": [{"type": "approve"}]}), approval)
+    await chat.ask("요약해 줘", [text("요약입니다.")])
+
+    assert len(chat.requests) == 3
+    _kept(chat.requests)
+    assert [_times(one, "대상 지역은?") for one in chat.requests] == [1, 1, 1]
+
+
+async def test_a_message_is_delivered_and_answered_only_once(chat: ParentChat) -> None:
+    question = await chat.tell("question", "대상 지역은?")
+    await chat.ask("시장 조사", [chat.reply(question)], [text("조사를 마쳤습니다.")])
+    first = await chat.db.get_one(Message, question.id, populate_existing=True)
+    read = (first.read_at, first.state, first.model_output_id, first.consuming_run_id)
+    assert first.read_at
+    await chat.ask("요약해 줘", [chat.reply(question, "해외")], [text("요약입니다.")])
+    await chat.next_turn()
+    await chat.ask("표로 바꿔 줘", [text("표입니다.")])
+
+    again = await chat.db.get_one(Message, question.id, populate_existing=True)
+    assert (again.read_at, again.state, again.model_output_id, again.consuming_run_id) == read
+    delivered = await chat.db.scalars(select(Delivery.id).filter_by(message_id=question.id))
+    assert len(delivered.all()) == 1
+    replies = await chat.db.scalars(select(Message.body).filter_by(kind="reply"))
+    assert replies.all() == ["국내"]
+    assert "team_unavailable" in str(chat.requests[3]["messages"][-1])
+    _kept(chat.requests)
+
+
+async def test_a_message_that_cannot_be_delivered_leaves_the_earlier_ones_in_place(
+    chat: ParentChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await chat.tell("report", "첫째 보고")
+    await chat.ask("시장 조사", [text("조사를 마쳤습니다.")])
+    await chat.tell("report", "둘째 보고")
+    monkeypatch.setattr(settings, "team_messaging_budget", None)
+    await chat.ask("요약해 줘", [text("요약입니다.")])
+
+    before, after = (texts(one) for one in chat.requests)
+    assert after[: len(before)] == before
+    assert _times(chat.requests[1], "첫째 보고") == 1
+    assert _times(chat.requests[1], "둘째 보고") == 0
+    assert not misfit_thinking(chat.requests)
+
+
+async def test_nothing_is_sent_once_a_message_may_no_longer_be_read(chat: ParentChat) -> None:
+    await chat.tell("report", "비공개 실적")
+    await chat.ask("시장 조사", [text("조사를 마쳤습니다.")])
+    org = await chat.db.get_one(Organization, chat.fence.tenant.org_id)
+    org.settings = {"features": {"agents.team_parent": False, "agents.team_peer": False}}
+    await chat.db.commit()
+
+    history = _answers(chat)
+    await restore_chat_inputs(chat.fence, history)
+    assert not any(history.values())
+    with pytest.raises(ExecutionPermissionChanged):
+        await chat.ask("요약해 줘")
+    assert len(chat.requests) == 1
+
+
+async def test_only_the_chat_that_read_a_message_gets_it_back(chat: ParentChat) -> None:
+    await chat.tell("report", "첫째 보고")
+    await chat.ask("시장 조사", [text("조사를 마쳤습니다.")])
+    history = _answers(chat)
+    await restore_chat_inputs(chat.fence, history)
+    assert "첫째 보고" in str(history)
+
+    mine = chat.fence.tenant
+    others = [
+        replace(chat.fence, conversation_id=uuid4()),
+        *(
+            replace(chat.fence, tenant=replace(mine, **{key: uuid4()}))
+            for key in ("user_id", "org_id", "tenant_id")
+        ),
+    ]
+    for other in others:
+        history = _answers(chat)
+        await restore_chat_inputs(other, history)
+        assert not any(history.values())
+    unrelated: History = {"another-answer": []}
+    await restore_chat_inputs(chat.fence, unrelated)
+    assert unrelated == {"another-answer": []}
