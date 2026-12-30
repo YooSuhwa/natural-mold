@@ -117,6 +117,7 @@ class AgentConfig:
     )
     middleware_configs: list[dict[str, Any]] | None = None
     agent_skills: list[dict[str, Any]] | None = None
+    unplanned_skills: bool = field(default=False, kw_only=True)
     agent_id: str | None = None
     agent_name: str | None = None
     provider_api_keys: dict[str, str | None] | None = None

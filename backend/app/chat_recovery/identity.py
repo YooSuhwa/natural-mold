@@ -134,6 +134,7 @@ _SEPARATE_FIELDS = frozenset(
         "conversation_run_id",
         "staged_models",
         "model_catalog",
+        "unplanned_skills",
     }
 )
 

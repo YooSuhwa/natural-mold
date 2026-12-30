@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -21,20 +22,27 @@ from app.conversation_runs.sources import AgentSource
 from app.credentials import connection_requirements as requirements
 from app.credentials import service
 from app.credentials.creation import CredentialCreation
+from app.marketplace import skill_execution_profiles
 from app.models.agent import Agent
+from app.models.agent_subagent import AgentSubAgentLink
 from app.models.approval_request import ApprovalRequest
-from app.models.conversation import Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.resource_credential_binding import ResourceCredentialBinding
-from app.models.skill import AgentSkillLink
+from app.models.skill import AgentSkillLink, Skill
+from app.models.skill_execution import ImageBatch
 from app.models.tool import AgentToolLink, Tool
+from app.models.user import User
 from app.services import chat_service, queue_result_access
+from app.services.artifacts import document_engine
 from app.services.conversation_run_queue_persistence import InputSender
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
+from app.skills.execution import skill_images
 from app.skills.intake import scanner, workflow
+from app.skills.runtime_dict import to_runtime_dict
 from tests.anthropic_wire import THINKING, text, tool_use
 from tests.authz.e01_support import add_skill, seed
 from tests.authz.f05_support import identity, loaded, per_user_tool, shared_agent
@@ -191,12 +199,21 @@ async def test_a_service_with_many_tools_connected_later(chat: ClaudeChat, cards
 
 
 async def _install_skill(
-    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, *files: tuple[str, bytes]
+    chat: ClaudeChat,
+    monkeypatch: pytest.MonkeyPatch,
+    *files: tuple[str, bytes],
+    name: str = "budget",
+    kind: str = "package",
 ) -> None:
     monkeypatch.setattr(scanner, "scan", safe)
-    body = b"---\nname: budget\ndescription: Summarize budgets\n---\nMake a table."
-    file = ("budget.skill", workflow.pack([("SKILL.md", body), *files]))
-    sent = await chat.client.post(ROOT, headers={"Idempotency-Key": "in"}, files={"file": file})
+    body = f"---\nname: {name}\ndescription: Summarize budgets\n---\nMake a table."
+    key = {"Idempotency-Key": "in"}
+    if kind == "text":
+        told = {"name": name, "slug": name, "description": "Summarize budgets", "content": body}
+        sent = await chat.client.post(f"{ROOT}/text", headers=key, json=told)
+    else:
+        file = (f"{name}.skill", workflow.pack([("SKILL.md", body.encode()), *files]))
+        sent = await chat.client.post(ROOT, headers=key, files={"file": file})
     url = f"{ROOT}/{sent.json()['id']}"
     await run_job()
     checked = (await chat.client.get(url)).json()
@@ -248,6 +265,8 @@ async def _set_up(chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, agent: str)
         await chat.add_helper()
     if agent == "skill":
         await _install_skill(chat, monkeypatch)
+    if agent == "text_skill":
+        await _install_skill(chat, monkeypatch, kind="text")
     if agent.startswith("services"):
         await _link_services(chat)
     if agent == "services":
@@ -255,7 +274,9 @@ async def _set_up(chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, agent: str)
 
 
 @pytest.mark.parametrize("prepared", [False, True])
-@pytest.mark.parametrize("agent", ["alone", "helper", "skill", "services", "services_to_connect"])
+@pytest.mark.parametrize(
+    "agent", ["alone", "helper", "skill", "text_skill", "services", "services_to_connect"]
+)
 async def test_the_runs_that_continue_a_goal(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, cards: None, agent: str, prepared: bool
 ) -> None:
@@ -284,14 +305,19 @@ async def _start_by_itself(chat: ClaudeChat, source: str) -> None:
     async with TestSession() as db:
         here = await db.get_one(Conversation, chat.id)
         agent = await db.get_one(Agent, chat.agent_id)
-        asked = (await chat.runs())[-1]
+        asked = next(reversed(await chat.runs()), None)
         if source == "steer":
+            assert asked
             await _rollover(db, asked, 1)
         else:
-            other = await _conversation(db, agent, "지난 회의", source="ui")
+            helper = await db.scalar(
+                select(Agent).join(AgentSubAgentLink, AgentSubAgentLink.sub_agent_id == Agent.id)
+            )
+            writer, kind = (helper, INDEPENDENT_JOB_SOURCE) if helper else (agent, "ui")
+            other = await _conversation(db, writer, "지난 회의", source=kind)
             sent = ConversationRun(
                 conversation_id=other.id,
-                agent_id=agent.id,
+                agent_id=writer.id,
                 user_id=here.user_id,
                 org_id=here.org_id,
                 tenant_id=here.tenant_id,
@@ -301,14 +327,14 @@ async def _start_by_itself(chat: ClaudeChat, source: str) -> None:
             )
             db.add(sent)
             await db.flush()
-            job = IndependentChatJob(
+            job = asked and IndependentChatJob(
                 tenant_id=here.tenant_id,
                 org_id=here.org_id,
                 user_id=here.user_id,
                 parent_agent_id=agent.id,
                 parent_run_id=asked.id,
                 parent_conversation_id=here.id,
-                child_agent_id=agent.id,
+                child_agent_id=writer.id,
                 child_run_id=sent.id,
                 child_conversation_id=other.id,
                 request_id=uuid4(),
@@ -317,28 +343,30 @@ async def _start_by_itself(chat: ClaudeChat, source: str) -> None:
                 origin="agent",
                 tool_call_id="toolu_job",
             )
-            db.add(job)
-            await db.flush()
+            if job:
+                db.add(job)
+                await db.flush()
             post = AgentInput(
                 conversation_id=chat.id,
                 context=unit_context(TEST_USER_ID),
                 source=cast(AgentSource, source),
                 text="조사 결과: 백만 원",
                 delivery_key=source,
-                sender=InputSender(other.id, sent.id, job.id),
+                sender=InputSender(other.id, sent.id, job.id if job else None),
                 details={"from-title": "지난 회의", "agent-name": "조사", "status": "success"},
             )
             assert (await admit_inbox_post(db, post)).created
             await db.commit()
     await dispatch_next_for_conversation(chat.id)
-    assert (await chat.last_run()).id != asked.id
+    assert not asked or (await chat.last_run()).id != asked.id
 
 
 @pytest.mark.parametrize(
     "source", ["conversation_message", "conversation_reply", "subagent_result", "steer"]
 )
 @pytest.mark.parametrize(
-    ("agent", "prepared"), [("alone", False), ("alone", True), ("skill", True)]
+    ("agent", "prepared"),
+    [("alone", False), ("alone", True), ("skill", True), ("text_skill", False)],
 )
 async def test_a_run_that_starts_without_a_question(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, source: str, agent: str, prepared: bool
@@ -359,6 +387,166 @@ async def test_a_run_that_starts_without_a_question(
     assert "calculator" in _tools(chat.requests[2])
     assert "America/New_York" in str(chat.requests[2]["system"])
     _changed_from(chat)
+
+
+async def test_a_run_started_by_a_result_goes_on_after_a_card(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, cards: None
+) -> None:
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    await chat.add_helper()
+    await _link_services(chat)
+    await chat.ask(SALES)
+    chat.wire.script = [[THINKING, tool_use(WIKI, {"query": "매출"}, "toolu_wiki")]]
+    await _start_by_itself(chat, "subagent_result")
+    assert (await chat.last_run()).status == "interrupted"
+    resumed = await chat.resume({"type": "respond", "message": "skip", "attempt": 1})
+
+    assert resumed.status == "completed"
+    assert "do not ask for account details" in _results(chat.requests[-1])["toolu_wiki"]
+    _changed_from(chat)
+
+
+async def test_a_skill_taken_away_during_a_run_nobody_asked_for(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    await _install_skill(chat, monkeypatch)
+    await chat.ask(SALES)
+
+    async def take_away() -> None:
+        async with TestSession() as db:
+            await db.execute(delete(AgentSkillLink))
+            await db.commit()
+
+    path = f"/runtime/{chat.id}/skills/budget/SKILL.md"
+    chat.wire.script = [[THINKING, tool_use("read_file", {"file_path": path}, "toolu_read")]]
+    chat.wire.meanwhile[len(chat.requests)] = take_away
+    with pytest.raises(AssertionError, match="stream_error"):
+        await _start_by_itself(chat, "conversation_message")
+
+    assert "Make a table" not in str(chat.requests[-1]["messages"])
+
+
+@pytest.mark.parametrize("agent", ["skill", "text_skill"])
+async def test_a_run_nobody_asked_for_goes_on_after_an_approval(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, agent: str
+) -> None:
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    await _use_prepared_runs(chat)
+    await _set_up(chat, monkeypatch, agent)
+    await chat.ask_before("write_file")
+    await chat.ask(SALES)
+    report = {"file_path": f"/conversations/{chat.id}/report.md", "content": "# 매출"}
+    chat.wire.script = [[THINKING, tool_use("write_file", report, "toolu_write")]]
+    await _start_by_itself(chat, "conversation_message")
+    assert (await chat.last_run()).status == "interrupted"
+    resumed = await chat.resume({"type": "approve"})
+
+    assert (resumed.status, resumed.llm_path) == ("completed", "ordinary")
+    assert "Updated file" in _results(chat.requests[-1])["toolu_write"]
+    _changed_from(chat)
+
+
+async def test_a_chat_that_starts_without_a_question(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There is no request to continue, so today's settings decide."""
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    await _set_up(chat, monkeypatch, "text_skill")
+    async with TestSession() as db:
+        user = await db.get_one(User, TEST_USER_ID)
+        user.preferences = {"execution_timezone": "America/New_York"}
+        await db.commit()
+    await _start_by_itself(chat, "conversation_message")
+    await chat.ask(COST)
+
+    assert "calculator" in _tools(chat.requests[0])
+    assert "America/New_York" in str(chat.requests[0]["system"])
+    assert "일부 스킬의 설치 여부" in str(chat.requests[0]["system"])
+    _changed_from(chat)
+
+
+@pytest.mark.parametrize("source", ["goal", "subagent_result"])
+async def test_a_run_nobody_asked_for_reads_no_skill_the_question_could_not(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    set_company_default(monkeypatch, "chat.goals", True)
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    monkeypatch.setattr(queue_result_access, "readable_job_conversations", _every_job)
+    await _install_skill(chat, monkeypatch, kind="text")
+    path = f"/runtime/{chat.id}/skills/budget/SKILL.md"
+    reads = [THINKING, tool_use("read_file", {"file_path": path}, "toolu_read")]
+    chat.wire.script = [[text("먼저 정리했습니다.")], reads, [text("찾지 못했습니다.")]]
+    if source == "goal":
+        await _tell_goal(chat, "보고서 완성", 0)
+        await chat.ask(SALES)
+        await _goal_given_up()
+    else:
+        await chat.ask(SALES)
+        await _start_by_itself(chat, source)
+
+    assert "일부 스킬의 설치 여부" in str(chat.requests[0]["system"])
+    assert "Make a table" not in _results(chat.requests[2])["toolu_read"]
+    _changed_from(chat)
+
+
+async def test_a_run_nobody_asked_for_reads_no_skill_of_another_person(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _install_skill(chat, monkeypatch)
+    async with TestSession() as db:
+        skill = to_runtime_dict((await db.scalars(select(Skill))).one())
+        cfg = SimpleNamespace(agent_id=chat.agent_id, agent_skills=[skill])
+        for person, found in ((TEST_USER_ID, 1), (uuid4(), 0)):
+            reader = skill_execution_profiles.SkillReader(unit_context(person))
+            mounts = await skill_execution_profiles.checked_mounts(cfg, reader, db)
+            assert len(mounts) == found
+
+
+async def test_the_picture_tool_of_a_run_nobody_asked_for(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is listed as in the question's run, and prepares nothing without a request."""
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    monkeypatch.setattr(queue_result_access, "readable_job_conversations", _every_job)
+    monkeypatch.setattr(skill_images, "provider_available", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        skill_execution_profiles,
+        "registered",
+        AsyncMock(return_value=SimpleNamespace(spec={"adapter": "image"})),
+    )
+    await _install_skill(chat, monkeypatch, name="image-generation")
+    await chat.ask(SALES)
+    picture = {"prompt": "표지", "model": "gpt-image-2"}
+    calls = tool_use("prepare_image_batch", {"items": [picture, picture]}, "toolu_pictures")
+    chat.wire.script = [[THINKING, calls], [text("사진은 만들지 못했습니다.")]]
+    await _start_by_itself(chat, "subagent_result")
+
+    assert "prepare_image_batch" in _tools(chat.requests[0])
+    assert (await chat.last_run()).status == "completed"
+    assert not await _image_batches()
+    _changed_from(chat)
+
+
+async def test_the_studio_tools_of_a_run_nobody_asked_for(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A skill that only looks like the released one brings no tool to either run."""
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    monkeypatch.setattr(settings, "artifact_revisions", True)
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(document_engine, "enabled", lambda *_: True)
+    await _install_skill(chat, monkeypatch, name="xlsx-studio")
+    await chat.ask(SALES)
+    await _start_by_itself(chat, "conversation_message")
+
+    assert "xlsx-studio" in str(chat.requests[0]["system"])
+    _changed_from(chat)
+
+
+async def _image_batches() -> list[ImageBatch]:
+    async with TestSession() as db:
+        return list(await db.scalars(select(ImageBatch)))
 
 
 def _results(request: dict[str, Any]) -> dict[str, str]:

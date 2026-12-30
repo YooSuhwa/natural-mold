@@ -235,6 +235,7 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
     from app.services.conversation_run_queue_claim import claim_next_input
     from app.services.room_peer_child import start_parked_peer_child
     from app.services.room_work import dispatch_room_assignment
+    from app.services.tool_request_plan import continues_a_request
     from tests.authz.f05_support import secret
     from tests.authz.h01_support import tuples
     from tests.rooms.direct_work_fixture import direct_work_authz
@@ -418,6 +419,7 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
         ctx = await room_context_for_input(db, queued.id, actor=scene.actor, authz=scene.authz)
         claim = await claim_next_input(db, conversation_id=ctx.conversation_id, context=ctx)
         assert claim is not None
+        assert not continues_a_request(claim.run)
         link = (
             await db.scalars(
                 select(RoomAssignmentRun).where(RoomAssignmentRun.run_id == claim.run.id)

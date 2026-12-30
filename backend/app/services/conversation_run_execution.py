@@ -75,6 +75,7 @@ from app.services.room_work_budget import RoomBudgetExceeded
 from app.services.run_feature_settings import PROMPT_CACHE, configure_run_steering, run_feature
 from app.services.stream_attempt_owner import stream_attempt_owner
 from app.services.tool_connection_wait_open import record_checkpoint_wait
+from app.services.tool_request_plan import UNPLANNED
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -286,6 +287,7 @@ async def _run_conversation(
             output_dir=prepared_start.lease_output_dir(start),
         )
         configure_run_steering(run, cfg)
+        cfg.unplanned_skills = (run.metadata_json or {}).get("skill_policy_mode") == UNPLANNED
         cache_enabled = run_feature(run, PROMPT_CACHE)
         with (
             conversation_prompt_cache(

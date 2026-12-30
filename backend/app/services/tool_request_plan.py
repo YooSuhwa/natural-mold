@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
+from app.authz.org_context import OrgContext
 from app.config import settings
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -15,7 +16,12 @@ from app.models.organization import Organization
 from app.models.tool_request_plan import ToolRequestPlan
 from app.services.execution_contract.identity import ContractError
 
-CONTINUED: Final = "continued"
+UNPLANNED: Final = "unplanned"
+"""The ``skill_policy_mode`` of a run nobody asked for, in a chat whose requests are held to
+``enforce``: it reads the same skills, and runs their scripts without a plan of its own."""
+CONTINUES: Final = "continues_a_request"
+RESUMED: Final = ("basic_tools_v2", CONTINUES, "skill_policy_mode")
+"""What a run that carries the person's answer keeps of the run that asked."""
 
 
 class BasicVersion(IntEnum):
@@ -40,32 +46,63 @@ async def calendar_zone(
     return ZoneInfo(str(name)).key
 
 
-async def _zone_of_the_last_request(db: AsyncSession, conversation_id: UUID) -> str | None:
-    basis = await db.scalar(
-        select(ConversationRun.metadata_json["basic_tools_v2"])
-        .where(
-            ConversationRun.conversation_id == conversation_id,
-            ConversationRun.execution_contract_version.is_not(None),
+async def _last_request(db: AsyncSession, conversation_id: UUID) -> dict[str, Any] | None:
+    """What the last run that was asked for was pinned to; ``None`` when there is none."""
+    last = (
+        await db.execute(
+            select(ConversationRun.metadata_json)
+            .where(
+                ConversationRun.conversation_id == conversation_id,
+                ConversationRun.execution_contract_version.is_not(None),
+            )
+            .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
+            .limit(1)
         )
-        .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
-        .limit(1)
-    )
+    ).first()
+    return None if last is None else last[0] or {}
+
+
+def _zone(last: dict[str, Any] | None) -> str | None:
+    basis = (last or {}).get("basic_tools_v2")
     return basis[2] if basis else None
 
 
-async def continued_tools(db: AsyncSession, queued: ConversationRunInput) -> dict[str, Any]:
-    """The date tools of a run that has no request of its own, so that the model is sent
-    what the conversation's last request was sent."""
-    zone = await _zone_of_the_last_request(db, queued.conversation_id)
-    if not zone or not settings.basic_tools_v2:
-        return {}
-    accepted = utc(queued.created_at).isoformat()
-    calculator = not settings.calculator_disabled
-    return {"basic_tools_v2": [str(queued.id), accepted, zone, calculator, CONTINUED]}
+async def continue_request(
+    db: AsyncSession, queued: ConversationRunInput, run: ConversationRun, context: OrgContext
+) -> None:
+    """Pin a run that has no request of its own to what the conversation's last request was
+    pinned to, so that the model is sent the same tools and skills. A conversation without
+    one is judged by today's settings."""
+    from app.models.conversation import Conversation
+    from app.models.organization import Tenant
+    from app.services.company_execution_settings import skill_mode
+    from app.tenancy.limit_usage import company_timezone
+
+    last = await _last_request(db, queued.conversation_id)
+    if last is None:
+        tenant = await db.get_one(Tenant, context.tenant_id)
+        mode = skill_mode(tenant, await db.get_one(Conversation, queued.conversation_id))
+        zone = await calendar_zone(
+            db, context.user_id, context.org_id, None, company_timezone(tenant.settings).key
+        )
+    else:
+        mode, zone = last.get("skill_policy_mode"), _zone(last)
+    metadata = {**(run.metadata_json or {}), CONTINUES: True}
+    if mode == "enforce":
+        metadata["skill_policy_mode"] = UNPLANNED
+    if zone and settings.basic_tools_v2:
+        accepted = utc(queued.created_at).isoformat()
+        metadata["basic_tools_v2"] = [
+            str(queued.id),
+            accepted,
+            zone,
+            not settings.calculator_disabled,
+        ]
+    run.metadata_json = metadata
 
 
 def continues_a_request(run: ConversationRun) -> bool:
-    return (run.metadata_json or {}).get("basic_tools_v2", [])[4:] == [CONTINUED]
+    return (run.metadata_json or {}).get(CONTINUES) is True
 
 
 async def pin_tools(
@@ -77,8 +114,8 @@ async def pin_tools(
     basic = BasicVersion.LEGACY
     if settings.basic_tools_v2:
         basic = BasicVersion.CALENDAR_ONLY if settings.calculator_disabled else BasicVersion.FULL
-        last = await _zone_of_the_last_request(db, conversation_id) if conversation_id else None
-        req.timezone = last or await calendar_zone(
+        last = await _last_request(db, conversation_id) if conversation_id else None
+        req.timezone = _zone(last) or await calendar_zone(
             db, req.caller_user_id, req.org_id, db.info.get("browser_timezone"), req.timezone
         )
     version = None

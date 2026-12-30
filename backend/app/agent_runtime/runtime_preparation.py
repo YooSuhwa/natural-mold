@@ -130,6 +130,7 @@ async def prepare_runtime_components_impl(
             await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills)
 
     from app.chat_recovery.fence import current_run_fence
+    from app.marketplace.skill_execution_profiles import SkillReader
 
     fence = current_run_fence()
     planned = bool(
@@ -140,12 +141,13 @@ async def prepare_runtime_components_impl(
         and cfg.room_execution is None
         and not cfg.usage_root_agent_id
     )
+    reader = SkillReader(cfg.org_context) if cfg.unplanned_skills else fence if planned else None
     withheld_skills = False
-    if planned and fence and cfg.agent_skills:
+    if reader and cfg.agent_skills:
         from app.marketplace.skill_execution_profiles import checked_mounts
 
         async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-            checked = await checked_mounts(cfg, fence, runtime_db)
+            checked = await checked_mounts(cfg, reader, runtime_db)
             withheld_skills = len(checked) < len(cfg.agent_skills)
             cfg.agent_skills = checked
     last_mark = bindings.perf_counter()
@@ -440,10 +442,10 @@ async def prepare_runtime_components_impl(
         async def check_mounted():
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills, skill_ctx)
-                if planned:
+                if reader:
                     from app.marketplace.skill_execution_profiles import check_mounted_access
 
-                    await check_mounted_access(runtime_db, cfg, fence, skill_ctx)
+                    await check_mounted_access(runtime_db, cfg, reader, skill_ctx)
                     if managed and (
                         not skill_ctx.agent_id
                         or not cfg.agent_skills
@@ -486,7 +488,7 @@ async def prepare_runtime_components_impl(
                 document_executor = executor
             langchain_tools.append(executor)
             if (
-                planned
+                reader
                 and settings.skill_image_consent
                 and "image-generation" in skill_ctx.descriptors
                 and any(
@@ -497,7 +499,7 @@ async def prepare_runtime_components_impl(
                 from app.skills.execution.skill_images import batch_tool, provider_available
 
                 async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-                    if await provider_available(runtime_db, fence, skill_ctx.agent_id):
+                    if await provider_available(runtime_db, reader, skill_ctx.agent_id):
                         langchain_tools.append(batch_tool(skill_ctx))
             system_prompt += (
                 "\n\n## 스킬 사용 규칙\n"

@@ -89,7 +89,11 @@ def tools_for(cfg: AgentConfig, run_id: str | None, trigger: bool, policy: Any):
         blocked = blocked_names(cfg.tool_risk, tools)
         tools = [tool for tool in tools if tool.name not in blocked]
     decisions = _document_decisions(cfg, tools, policy)
-    tools.extend(reference_tools(getattr(cfg, "agent_skills", None)))
+    tools.extend(
+        reference_tools(
+            getattr(cfg, "agent_skills", None), checked=getattr(cfg, "unplanned_skills", False)
+        )
+    )
     layer = SavedDocumentMiddleware(tools, cfg.thread_id)
     return [layer], decisions
 

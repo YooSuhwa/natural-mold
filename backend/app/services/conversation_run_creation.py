@@ -55,6 +55,7 @@ from app.services.conversation_runtime_policy import (
 )
 from app.services.room_run_admission import RoomRunAdmission, require_room_run_admission
 from app.services.run_feature_settings import capture_run_features
+from app.services.tool_request_plan import RESUMED
 from app.tenancy.attribution import RunAttribution
 from app.tenancy.limits import admit_run
 
@@ -304,11 +305,9 @@ async def create_run_from_locked_proof(
             ):
                 raise _conflict("Resume does not match the pending decision")
             interrupted_parent = latest
-            if latest.metadata_json and "basic_tools_v2" in latest.metadata_json:
-                metadata = {
-                    **(metadata or {}),
-                    "basic_tools_v2": latest.metadata_json["basic_tools_v2"],
-                }
+            asked = latest.metadata_json or {}
+            if kept := {key: asked[key] for key in RESUMED if key in asked}:
+                metadata = {**(metadata or {}), **kept}
             if (latest.metadata_json or {}).get(APPROVAL_STEP_KEY) is True:
                 metadata = {**(metadata or {}), APPROVAL_STEP_KEY: True}
             if inherited := inherited_manifest(latest.metadata_json):
