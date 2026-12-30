@@ -27,6 +27,7 @@ from tests.test_conversation_gate_model import _build_agent, _config, _Recording
 PACKAGES = Path(__file__).parents[1] / "app" / "seed" / "system_skill_packages"
 POLICY = GatePolicy(uuid4(), "enforce", prohibit_original=True, surface="web_chat")
 BLOCK = replace(POLICY, action="block")
+STILL_BLOCKED = "patent-hwpx-generator/scripts/generate_hwpx.py"
 GUIDES = ("hwpx-studio", "pptx-studio", "xlsx-studio", "image-generation")
 BOTH = pytest.mark.parametrize("policy", [POLICY, BLOCK], ids=["redact", "block"])
 
@@ -55,12 +56,11 @@ async def _blocked(policy: GatePolicy, text: str) -> bool:
         path.relative_to(PACKAGES).as_posix()
         for path in PACKAGES.rglob("*")
         if path.suffix in (".md", ".json", ".py", ".cjs", ".toml")
+        and path.relative_to(PACKAGES).as_posix() != STILL_BLOCKED
     ),
 )
 async def test_every_shipped_file_reads_unchanged(policy: GatePolicy, path: str) -> None:
     text = _guide("", path)
-    if path.endswith(".py"):
-        text = re.sub(r'"http://[^"]+"', '""', text)
     matches: list[GrepMatch] = [
         {"path": path, "line": number, "text": line}
         for number, line in enumerate(text.split("\n"), 1)
@@ -72,6 +72,14 @@ async def test_every_shipped_file_reads_unchanged(policy: GatePolicy, path: str)
     found = [format_grep_matches(m, "content") for m in (matches, around[1::3])]
     for seen in (text, format_content_with_line_numbers(text), *found):
         assert await inspect_text(policy, seen) == seen
+
+
+async def test_a_script_with_a_web_address_is_still_blocked() -> None:
+    text = _guide("", STILL_BLOCKED)
+    assert await _blocked(BLOCK, text)
+    safe = await inspect_text(POLICY, text)
+    kept = re.escape(safe).replace(re.escape("[URL]"), r"http://[^\s\"]+")
+    assert safe != text and re.fullmatch(kept, text)
 
 
 @BOTH
