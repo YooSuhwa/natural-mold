@@ -120,6 +120,14 @@ _VALUE_START = re.compile(
     rf"{_NAME}\s*(?:[\"']\s*)?(?:[:=]|\Z)|api[ _-]?(?:ke?)?\Z|-----BEGIN",
     re.IGNORECASE,
 )
+_DIGIT = re.compile(r"\d")
+_LIKE_NO_WORD = re.compile(
+    r"[a-z]\d*[A-Z]|[A-Z]{2}[a-z]{2}|[A-Za-z][!@#$%^&*?][A-Za-z]"
+    r"|(?<![A-Za-z\d])[a-z]{4,12}(?!(?:19|20)\d\d(?!\d))\d{4,6}(?![A-Za-z\d])"
+)
+_ESCAPED_END = re.compile(
+    r"""(?<!\\)(?:(?:\\++[nrt])+(?:[-*•|]|\d{1,3}[.)]|(?![A-Za-z\d]))|\\++(?=["']))"""
+)
 _ESCAPED_SPACE = re.compile(r"\\[nrt]")
 _IN_ESCAPE = re.compile(r"(?<=\\)[bfnrtu]")
 _BACKSLASH = re.compile(r"\\")
@@ -987,13 +995,41 @@ def _escaped_lines(text: str, hidden: Sequence[Span]) -> Callable[[int], bool]:
     return lambda at: bisect_right(starts, at) in lines
 
 
+def _made_by_escapes(text: str, label: int, span: Span, read: Sequence[Span]) -> bool:
+    """Whether a value is one only for want of the line breaks that its escapes stand for.
+
+    ``read`` are the values once the escapes are read. What comes before the last of them was read
+    too, and is none unless it is random or spelled like no word. After it a digit will do. A value
+    on a line below its ``label`` wants for no such break.
+    """
+    start, end = span
+    index = bisect_left(read, (end, 0))
+    if index and read[index - 1][1] > start:
+        begin, stop = read[index - 1]
+        if _IN_ESCAPE.match(text, start):
+            start += 1
+        if escape := _ESCAPED_END.match(text, stop):
+            stop = escape.end()
+        return begin <= start and end <= stop
+    if text.find("\n", label, start) >= 0:
+        return False
+    last = index == len(read)
+    return not any(
+        looks_secret(word, given=False)
+        or _LIKE_NO_WORD.search(word)
+        or (last and _DIGIT.search(word))
+        for word in _ESCAPED_END.split(text[start:end])
+    )
+
+
 def _judged(text: str, depth: int = _DEEPEST_JSON) -> _Fields:
     """Judge what a text says, not how it is escaped.
 
     Text with escapes that is not JSON, like JSON cut short or a password with a backslash, is
     judged both ways: a field that holds no secret once unescaped is harmless, any other is
     hidden in full. Nothing starts inside an escape, as ``npostgres://`` would after ``\\n``. A
-    backslash that only a secret has on its line is no escape.
+    backslash that only a secret has on its line is no escape. The words and the ``\\n-`` that would
+    be hidden only for want of a line break stay.
     """
     if not depth:
         return _fields(text)
@@ -1015,6 +1051,9 @@ def _judged(text: str, depth: int = _DEEPEST_JSON) -> _Fields:
             and not (escaped(a) or _ESCAPED_SPACE.match(text, a))
             for a, b in whole
         )
+        if spans:
+            read = sorted(spans)
+            whole = [span for span in whole if not _made_by_escapes(text, found[1], span, read)]
         judged[found] = [*whole, *spans] if spans or kept else []
     return judged
 
