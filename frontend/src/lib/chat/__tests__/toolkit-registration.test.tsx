@@ -127,6 +127,10 @@ describe('assistant-ui toolkit registration', () => {
     'ask_user',
     'tavily_search',
     'workflow_report',
+    'propose_memory',
+    'save_user_memory',
+    'search_memory',
+    'write_file',
   ])('shows that a refused %s did not run, in place of its own card', async (toolName) => {
     render(
       <Harness
