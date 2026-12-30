@@ -12,12 +12,16 @@ from httpx import AsyncClient, Response
 from langchain.agents.middleware import ModelRequest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import moldy_budget
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.placed_context import PlacedRecall
 from app.config import settings
+from app.conversation_runs.sources import SUBAGENT_RESULT
+from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.model import Model
 from tests.anthropic_wire import THINKING, direct_claude, text
 from tests.claude_chat import ChatWire, ClaudeChat, keep_chats_here
@@ -97,6 +101,41 @@ async def test_the_recall_of_a_question_that_two_summaries_replaced(
             assert f"{TOPICS[left - 1]} 기준" in said[1]
     assert len(summaries) >= 2
     assert not misfit_thinking(main_chat.requests)
+
+
+async def _withdraw(db: AsyncSession, run: ConversationRun) -> None:
+    """The turn stands on the result of a task that nobody may read any more."""
+    await db.execute(
+        update(ConversationRunInput)
+        .where(ConversationRunInput.run_id == run.id)
+        .values(source=SUBAGENT_RESULT)
+    )
+    await db.commit()
+
+
+async def test_the_recall_of_a_withdrawn_question_does_not_come_back_after_a_summary(
+    main_chat: MainChat, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last question before the summary recalled nothing, the one before it is withdrawn."""
+    monkeypatch.setattr(moldy_budget, "cap", lambda _: 60_000)
+    kept, withdrawn, silent = TOPICS[:3]
+    for topic in TOPICS:
+        if topic != silent:
+            await _save(db, f"{topic} 기준: {topic} 문서를 따른다")
+    await db.commit()
+    for topic in TOPICS:
+        main_chat.wire.script = [[THINKING, text("답변 " * 6000)]]
+        run = await main_chat.ask(topic)
+        if topic == withdrawn:
+            assert f"{withdrawn} 기준" in str(main_chat.requests[-1])
+            await _withdraw(db, run)
+
+    after = main_chat.requests[TOPICS.index(silent) :]
+    assert not any(f"{withdrawn} 기준" in str(request) for request in after)
+    assert any(
+        said[0].startswith("앞선") and f"{kept} 기준" in said[1] and said[3] == TOPICS[3]
+        for said in ([text for _, text in spoken(request)] for request in after)
+    )
 
 
 def test_a_withdrawn_question_takes_its_recall_along() -> None:

@@ -58,6 +58,7 @@ from app.models.memory import (
 from app.services import memory_embedder
 from app.services.conversation_run_queue_payload import input_preview
 from app.services.memory_settings_reads import recall_enabled
+from app.services.returned_turns import withdrawn_result_runs
 from app.text import korean_terms
 
 logger = logging.getLogger(__name__)
@@ -878,7 +879,8 @@ async def placed_recalls(
 
     The text is made again from the records, so a memory that was deleted, changed or may no
     longer be read is gone or changed here too. A question keeps its first recall. The one of
-    ``root_id`` is here even if it found nothing, so that its question gets recorded.
+    ``root_id`` is here even if it found nothing, so that its question gets recorded. The main
+    chat hides a turn that stands on an unreadable task result, so its recall is left out.
     """
     own = MemoryRecallRun.run_id == root_id
     receipts = (
@@ -896,6 +898,11 @@ async def placed_recalls(
             .order_by(MemoryRecallRun.created_at, MemoryRecallRun.id)
         )
     ).all()
+    meta = run.metadata_json or {}
+    if not alone and (meta.get("moldy_platform_read") or meta.get("moldy_result_notice")):
+        withdrawn = await withdrawn_result_runs(db, context, run.conversation_id)
+        hidden = {str(run_id) for run_id in withdrawn} - {root_id}
+        receipts = [receipt for receipt in receipts if receipt.run_id not in hidden]
     recalled: dict[str, list[uuid.UUID]] = {}
     for run_id, record_id in await db.execute(
         select(MemoryRecall.run_id, MemoryRecall.record_id)
