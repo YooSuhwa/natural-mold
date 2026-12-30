@@ -585,7 +585,7 @@ async def test_same_provider_policy_does_not_cross_custom_endpoints() -> None:
 
 
 def test_gateway_policy_denial_is_not_a_transient_500() -> None:
-    import httpx
+    import httpx2
     import openai
 
     from app.agent_runtime.runtime.models import _is_retryable_model_error
@@ -593,7 +593,7 @@ def test_gateway_policy_denial_is_not_a_transient_500() -> None:
     def rejected(details: str):
         return openai.InternalServerError(
             "failed",
-            response=httpx.Response(500, request=httpx.Request("POST", "https://llm.example")),
+            response=httpx2.Response(500, request=httpx2.Request("POST", "https://llm.example")),
             body={"code": "500", "message": "Custom code guardrail execution failed: " + details},
         )
 

@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx
+import httpx2
 from pydantic import AfterValidator
 
 type StreamRetryProvider = Literal["openai", "openai_compatible", "openrouter"]
@@ -13,7 +14,7 @@ _HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def gateway_origin(url: object, *, origin_only: bool = False) -> str | None:
-    if not isinstance(url, (str, httpx.URL)):
+    if not isinstance(url, (str, httpx.URL, httpx2.URL)):
         return None
     value = str(url)
     if "\\" in value or any(ord(char) <= 32 or ord(char) == 127 for char in value):

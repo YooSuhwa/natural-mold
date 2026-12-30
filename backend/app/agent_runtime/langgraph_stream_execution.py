@@ -42,6 +42,7 @@ from app.conversation_gate.room_resume import verify_room_graph_command
 from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.llm_gateway.lifetime import model_lifetime
 from app.observability.langfuse import LangfuseTraceRecord
+from app.observability.langfuse_context import run_failed
 
 _USE_PREPPED_LC_MESSAGES: Any = object()
 
@@ -290,6 +291,8 @@ async def _stream_langgraph_body(
                 **({"room_controls_enabled": True} if cfg.room_controls_enabled else {}),
             ):
                 yield chunk
+            if stream_errors:
+                run_failed(stream_errors[0].error)
     except asyncio.CancelledError:
         if ctx is not None and usage_sink:
             await langgraph_attr("hooks").run_post(

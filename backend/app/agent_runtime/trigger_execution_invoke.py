@@ -20,6 +20,7 @@ from app.agent_runtime.identity import AgentIdentityError
 from app.agent_runtime.run_error_codes import denial_error_code, run_error_code
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.schedule_stop import stop_of
 from app.agent_runtime.stream_error_messages import TRIGGER_RUN_FAILED
 from app.agent_runtime.trigger_agent_config import (
     TriggerConfigSource,
@@ -117,6 +118,7 @@ async def invoke_trigger_run(
             fallback_chain=fallback_chain,
             access_plan=materialized.access_plan,
             approval_policy=trigger.approval_policy,
+            schedule_stop=stop_of(run),
         )
     )
     apply_bindings(cfg, registered)

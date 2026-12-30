@@ -8,7 +8,7 @@ from copy import deepcopy
 from typing import Any
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.language_models import BaseChatModel
@@ -223,14 +223,14 @@ async def _check_answers(
         notes.append({"title": title, "body": body, "folder": folder})
         return "저장했습니다."
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: httpx2.Request) -> httpx2.Response:
         stream = bool(json.loads(request.content).get("stream"))
         asked.append(stream)
         answer = (answers[len(asked) - 1] if len(asked) <= len(answers) else _said)(stream)
         if not stream:
-            return httpx.Response(200, json=answer)
+            return httpx2.Response(200, json=answer)
         events = (event if event == DONE else json.dumps(event) for event in answer)
-        return httpx.Response(
+        return httpx2.Response(
             200,
             headers={"content-type": "text/event-stream"},
             text="".join(f"data: {event}\n\n" for event in events),

@@ -5,7 +5,7 @@ import gc
 import json
 from collections.abc import AsyncIterator, Callable, Iterator
 
-import httpx
+import httpx2
 import pytest
 
 from app.agent_runtime import model_provider_builders
@@ -32,8 +32,8 @@ def _chunk(text: str) -> bytes:
     return f"data: {json.dumps(body)}\n\n".encode()
 
 
-class _ObservedClient(httpx.AsyncClient):
-    def __init__(self, transport: httpx.MockTransport) -> None:
+class _ObservedClient(httpx2.AsyncClient):
+    def __init__(self, transport: httpx2.MockTransport) -> None:
         super().__init__(transport=transport)
         self.closed = asyncio.Event()
 
@@ -55,12 +55,12 @@ class _SlowServer:
         yield _chunk("second")
         yield b"data: [DONE]\n\n"
 
-    async def _answer(self, request: httpx.Request) -> httpx.Response:
+    async def _answer(self, request: httpx2.Request) -> httpx2.Response:
         headers = {"content-type": "text/event-stream"}
-        return httpx.Response(200, headers=headers, content=self._body())
+        return httpx2.Response(200, headers=headers, content=self._body())
 
-    def client(self, **_: object) -> httpx.AsyncClient:
-        client = _ObservedClient(transport=httpx.MockTransport(self._answer))
+    def client(self, **_: object) -> httpx2.AsyncClient:
+        client = _ObservedClient(transport=httpx2.MockTransport(self._answer))
         self.clients.append(client)
         return client
 
@@ -68,8 +68,11 @@ class _SlowServer:
 @pytest.fixture
 def server(monkeypatch: pytest.MonkeyPatch) -> _SlowServer:
     slow = _SlowServer()
-    monkeypatch.setattr(model_provider_builders, "outbound_http_client", slow.client, raising=False)
-    monkeypatch.setattr("app.outbound.client.outbound_http_client", slow.client)
+    monkeypatch.setattr(
+        model_provider_builders,
+        "outbound_model_http_clients",
+        lambda **_: (httpx2.Client(), slow.client()),
+    )
     return slow
 
 

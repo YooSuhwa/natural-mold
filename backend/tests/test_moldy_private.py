@@ -349,7 +349,7 @@ async def test_private_turn_metering_survives_an_old_caller_setting_and_replayed
     from decimal import Decimal
     from unittest.mock import AsyncMock
 
-    import httpx
+    import httpx2
 
     from app.config import settings
     from app.models.daily_spend_user import DailySpendUser
@@ -377,9 +377,9 @@ async def test_private_turn_metering_survives_an_old_caller_setting_and_replayed
     second = PrivateTurn(request_id=uuid4(), revision=1, text=SecretStr("다음 입력"))
     answers = iter(["기존 응답", "새 응답"])
 
-    def reply(request: httpx.Request) -> httpx.Response:
+    def reply(request: httpx2.Request) -> httpx2.Response:
         assert request.url.host == "openai.example.test"
-        return httpx.Response(200, json=ANSWERS["openai"](next(answers)))
+        return httpx2.Response(200, json=ANSWERS["openai"](next(answers)))
 
     with one_wire_for_both_paths(monkeypatch, reply):
         with monkeypatch.context() as disabled:

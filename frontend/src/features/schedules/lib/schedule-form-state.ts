@@ -27,10 +27,13 @@ export interface ScheduleRequestOptions {
   autoPauseEnabled: boolean
   defaultMessage: string
   approvalPolicy?: ApprovalPolicy
+  stopCondition?: string
+  savedStopCondition?: string | null
 }
 
 export type ApprovalPolicy = 'inbox' | 'blocked'
 export const DEFAULT_AUTO_PAUSE_AFTER_FAILURES = '10'
+export const STOP_CONDITION_MAX_LENGTH = 500
 
 export const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 export const WEEKDAY_CRON = [0, 1, 2, 3, 4, 5, 6] as const
@@ -210,6 +213,12 @@ function withCommonOptions(
     options.autoPauseEnabled && options.autoPauseAfterFailures.trim()
       ? Number(options.autoPauseAfterFailures)
       : null
+  const stopCondition =
+    req.trigger_type === 'one_time'
+      ? null
+      : (options.stopCondition ?? '').split(/\s+/).filter(Boolean).join(' ') || null
+  const stopConditionChanged =
+    options.savedStopCondition === undefined || stopCondition !== options.savedStopCondition
 
   return {
     ...req,
@@ -222,5 +231,6 @@ function withCommonOptions(
     end_at: options.endAt ? zonedIso(options.endAt, req.timezone ?? 'Asia/Seoul') : null,
     auto_pause_after_failures: parsedFailures && parsedFailures > 0 ? parsedFailures : null,
     ...(options.approvalPolicy ? { approval_policy: options.approvalPolicy } : {}),
+    ...(stopConditionChanged ? { stop_condition: stopCondition } : {}),
   }
 }

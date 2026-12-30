@@ -10,6 +10,11 @@ export const sharesApi = {
       method: 'POST',
     }),
 
+  update: (conversationId: string) =>
+    apiFetch<ShareLink>(`/api/conversations/${conversationId}/share`, {
+      method: 'PUT',
+    }),
+
   revoke: (conversationId: string) =>
     apiFetch<void>(`/api/conversations/${conversationId}/share`, {
       method: 'DELETE',

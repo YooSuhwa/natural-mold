@@ -802,6 +802,7 @@ async def test_create_cron_schedule_interval(db: AsyncSession, patch_write_sessi
             "conversation_policy": "schedule_thread",
             "max_runs": 3,
             "auto_pause_after_failures": 2,
+            "stop_condition": "서버가 정상으로 돌아오면",
         }
     )
     assert "생성 완료" in result
@@ -815,6 +816,18 @@ async def test_create_cron_schedule_interval(db: AsyncSession, patch_write_sessi
     assert trigger.conversation_policy == "schedule_thread"
     assert trigger.max_runs == 3
     assert trigger.auto_pause_after_failures == 2
+    assert trigger.stop_condition == "서버가 정상으로 돌아오면"
+
+    update = _find_tool(tools, "update_cron_schedule")
+    await update.ainvoke({"schedule_id": str(trigger.id), "message": "상태만 확인"})
+    await db.refresh(trigger)
+    assert (trigger.input_message, trigger.stop_condition) == (
+        "상태만 확인",
+        "서버가 정상으로 돌아오면",
+    )
+    await update.ainvoke({"schedule_id": str(trigger.id), "stop_condition": ""})
+    await db.refresh(trigger)
+    assert trigger.stop_condition is None
 
 
 @pytest.mark.asyncio

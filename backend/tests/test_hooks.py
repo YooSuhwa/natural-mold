@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-import httpx
+import httpx2
 import openai
 import pytest
 from sqlalchemy import select
@@ -235,7 +235,7 @@ async def test_audit_hook_writes_row_only_when_credential_present(monkeypatch) -
         (RuntimeError("connect to http://internal.example.test:4000 refused"), "run_failed"),
         (AppError("quota_exceeded", "사용 한도에 도달했습니다", 429), "사용 한도에 도달했습니다"),
         (
-            openai.APITimeoutError(httpx.Request("POST", "http://internal.example.test/v1")),
+            openai.APITimeoutError(httpx2.Request("POST", "http://internal.example.test/v1")),
             "provider_timeout",
         ),
     ],

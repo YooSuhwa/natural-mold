@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from langchain_core.messages import AnyMessage, BaseMessage
@@ -740,6 +741,49 @@ async def build_message_tree(
             if has_refusal_record(message)
         ]
     return tree
+
+
+async def build_snapshot_tree(
+    checkpointer: Any, thread_id: str, checkpoint_id: str
+) -> MessageTree | None:
+    """The messages exactly at ``checkpoint_id``, as one line without branch choices.
+
+    Refusals recorded later, on this branch or another, still apply to the published copy.
+    """
+    headers = await _collect_checkpoint_headers(checkpointer, thread_id)
+    header = next((h for h in headers if h.checkpoint_id == checkpoint_id), None)
+    if header is None:
+        return None
+    nodes: list[MessageTreeNode] = []
+    parent: str | None = None
+    for idx, msg in enumerate(await _messages_for_header(checkpointer, thread_id, header)):
+        nodes.append(MessageTreeNode(msg, parent, checkpoint_id))
+        parent = _message_id(msg, idx)
+    leaves, _ = await _collect_leaf_checkpoints(checkpointer, thread_id)
+    return MessageTree(
+        nodes=nodes,
+        active_tip_message_id=parent,
+        active_checkpoint_id=checkpoint_id,
+        refusal_records=[
+            message
+            for leaf in leaves
+            if leaf.checkpoint_id != checkpoint_id
+            for message in leaf.messages
+            if has_refusal_record(message)
+        ],
+    )
+
+
+async def checkpoint_at(checkpointer: Any, thread_id: str, moment: datetime) -> str | None:
+    """The newest root checkpoint written at or before ``moment`` (naive UTC)."""
+    limit = moment.replace(tzinfo=UTC)
+    async for ct in checkpointer.alist(
+        {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+    ):
+        stamp = (ct.checkpoint or {}).get("ts")
+        if stamp and datetime.fromisoformat(stamp) <= limit:
+            return (ct.config or {}).get("configurable", {}).get("checkpoint_id")
+    return None
 
 
 async def build_message_tree_full(

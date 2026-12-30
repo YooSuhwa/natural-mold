@@ -73,7 +73,6 @@ router = APIRouter(tags=["shares"], dependencies=[Depends(_prevent_reuse)])
 @router.get(
     "/api/conversations/{conversation_id}/share",
     response_model=ShareLinkResponse | None,
-    dependencies=[Depends(owned_conversation)],
 )
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def get_active_share(
@@ -81,11 +80,46 @@ async def get_active_share(
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
+    conv: Conversation = Depends(owned_conversation),
 ) -> ShareLinkResponse | None:
     """Return the active share link, or ``None`` when the conversation is private."""
     link = await share_service.get_active_share_for_conversation(db, conversation_id, context)
     if link is None:
         return None
+    view = ShareLinkResponse.model_validate(link)
+    view.has_unpublished_changes = await share_service.has_unpublished_changes(
+        db, link, conv, context
+    )
+    return view
+
+
+@router.put(
+    "/api/conversations/{conversation_id}/share",
+    response_model=ShareLinkResponse,
+)
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def update_share(
+    conversation_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    conv: Conversation = Depends(owned_conversation),
+) -> ShareLinkResponse:
+    """Publish the conversation as it is now under the existing link."""
+    link = await share_service.update_share_snapshot(db, conv, context)
+    await audit_service.record_self_event(
+        db,
+        user,
+        action="conversation.share_update",
+        target_type="conversation",
+        target_id=conversation_id,
+        target_name=conv.title,
+        request=request,
+        metadata={"share_id": str(link.id), "token_prefix": link.share_token[:8]},
+    )
+    await db.commit()
     return ShareLinkResponse.model_validate(link)
 
 

@@ -230,6 +230,11 @@
     "rooms": "Schedule provenance ('scheduled' or 'run_now') describes a trigger occurrence. Room assignments keep their own execution and scheduling semantics."
   },
   {
+    "file": "frontend/src/features/schedules/components/stop-condition.tsx",
+    "expression": "text={t(run.source === 'run_now' ? 'judgedManual' : 'judged', { reason: run.stop_reason })}",
+    "rooms": "Schedule provenance ('scheduled' or 'run_now') only picks the sentence about the owner's stop condition. Room assignments have no stop condition."
+  },
+  {
     "file": "frontend/src/lib/ag-ui/chat-actions.ts",
     "expression": "input.source !== 'chat' ||",
     "rooms": "Ordinary retry accepts a failed chat input in its conversation. Room retries use the room command and current assignment authority."

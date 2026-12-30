@@ -32,11 +32,11 @@ async def public_artifact_file(
     download: bool,
     render_hwpx: bool = False,
 ) -> ArtifactTextContent | Response:
-    checkpoint = share.conversation.active_branch_checkpoint_id
+    edition = share.link.edition
     result = await read_public_artifact(
         db, share, artifact_id, download=download, render_hwpx=render_hwpx
     )
-    await confirm_public_read(db, share, checkpoint, None)
+    await confirm_public_read(db, share, edition, None)
     return result
 
 
@@ -47,7 +47,7 @@ async def protect_public_messages(
     envelope = await build_public_envelope(db, share)
     conv, context = share.conversation, share.context
     latest = await conversation_run_service.latest_run_for_conversation(
-        db, conversation_id=conv.id, context=context
+        db, conversation_id=conv.id, context=context, until=share.link.published_at
     )
     if latest is not None and latest.status != "completed":
         envelope.withhold_unfinished_output()
@@ -74,7 +74,7 @@ async def protected_public_snapshot(
     titles = VisibleTitles(policy)
     return SharedConversationView(
         share_token=share.link.share_token,
-        conversation_title=await titles.title(share.conversation.title),
+        conversation_title=await titles.title(share.link.snapshot_title),
         conversation_created_at=share.conversation.created_at,
         agent=SharedAgentBrief(
             name=await titles.title(share.agent.name) or "",
@@ -82,38 +82,38 @@ async def protected_public_snapshot(
         ),
         messages=envelope.messages,
         traces=[],
-        shared_at=share.link.created_at,
+        shared_at=share.link.published_at,
     )
 
 
 async def read_public_snapshot(db: AsyncSession, share: PublicShare) -> SharedConversationView:
-    token, checkpoint = share.link.share_token, share.conversation.active_branch_checkpoint_id
+    token, edition = share.link.share_token, share.link.edition
     policy = await conversation_output_policy(db, share.conversation, share.context)
     if policy is None:
-        cached = share_cache.get_snapshot(token, checkpoint)
+        cached = share_cache.get_snapshot(token, edition)
         if cached is not None:
             return cached
         result = await build_public_snapshot(db, share)
     else:
         envelope = await protect_public_messages(db, share, policy)
         result = await protected_public_snapshot(share, envelope, policy)
-    await confirm_public_read(db, share, checkpoint, policy)
+    await confirm_public_read(db, share, edition, policy)
     if policy is None:
-        share_cache.put_snapshot(token, checkpoint, result)
+        share_cache.put_snapshot(token, edition, result)
     return result
 
 
 async def read_public_envelope(db: AsyncSession, share: PublicShare) -> MessagesEnvelope:
-    token, checkpoint = share.link.share_token, share.conversation.active_branch_checkpoint_id
+    token, edition = share.link.share_token, share.link.edition
     policy = await conversation_output_policy(db, share.conversation, share.context)
     if policy is None:
-        cached = share_cache.get_envelope(token, checkpoint)
+        cached = share_cache.get_envelope(token, edition)
         if cached is not None:
             return cached
         result = await build_public_envelope(db, share)
     else:
         result = await protect_public_messages(db, share, policy)
-    await confirm_public_read(db, share, checkpoint, policy)
+    await confirm_public_read(db, share, edition, policy)
     if policy is None:
-        share_cache.put_envelope(token, checkpoint, result)
+        share_cache.put_envelope(token, edition, result)
     return result

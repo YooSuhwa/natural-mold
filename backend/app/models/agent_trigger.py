@@ -50,6 +50,8 @@ class AgentTrigger(RequiredOrgScope, Base):
     max_runs: Mapped[int | None] = mapped_column(Integer, nullable=True)
     end_at: Mapped[datetime | None] = mapped_column(nullable=True)
     auto_pause_after_failures: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stop_condition: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    stop_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     approval_policy: Mapped[str] = mapped_column(
         String(20), nullable=False, default="inbox", server_default="inbox"
     )

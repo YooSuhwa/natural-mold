@@ -6,10 +6,6 @@ import {
   toStandardInterruptPayload,
 } from '@/lib/chat/auth-required-interrupt'
 import {
-  activeInterruptPayloads,
-  resolvedInterruptToolCallsFromDecisions,
-} from '@/lib/chat/langgraph-runtime/hitl-interrupts'
-import {
   standardPayloadFromInterrupt,
   standardPayloadsFromInterrupts,
 } from '@/lib/chat/interrupt-payload'
@@ -70,12 +66,6 @@ describe('auth_required interrupts', () => {
     const first = standardPayloadFromInterrupt({ id: 'int-1', value: { ...value, attempt: 1 } })
     const second = standardPayloadFromInterrupt({ id: 'int-1', value: { ...value, attempt: 2 } })
     if (!first || !second) throw new Error('auth_required payload was not recognized')
-    const resolved = resolvedInterruptToolCallsFromDecisions(first, [
-      { type: 'respond', message: 'retry' },
-    ])
-
-    expect(activeInterruptPayloads([first], [], resolved)).toEqual([])
-    expect(activeInterruptPayloads([second], [], resolved)).toEqual([second])
     const [firstCall] = standardInterruptToToolCalls(first)
     const [secondCall] = standardInterruptToToolCalls(second)
     expect(secondCall.id).not.toBe(firstCall.id)

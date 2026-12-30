@@ -29,7 +29,7 @@ from tests.authz.native_private_mutation_checks import (
 from tests.authz.native_private_roots import seed_private_roots
 from tests.authz.test_registration_policy_integration import signup_app
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("share_saver")]
 
 
 async def test_exact_twenty_native_private_roots_are_disjoint_across_companies(

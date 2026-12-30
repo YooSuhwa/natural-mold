@@ -14,7 +14,16 @@ from app.observability.langfuse_metadata import _metadata_for_run, _tags_for_run
 from app.observability.langfuse_redaction import redact_payload as redact_payload
 
 from .conversation_privacy import protect_chat_observability
-from .otlp import Trace, base_url, enabled, end, set_values, start, trace_id_of
+from .otlp import (
+    Trace,
+    base_url,
+    enabled,
+    end,
+    langfuse_enabled,
+    set_values,
+    start,
+    trace_id_of,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,8 +38,8 @@ EMPTY = "Langfuse trace returned no observations; showing local trace events fal
 
 
 def is_langfuse_enabled() -> bool:
-    """Return whether trace capture should run for the current settings."""
-    return enabled()
+    """Return whether a trace can be read back from Langfuse."""
+    return langfuse_enabled()
 
 
 def _trace_url(trace_id: str) -> str:
@@ -45,19 +54,21 @@ def build_langfuse_run_context(
     source: str,
 ) -> LangfuseRunContext:
     """An API run is given by its public id, and traced under its row like every other run."""
+    chat = source not in {"workflow", "trigger", "api"} or cfg.guardrail_rules is not None
     if not run_id or not enabled():
-        return LangfuseRunContext(enabled=False)
+        return LangfuseRunContext(enabled=False, chat=chat)
     try:
         row_id = getattr(cfg, "conversation_run_id", None) or run_id
         trace_id = trace_id_of(row_id)
-        chat = source not in {"workflow", "trigger", "api"} or cfg.guardrail_rules is not None
         metadata = _metadata_for_run(cfg, run_id=row_id, source=source)
         if row_id != run_id:
             metadata["moldy_api_run_id"] = run_id
         name = f"agent.{source}"
         return LangfuseRunContext(
             enabled=True,
-            trace=LangfuseTraceRecord("langfuse", trace_id, _trace_url(trace_id)),
+            trace=LangfuseTraceRecord("langfuse", trace_id, _trace_url(trace_id))
+            if langfuse_enabled()
+            else None,
             spans=Trace(
                 trace_id,
                 trace_attributes(metadata, name),
@@ -70,7 +81,7 @@ def build_langfuse_run_context(
         )
     except Exception:
         logger.warning("Langfuse tracing disabled for this run", exc_info=True)
-        return LangfuseRunContext(enabled=False)
+        return LangfuseRunContext(enabled=False, chat=chat)
 
 
 async def waiting_since(db: AsyncSession, run: ConversationRun) -> datetime | None:
@@ -112,7 +123,7 @@ async def fetch_langfuse_observations(
 
     Returns ``([], reason)`` on every failure. Callers then show the stored message events.
     """
-    if not enabled():
+    if not langfuse_enabled():
         return [], "Langfuse disabled"
     now = datetime.now(UTC)
     params = {

@@ -545,6 +545,7 @@ it.each([
   ['team_wait_skipped', /모델이 하위 에이전트의 결과를 기다리지 않아 실행을 멈췄어요/],
   ['output_truncated', /모델의 출력 한도에 걸려 답변을 끝내지 못했어요/],
   ['call_limit_reached', /에이전트 설정에서 한도를 늘리거나/],
+  ['repeated_steps', /같은 작업을 되풀이하고 결과가 바뀌지 않아 실행을 멈췄어요/],
   ['provider_disconnected', /모델 서버와의 연결이 끊겼어요/],
   ['provider_temporarily_unavailable', /일시적인 장애.*잠시 뒤 다시 시도/],
   ['provider_rate_limited', /요청이 너무 많.*잠시 뒤 다시 시도/],

@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from uuid import UUID, uuid4
 
-import httpx
+import httpx2
 import pytest
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -91,7 +91,7 @@ async def test_native_suggested_answers_obey_policy_at_each_boundary(
         guard = Guard(RuleSet("room-choice", 1, (rule,)), room.tenant_id)
     requests: list[dict] = []
 
-    def provider(request: httpx.Request) -> httpx.Response:
+    def provider(request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         requests.append(body)
         assert not body.get("stream")
@@ -121,7 +121,7 @@ async def test_native_suggested_answers_obey_policy_at_each_boundary(
             }
             message = {"role": "assistant", "content": "Summary ready"}
             reason = "stop"
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "id": "chatcmpl-summary",
@@ -132,7 +132,7 @@ async def test_native_suggested_answers_obey_policy_at_each_boundary(
             },
         )
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as http_client:
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(provider)) as http_client:
         model = ChatOpenAI(
             model="gpt-4o",
             base_url="http://provider.invalid/v1",

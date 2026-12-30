@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { TriggerRun } from '@/lib/types'
 
+import { RunStopJudgement } from './stop-condition'
 import { TriggerFailure } from './trigger-stop-reason'
 
 interface ScheduleRunListLabels {
@@ -72,7 +73,8 @@ export function ScheduleRunList({ runs, loading, labels, formatDate }: ScheduleR
               {run.output_preview}
             </p>
           ) : null}
-          <div className="mt-2 empty:hidden">
+          <div className="mt-2 space-y-1 empty:hidden">
+            <RunStopJudgement run={run} />
             <TriggerFailure reasonCode={run.reason_code} error={run.error_message} />
           </div>
         </div>

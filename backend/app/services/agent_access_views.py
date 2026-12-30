@@ -277,7 +277,7 @@ async def search_entries(
         else Agent.id.in_(await candidate_agent_ids(db, ctx))
     )
     activity = (
-        select(Conversation.agent_id, func.max(Conversation.updated_at).label("last_used_at"))
+        select(Conversation.agent_id, func.max(Conversation.last_activity_at).label("last_used_at"))
         .where(personal_agent_activity_scope(ctx))
         .group_by(Conversation.agent_id)
         .subquery()

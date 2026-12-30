@@ -5,6 +5,8 @@ import pytest
 from app.config import settings
 from tests.test_share_artifacts_router import _create_artifact, _stub_public_share_messages
 
+pytestmark = pytest.mark.usefixtures("share_saver")
+
 
 @pytest.mark.asyncio
 async def test_share_stays_on_published_version(client, raw_client, tmp_path, monkeypatch):

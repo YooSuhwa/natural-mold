@@ -18,7 +18,8 @@ is dropped.
 
 An answer checked for keys and card numbers alone, as by default, does not wait for the window.
 Both are whole once their words are, so finished words leave at once. Only a field such as
-``password:`` is held as above, and judged together with what is already on the screen.
+``password:`` is held as above, and judged together with what is already on the screen. So is
+all that follows on its line and in the list below it, which may hold more values.
 """
 
 from __future__ import annotations
@@ -31,7 +32,14 @@ from langgraph.stream import StreamTransformer
 
 from app.agent_runtime.write_failure import UnconfirmedEffectText, WriteFailureText
 from app.guardrails.actions import Applied, block_notice
-from app.guardrails.detectors import last_word_start, open_end, settled_end
+from app.guardrails.detectors import (
+    end_of_stream,
+    last_word_start,
+    names_secret,
+    open_end,
+    outside_label,
+    settled_end,
+)
 from app.guardrails.public_sources import OMITTED, has_signed_link, safe_tool_result
 from app.guardrails.rules import RuleSet, Stage
 
@@ -39,7 +47,7 @@ LOOKBACK = 128
 BURST = 128
 LONGEST = 512
 CONTEXT = 1_000
-_VALUE = string.ascii_letters + string.digits + "０１２３４５６７８９_.~%+/=-"
+_VALUE = string.ascii_letters + string.digits + "０１２３４５６７８９_.~%+/=-!@#$^&*"
 
 
 def _checks_words(rules: RuleSet, stage: Stage) -> bool:
@@ -59,7 +67,7 @@ class StreamRedactor:
     def __init__(self, guard: Any) -> None:
         self.guard = guard
         self._held: dict[tuple[Any, ...], str] = {}
-        self._shown: dict[tuple[Any, ...], str] = {}
+        self._shown: dict[tuple[Any, ...], tuple[str, bool]] = {}
         self._hidden: set[tuple[Any, ...]] = set()
         self._blocked: set[tuple[Any, ...]] = set()
 
@@ -87,41 +95,46 @@ class StreamRedactor:
             self._blocked.add(key)
             self._held.pop(key, None)
             return OMITTED
+        before, goes_on = self._shown.get(key, ("", False))
         by_word = _checks_words(self.guard.rules, stage)
-        if by_word and (settled := settled_end(held)):
-            [applied] = await self.guard.check([held[:settled]], stage)
+        if by_word and not goes_on and (settled := settled_end(held)):
+            applied = await self._judge("", held[:settled], stage)
             if applied.blocked:
                 return self._block(key, applied, stage)
             return self._show(key, applied.text, held[settled:])
-        unfinished = open_end(held, LONGEST)
-        endless = len(unfinished) > LONGEST
-        if endless:
-            unfinished = ""
+        start = open_end(held, LONGEST)
+        endless, unfinished = start is None, "" if start is None else held[start:]
         keep = LOOKBACK + len(unfinished)
         if not endless and last_word_start(held[:-keep]) < BURST:
             self._held[key] = held
             return ""
-        window, before = held.removesuffix(unfinished), self._shown.get(key, "")
-        [applied] = await self.guard.check([before + window], stage)
-        if any(decision.start < len(before) for decision in applied.decisions):
+        if not (by_word or names_secret(before) or names_secret(held.partition("\n")[0])):
             before = ""
-            [applied] = await self.guard.check([window], stage)
+        applied = await self._judge(before, held.removesuffix(unfinished), stage)
         if applied.blocked:
             return self._block(key, applied, stage)
-        checked = applied.text[len(before) :] + unfinished
+        checked = applied.text + unfinished
         cut = last_word_start(checked[:-keep])
         if endless:
             cut = cut or max(0, len(checked) - LOOKBACK)
             end_is_masked = not checked.endswith(held[-8:])
             if end_is_masked:
                 self._hidden.add(key)
-        if by_word:
-            return self._show(key, checked[:cut], checked[cut:])
-        self._held[key] = checked[cut:]
-        return checked[:cut]
+        cut = outside_label(checked, cut)
+        return self._show(key, checked[:cut], checked[cut:])
+
+    async def _judge(self, before: str, text: str, stage: Stage) -> Applied:
+        """``text`` as it reads after what is on the screen, whatever that reads as by now."""
+        [applied] = await self.guard.check([before + text], stage)
+        begin = len(before)
+        if not applied.text.startswith(before):
+            begin = applied.place(begin)
+        later = tuple(d for d in applied.decisions if d.end > len(before))
+        return Applied(applied.text[begin:], later)
 
     def _show(self, key: tuple[Any, ...], text: str, rest: str) -> str:
-        self._shown[key] = (self._shown.get(key, "") + text)[-CONTEXT:]
+        before, _ = self._shown.get(key, ("", False))
+        self._shown[key] = end_of_stream(before + text, CONTEXT)
         self._held[key] = rest
         return text
 

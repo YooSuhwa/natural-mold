@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +12,8 @@ from app.exceptions import AppError
 from app.models.organization import OrganizationMember
 from app.models.share_link import ShareLink
 from app.services import share_service
+
+pytestmark = pytest.mark.usefixtures("share_saver")
 
 if TYPE_CHECKING:
     from tests.authz.private_scope_fixture import PrivateScopes

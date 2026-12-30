@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 import httpx
+import httpx2
 import openai
 import pytest
 from httpx import AsyncClient
@@ -25,7 +26,7 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_u
 from tests.conftest import TEST_USER_ID, TestSession
 
 pytestmark = pytest.mark.usefixtures("legacy_run_executor")
-_REQUEST = httpx.Request("POST", "http://internal.example.test")
+_REQUEST = httpx2.Request("POST", "http://internal.example.test")
 
 
 async def _seed_full_setup(
@@ -531,6 +532,7 @@ async def test_execute_trigger_creates_conversation():
         assert convs[0].title is not None
         assert "스케줄:" in convs[0].title
         assert convs[0].unread_count == 1
+        assert convs[0].last_activity_at.replace(tzinfo=None) == convs[0].last_unread_at
         assert convs[0].last_activity_source == "schedule"
 
 

@@ -215,6 +215,7 @@ DEFERRED_SURFACES = {
         "services/conversation_audit_service:record_conversation_audit",
         "routers/shares:create_share",
         "routers/shares:revoke_share",
+        "routers/shares:update_share",
     },
     "comment=": {"routers/feedback:upsert_feedback"},
     "AgentTrigger": {

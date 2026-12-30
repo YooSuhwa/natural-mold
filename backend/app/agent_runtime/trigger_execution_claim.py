@@ -123,12 +123,15 @@ async def claim_trigger_run(
         return None
 
     source = "run_now" if force else "scheduled"
+    asked = {"message": trigger.input_message}
+    if trigger.stop_condition:
+        asked["stop_condition"] = trigger.stop_condition
     try:
         policy = await current_web_ingress_policy(db, context.tenant_id)
         checked, proof = await admit_input(
             policy,
             GateScope.from_context(context, trigger.id, "input", "trigger", sender="system"),
-            {"message": trigger.input_message},
+            asked,
         )
     except GateRejected as exc:
         code = "guardrail_blocked" if exc.reason == GateReason.POLICY_BLOCKED else exc.code
@@ -148,7 +151,12 @@ async def claim_trigger_run(
         await db.refresh(failed)
         return failed
     run = await trigger_service.start_trigger_run(
-        db, trigger, source=source, firing_id=firing_id, admitted_message=checked["message"]
+        db,
+        trigger,
+        source=source,
+        firing_id=firing_id,
+        admitted_message=checked["message"],
+        admitted_condition=checked.get("stop_condition"),
     )
     from app.conversation_gate.observations import record_input
 

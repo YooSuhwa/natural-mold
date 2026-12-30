@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Provider as JotaiProvider, createStore } from 'jotai'
 import { describe, expect, it, vi } from 'vitest'
-import type { SubagentDiscoverySnapshot } from '@langchain/react'
+import type { AgUiSubagentSnapshot } from '@/lib/ag-ui/chat-history-children'
 import type { ReactNode } from 'react'
 import { SubagentTeamStrip } from '../subagent-team-strip'
 import { ChatConversationContext } from '../conversation-context'
@@ -14,7 +14,7 @@ vi.mock('next-intl', () => ({
     params ? `${key}(${Object.values(params).join('/')})` : key,
 }))
 
-const snapshotsMock = vi.hoisted(() => ({ current: [] as readonly SubagentDiscoverySnapshot[] }))
+const snapshotsMock = vi.hoisted(() => ({ current: [] as readonly AgUiSubagentSnapshot[] }))
 
 vi.mock('@/lib/chat/langgraph-runtime/subagent-runtime', async (importOriginal) => {
   const actual =
@@ -25,7 +25,7 @@ vi.mock('@/lib/chat/langgraph-runtime/subagent-runtime', async (importOriginal) 
   }
 })
 
-function snapshot(overrides: Partial<SubagentDiscoverySnapshot>): SubagentDiscoverySnapshot {
+function snapshot(overrides: Partial<AgUiSubagentSnapshot>): AgUiSubagentSnapshot {
   return {
     id: 'call-1',
     name: 'agent_ab12cd34',
@@ -38,8 +38,13 @@ function snapshot(overrides: Partial<SubagentDiscoverySnapshot>): SubagentDiscov
     error: undefined,
     startedAt: new Date('2026-07-04T00:00:00Z'),
     completedAt: null,
+    subagentRunId: `run-${overrides.id ?? 'call-1'}`,
+    parentMessageId: 'message-1',
+    outcome: 'running',
+    transcript: [],
+    tools: [],
     ...overrides,
-  } as SubagentDiscoverySnapshot
+  }
 }
 
 function renderStrip(store = createStore(), conversationId: string | null = 'conv-1') {
@@ -64,19 +69,19 @@ describe('SubagentTeamStrip', () => {
 
   it('서브에이전트 칩을 상태 dot과 함께 렌더하고 진행 메타를 보여준다', () => {
     snapshotsMock.current = [
-      snapshot({ id: 'c1', name: 'agent_a', status: 'running' }),
-      snapshot({ id: 'c2', name: 'agent_b', status: 'complete', completedAt: new Date() }),
+      snapshot({ id: 'c1', name: 'Researcher', status: 'running' }),
+      snapshot({ id: 'c2', name: 'Writer', status: 'complete', outcome: 'completed' }),
     ]
     renderStrip()
-    expect(screen.getByText('agent_a')).toBeInTheDocument()
-    expect(screen.getByText('agent_b')).toBeInTheDocument()
+    expect(screen.getByText('Researcher')).toBeInTheDocument()
+    expect(screen.getByText('Writer')).toBeInTheDocument()
     expect(screen.getByText('runningMeta(1)')).toBeInTheDocument()
     expect(document.querySelector('[data-moldy-team-chip="running"]')).not.toBeNull()
     expect(document.querySelector('[data-moldy-team-chip="complete"]')).not.toBeNull()
   })
 
   it('counts a completed durable child once when its live snapshot still says running', () => {
-    snapshotsMock.current = [snapshot({ id: 'one' })]
+    snapshotsMock.current = [snapshot({ id: 'one', childTaskId: 'child' })]
     render(
       <SubagentTeamStrip
         tasks={[
@@ -100,8 +105,8 @@ describe('SubagentTeamStrip', () => {
   })
   it('실패한 작업은 완료 수에서 제외한다', () => {
     snapshotsMock.current = [
-      snapshot({ id: 'c1', status: 'complete' }),
-      snapshot({ id: 'c2', status: 'error', error: 'boom' }),
+      snapshot({ id: 'c1', status: 'complete', outcome: 'completed' }),
+      snapshot({ id: 'c2', status: 'error', outcome: 'failed', error: 'boom' }),
     ]
     renderStrip()
     expect(screen.getByText('doneMeta(1/2)')).toBeInTheDocument()
@@ -118,31 +123,32 @@ describe('SubagentTeamStrip', () => {
 
   it('칩 클릭 시 우측 레일 subagent 패널을 연다', async () => {
     const user = userEvent.setup()
-    snapshotsMock.current = [snapshot({ id: 'call-9', name: 'agent_x', taskInput: '작업 입력' })]
+    snapshotsMock.current = [snapshot({ id: 'call-9', name: 'Researcher', taskInput: '작업 입력' })]
     const store = createStore()
     renderStrip(store)
-    await user.click(screen.getByText('agent_x'))
+    await user.click(screen.getByText('Researcher'))
     expect(store.get(chatRightRailAtom)).toEqual({
       mode: 'subagent',
       subagent: {
         conversationId: 'conv-1',
         toolCallId: 'call-9',
-        agentName: 'agent_x',
-        input: '작업 입력',
+        subagentRunId: 'run-call-9',
+        agentName: '',
       },
     })
   })
 
   it('selects the exact projected run when separate delegations reuse the same tool call id', async () => {
     const user = userEvent.setup()
-    const children = ['first', 'second'].map((label) => ({
-      ...snapshot({ id: 'shared-call', name: label, taskInput: `brief-${label}` }),
-      subagentRunId: `run-${label}`,
-      parentMessageId: `message-${label}`,
-      outcome: 'running' as const,
-      transcript: [],
-      tools: [],
-    }))
+    const children = ['first', 'second'].map((label) =>
+      snapshot({
+        id: 'shared-call',
+        name: label,
+        taskInput: `brief-${label}`,
+        subagentRunId: `run-${label}`,
+        parentMessageId: `message-${label}`,
+      }),
+    )
     snapshotsMock.current = children
     const store = createStore()
     renderStrip(store)

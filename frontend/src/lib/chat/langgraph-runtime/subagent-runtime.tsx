@@ -1,14 +1,6 @@
 'use client'
 
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  type ReactNode,
-} from 'react'
-import type { AnyStream, SubagentDiscoverySnapshot } from '@langchain/react'
+import { createContext, useContext, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import { atom, useAtomValue, useSetAtom } from 'jotai'
 import { useAuiState } from '@assistant-ui/react'
 import {
@@ -20,21 +12,18 @@ import { selectAgUiChildTodos } from '@/lib/ag-ui/chat-child-todos'
 import type { AgUiActivitySnapshot, AgUiMessageLink } from '@/lib/ag-ui/chat-history-types'
 import { useChildTasks, type ChildTask } from '@/lib/hooks/use-child-tasks'
 
-const EMPTY_SUBAGENTS: ReadonlyMap<string, SubagentDiscoverySnapshot> = new Map()
 const AUTO_COLLAPSE_COMPLETED_THRESHOLD = 5
 const DEFAULT_MAX_LIVE_INLINE_DETAILS = 2
 
 const EMPTY_ACTIVITIES: readonly AgUiActivitySnapshot[] = []
-const EMPTY_AG_UI_SUBAGENTS: ReadonlyMap<string, AgUiSubagentSnapshot> = new Map()
+const EMPTY_SUBAGENTS: ReadonlyMap<string, AgUiSubagentSnapshot> = new Map()
 
 interface SubagentRuntimeValue {
   readonly subagentsByRunId?: ReadonlyMap<string, AgUiSubagentSnapshot>
-  readonly stream: AnyStream | null
-  readonly subagentsByToolCallId: ReadonlyMap<string, SubagentDiscoverySnapshot>
+  readonly subagentsByToolCallId: ReadonlyMap<string, AgUiSubagentSnapshot>
 }
 
 const EMPTY_VALUE = {
-  stream: null,
   subagentsByToolCallId: EMPTY_SUBAGENTS,
 } satisfies SubagentRuntimeValue
 
@@ -43,32 +32,7 @@ const sharedSubagentRuntimeAtom = atom<SharedSubagentRuntime | null>(null)
 
 export interface SharedSubagentRuntime extends SubagentRuntimeValue {
   readonly conversationId: string
-}
-
-interface SubagentRuntimeProviderProps {
-  readonly children: ReactNode
-  readonly stream?: AnyStream | null
-}
-
-function indexSubagents(
-  stream: AnyStream | null | undefined,
-): ReadonlyMap<string, SubagentDiscoverySnapshot> {
-  if (!stream) return EMPTY_SUBAGENTS
-  if (stream.subagents.size === 0) return EMPTY_SUBAGENTS
-  return new Map(stream.subagents)
-}
-
-export function SubagentRuntimeProvider({ children, stream }: SubagentRuntimeProviderProps) {
-  const subagentsByToolCallId = useMemo(() => indexSubagents(stream), [stream])
-  const value = useMemo<SubagentRuntimeValue>(
-    () => ({
-      stream: stream ?? null,
-      subagentsByToolCallId,
-    }),
-    [stream, subagentsByToolCallId],
-  )
-
-  return <SubagentRuntimeContext.Provider value={value}>{children}</SubagentRuntimeContext.Provider>
+  readonly subagentsByRunId: ReadonlyMap<string, AgUiSubagentSnapshot>
 }
 
 interface AgUiProviderProps {
@@ -108,7 +72,7 @@ function AgUiChildPresentation({
   const setRuntime = useSetAtom(sharedSubagentRuntimeAtom)
   const projected = useMemo(() => {
     if (allowLegacyDetails) return indexAgUiSubagents(messages, publicChildren)
-    if (!tasks?.length) return EMPTY_AG_UI_SUBAGENTS
+    if (!tasks?.length) return EMPTY_SUBAGENTS
     const authorized = new Map(tasks.map((task) => [task.id, task]))
     const managed = new Map<string, AgUiSubagentSnapshot>()
     for (const [id, child] of indexAgUiSubagents(messages, publicChildren)) {
@@ -148,7 +112,7 @@ function AgUiChildPresentation({
       else unique.set(snapshot.id, snapshot)
       seen.add(snapshot.id)
     }
-    return { conversationId, subagentsByRunId, subagentsByToolCallId: unique, stream: null }
+    return { conversationId, subagentsByRunId, subagentsByToolCallId: unique }
   }, [conversationId, projected, activities, links, allowLegacyDetails])
   useLayoutEffect(() => {
     setRuntime(value)
@@ -161,14 +125,10 @@ export function useRequiresProjectedSubagent(): boolean {
   return useContext(SubagentRuntimeContext).subagentsByRunId !== undefined
 }
 
-export function useSubagentStream(): AnyStream | null {
-  return useContext(SubagentRuntimeContext).stream
-}
-
 export function useSubagentSnapshot(
   toolCallId: string,
   parentMessageId?: string,
-): SubagentDiscoverySnapshot | null {
+): AgUiSubagentSnapshot | null {
   const runtime = useContext(SubagentRuntimeContext)
   if (!runtime.subagentsByRunId || !parentMessageId) {
     return runtime.subagentsByToolCallId.get(toolCallId) ?? null
@@ -182,9 +142,7 @@ export function useSubagentSnapshot(
   return found
 }
 
-export function useSubagentSnapshots(
-  parentMessageId?: string,
-): readonly SubagentDiscoverySnapshot[] {
+export function useSubagentSnapshots(parentMessageId?: string): readonly AgUiSubagentSnapshot[] {
   const { subagentsByRunId, subagentsByToolCallId } = useContext(SubagentRuntimeContext)
   return useMemo(() => {
     if (!subagentsByRunId) return Array.from(subagentsByToolCallId.values())
@@ -222,9 +180,9 @@ const COLLAPSED_INLINE_POLICY = {
 } satisfies SubagentInlinePolicy
 
 function scopedSnapshots(
-  snapshots: readonly SubagentDiscoverySnapshot[],
+  snapshots: readonly AgUiSubagentSnapshot[],
   toolCallIds?: readonly string[],
-): readonly SubagentDiscoverySnapshot[] {
+): readonly AgUiSubagentSnapshot[] {
   if (toolCallIds === undefined) return snapshots
   if (toolCallIds.length === 0) return []
   const allowedIds = new Set(toolCallIds)
@@ -232,7 +190,7 @@ function scopedSnapshots(
 }
 
 export function summarizeSubagentProgress(
-  snapshots: readonly SubagentDiscoverySnapshot[],
+  snapshots: readonly AgUiSubagentSnapshot[],
   toolCallIds?: readonly string[],
 ): SubagentProgressSummary {
   const scoped = scopedSnapshots(snapshots, toolCallIds)
@@ -256,7 +214,7 @@ export function summarizeSubagentProgress(
 }
 
 export function getSubagentInlinePolicy(
-  snapshots: readonly SubagentDiscoverySnapshot[],
+  snapshots: readonly AgUiSubagentSnapshot[],
   toolCallId: string,
   toolCallIds?: readonly string[],
 ): SubagentInlinePolicy {
@@ -309,34 +267,6 @@ export function useSubagentInlinePolicy(
     () => getSubagentInlinePolicy(snapshots, toolCallId, toolCallIds),
     [snapshots, toolCallId, toolCallIds],
   )
-}
-
-export function usePublishSubagentRuntime(
-  conversationId: string,
-  stream: AnyStream | null | undefined,
-): void {
-  const setRuntime = useSetAtom(sharedSubagentRuntimeAtom)
-  const subagentsByToolCallId = useMemo(() => indexSubagents(stream), [stream])
-
-  useEffect(() => {
-    if (!stream) {
-      setRuntime(null)
-      return
-    }
-
-    setRuntime({
-      conversationId,
-      stream,
-      subagentsByToolCallId,
-    })
-
-    return () => {
-      setRuntime((current) => {
-        if (current?.conversationId === conversationId && current.stream === stream) return null
-        return current
-      })
-    }
-  }, [conversationId, setRuntime, stream, subagentsByToolCallId])
 }
 
 export function useSharedSubagentRuntime(

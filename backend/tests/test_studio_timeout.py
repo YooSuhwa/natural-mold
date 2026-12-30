@@ -3,7 +3,7 @@ from contextlib import aclosing, asynccontextmanager
 from unittest.mock import Mock
 from uuid import uuid4
 
-import httpx
+import httpx2
 import openai
 import pytest
 from langchain.agents.middleware import ModelRequest
@@ -80,8 +80,8 @@ async def test_a_retry_retains_the_authored_scope_and_reference_results(monkeypa
     def answer(req):
         calls.append(req)
         if len(calls) == 1:
-            return httpx.Response(504, json={"error": {"message": "temporary"}})
-        return httpx.Response(200, json=ANSWERS["openai"]("done"))
+            return httpx2.Response(504, json={"error": {"message": "temporary"}})
+        return httpx2.Response(200, json=ANSWERS["openai"]("done"))
 
     async with studio_model(monkeypatch, answer) as model:
         request = make_request(model, current=current)
@@ -113,17 +113,17 @@ async def test_no_additional_retry_after_a_partial_stream(monkeypatch, transport
 
     calls = []
 
-    class Partial(httpx.AsyncByteStream):
+    class Partial(httpx2.AsyncByteStream):
         async def __aiter__(self):
             yield f"data: {json.dumps(frame('partial'))}\n\n".encode()
             if transport:
-                raise httpx.ReadError("transport")
+                raise httpx2.ReadError("transport")
             body = {"type": "openai_error", "message": "bad response status code 504"}
             yield f"data: {json.dumps({'error': body})}\n\n".encode()
 
     def answer(request):
         calls.append(request)
-        return httpx.Response(200, stream=Partial(), headers={"content-type": "text/event-stream"})
+        return httpx2.Response(200, stream=Partial(), headers={"content-type": "text/event-stream"})
 
     async with studio_model(monkeypatch, answer) as model:
         request = make_request(model)
@@ -159,7 +159,7 @@ async def test_authoring_does_not_repeat_authentication_denials_or_exceed_the_se
             started.set()
             await asyncio.Event().wait()
         assert isinstance(failure, int)
-        return httpx.Response(failure, json={"error": {"message": "test"}})
+        return httpx2.Response(failure, json={"error": {"message": "test"}})
 
     async with studio_model(monkeypatch, answer) as model:
         request = make_request(model)
@@ -183,7 +183,7 @@ async def test_transport_does_not_repeat_a_request_marked_as_refused(monkeypatch
 
     def unavailable(request):
         calls.append(request)
-        raise httpx.ConnectError("offline", request=request)
+        raise httpx2.ConnectError("offline", request=request)
 
     async with studio_model(monkeypatch, unavailable) as model:
         token = resending_refused_request.set(refused)
@@ -204,7 +204,7 @@ async def test_retrying_the_same_question_after_reference_calls_retains_the_budg
 
     def busy(req):
         seen.append(req)
-        return httpx.Response(503, json={"error": {"message": "temporary"}})
+        return httpx2.Response(503, json={"error": {"message": "temporary"}})
 
     async with studio_model(monkeypatch, busy) as model:
         start = make_request(model)
@@ -231,7 +231,7 @@ async def test_research_checks_the_first_gateway_response_before_resending(
             if status == 500
             else "temporary"
         )
-        return httpx.Response(status, json={"error": {"code": str(status), "message": detail}})
+        return httpx2.Response(status, json={"error": {"code": str(status), "message": detail}})
 
     async with studio_model(monkeypatch, gateway) as model:
         messages = [

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
+import httpx2
 import openai
 import pytest
 from langchain.agents import create_agent
@@ -28,7 +28,9 @@ CALL = {"name": "list_teammates", "args": {}, "id": "call_1"}
 FAILURES = {
     "provider-503": openai.InternalServerError(
         "overloaded",
-        response=httpx.Response(503, request=httpx.Request("POST", "https://gateway.example.test")),
+        response=httpx2.Response(
+            503, request=httpx2.Request("POST", "https://gateway.example.test")
+        ),
         body=None,
     ),
     "blank": AIMessage("", id="first"),

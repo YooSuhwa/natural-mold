@@ -1,4 +1,3 @@
-import type { BaseMessage } from '@langchain/core/messages'
 import type { TokenUsageBreakdown } from '@/lib/types'
 
 export interface ProtocolUsageEvent {
@@ -107,27 +106,4 @@ export function protocolUsagePayload(event: unknown): UsagePayload | null {
     result.run_id = runId
   }
   return result
-}
-
-export function usageFromMessage(message: BaseMessage): TokenUsageBreakdown | null {
-  const usageMetadata = (message as { usage_metadata?: unknown }).usage_metadata
-  const native = isRecord(usageMetadata) ? usageFromRecord(usageMetadata) : null
-
-  const additionalKwargs = (message as { additional_kwargs?: unknown }).additional_kwargs
-  const metadata =
-    isRecord(additionalKwargs) && isRecord(additionalKwargs.metadata)
-      ? additionalKwargs.metadata
-      : null
-  const enriched = isRecord(metadata?.usage) ? usageFromRecord(metadata.usage) : null
-
-  if (native && enriched) {
-    return {
-      ...native,
-      estimated_cost: native.estimated_cost ?? enriched.estimated_cost,
-      ttft_ms: enriched.ttft_ms,
-      generation_ms: enriched.generation_ms,
-      tokens_per_second: enriched.tokens_per_second,
-    }
-  }
-  return native ?? enriched
 }

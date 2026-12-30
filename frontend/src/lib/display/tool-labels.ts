@@ -22,6 +22,7 @@ const fields = {
   current_datetime: [],
   resolve_relative_date: [],
   research_search: ['query'],
+  stop_this_schedule: ['reason'],
   web_scraper: [],
   read_file: [],
   grep: [],

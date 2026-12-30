@@ -332,7 +332,25 @@ class Settings(AuthzSettings):
     langfuse_project: str = "moldy"
     langfuse_capture_input_output: bool = False
     langfuse_redaction_enabled: bool = True
+    langsmith_tracing: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2"
+        ),
+    )
+    langsmith_api_key: str = Field(
+        default="", validation_alias=AliasChoices("LANGSMITH_API_KEY", "LANGCHAIN_API_KEY")
+    )
+    langsmith_endpoint: str = Field(
+        default="", validation_alias=AliasChoices("LANGSMITH_ENDPOINT", "LANGCHAIN_ENDPOINT")
+    )
+    langsmith_project: str = Field(
+        default="", validation_alias=AliasChoices("LANGSMITH_PROJECT", "LANGCHAIN_PROJECT")
+    )
+    langsmith_capture_input_output: bool = False
     langfuse_sample_rate: float = 1.0
+    trace_otlp_endpoint: str = ""
+    trace_otlp_headers: str = ""
 
     jwt_secret: str = ""
     api_key_hash_secret: str | None = None

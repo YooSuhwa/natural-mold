@@ -16,7 +16,7 @@ from langchain_core.language_models import BaseChatModel
 from app.http_ssl import get_outbound_ssl_context
 
 if TYPE_CHECKING:
-    import httpx
+    import httpx2
     from openai import AsyncOpenAI, OpenAI
 
 _MODEL_CACHE_MAXSIZE = 64
@@ -64,7 +64,7 @@ def _model_cache_key(
     )
 
 
-def _aclose_on(loop: asyncio.AbstractEventLoop, http: httpx.AsyncClient) -> None:
+def _aclose_on(loop: asyncio.AbstractEventLoop, http: httpx2.AsyncClient) -> None:
     """Close a dropped async pool on the loop its connections belong to, from any thread.
 
     The finalizer of the SDK client that used the pool calls it wherever the collector runs:
@@ -76,7 +76,7 @@ def _aclose_on(loop: asyncio.AbstractEventLoop, http: httpx.AsyncClient) -> None
 
 
 def close_when_unused(
-    sync_sdk: object, sync_http: httpx.Client, async_sdk: object, async_http: httpx.AsyncClient
+    sync_sdk: object, sync_http: httpx2.Client, async_sdk: object, async_http: httpx2.AsyncClient
 ) -> None:
     """Close each pool once the SDK client that uses it is collected.
 
@@ -94,12 +94,12 @@ def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI
 
     Reused across runs and bounded by ``_MODEL_CACHE_MAXSIZE``. A run keeps the pair it was
     given for its whole turn, so eviction and ``clear_model_cache`` only drop a pair, and each
-    pool is closed once its SDK client is collected: httpx does not close a client's
+    pool is closed once its SDK client is collected: httpx2 does not close a client's
     connection pool when it is garbage collected, so a pair built per run stayed open.
     """
     from openai import AsyncOpenAI, OpenAI
 
-    from app.outbound.client import outbound_http_client, outbound_sync_http_client
+    from app.outbound.client import outbound_model_http_clients
 
     slot = (_api_key_fingerprint(api_key), base_url)
     cached = _MODERATION_CLIENTS.get(slot)
@@ -107,8 +107,7 @@ def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI
         _MODERATION_CLIENTS.move_to_end(slot)
         return cached
 
-    sync_http = outbound_sync_http_client(timeout=5.0)
-    async_http = outbound_http_client(timeout=5.0)
+    sync_http, async_http = outbound_model_http_clients(timeout=5.0)
     clients = (
         OpenAI(api_key=api_key, base_url=base_url, http_client=sync_http, max_retries=0),
         AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=async_http, max_retries=0),
