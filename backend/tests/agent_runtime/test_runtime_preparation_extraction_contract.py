@@ -174,21 +174,21 @@ async def test_preparation_bindings_are_resolved_at_call_time(
     assert standard.model is first_model
     assert trigger.model is second_model
     assert [item.name for item in standard.tools] == [
-        "runtime",
-        "mcp",
-        "temporal",
-        "scripted-search",
-        "ui-data",
-        "memory",
         "ask_user",
+        "mcp",
+        "memory",
+        "runtime",
+        "scripted-search",
+        "temporal",
+        "ui-data",
     ]
     assert [item.name for item in trigger.tools] == [
-        "runtime",
         "mcp",
-        "temporal",
-        "scripted-search",
-        "ui-data",
         "memory",
+        "runtime",
+        "scripted-search",
+        "temporal",
+        "ui-data",
     ]
     expected = ["reliability", "configured", "provider"]
     guards = [ConnectionGuardMiddleware] if card_enabled else []

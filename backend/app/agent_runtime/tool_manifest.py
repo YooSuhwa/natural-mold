@@ -1,12 +1,13 @@
 """The tool information block a root run attaches after its saved instructions (4-1, 4-2).
 
 ``build_tool_manifest_prompt`` lists the run's own tools under the names the model calls
-them by: its built-in and registry tools, its MCP tools and the connection substitutes of
-the MCP servers it left out (3-4). Platform tools (memory, asking the user, the time
-helpers every run gets, ...) and skills (they have their own list) are not listed. A
-built-in tool's purpose is the first sentence of Moldy's own description; an MCP tool's
-is only its server's display name, so nothing an external server wrote reaches the system
-prompt (4-A3). The saved instructions are never changed (4-A1).
+them by: its built-in and registry tools and its MCP tools. A tool whose connection is missing
+(a connection substitute, 3-4) has the same line as when it is connected, so connecting a
+service in the middle of a chat leaves the system prompt as it was. Platform tools (memory,
+asking the user, the time helpers every run gets, ...) and skills (they have their own list)
+are not listed. A built-in tool's purpose is the first sentence of Moldy's own description; an
+MCP tool's is only its server's display name, so nothing an external server wrote reaches the
+system prompt (4-A3). The saved instructions are never changed (4-A1).
 
 The block is pinned on the run (``TOOL_MANIFEST_KEY``, D9): with the flag on, a run's first
 preparation that is not a resume builds and stores it (``""`` without tools), a resume run
@@ -27,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from langchain_core.tools import BaseTool
 
-from app.agent_runtime.tool_manifest_text import CONNECTION_RULE, HEADING, INTRO, NEEDS_CONNECTION
+from app.agent_runtime.tool_manifest_text import HEADING, INTRO
 from app.config import settings
 
 if TYPE_CHECKING:
@@ -108,17 +109,15 @@ def build_tool_manifest_prompt(
     allowed = [tool for tool in tools if tool.name not in blocked]
     catalog = selected_catalog(model, allowed)
     lines: dict[str, str] = {}
-    substituted = False
     for tool in allowed:
         if catalog and tool.name in catalog.unpinned:
             continue
         if tool.name in lines:
             continue
-        if (requirement := connection_requirement(tool)) is not None:
-            resource = requirement.get("resource") or {}
+        resource = (connection_requirement(tool) or {}).get("resource") or {}
+        if resource.get("type") == "mcp_server":
             name = _flat(str(resource.get("name") or "")) or "MCP"
-            lines[tool.name] = f"- {tool.name}: {name} {NEEDS_CONNECTION}"
-            substituted = True
+            lines[tool.name] = f"- {tool.name}: {name}"
             continue
         ref = ref_of(tool)
         if ref.key.startswith("mcp:") and ref.server in servers:
@@ -134,8 +133,6 @@ def build_tool_manifest_prompt(
         block.append(
             "목록에 없는 기능은 tool_search에 영문으로 검색하고, 찾은 뒤 call_tool로 실행합니다."
         )
-    if substituted:
-        block.append(CONNECTION_RULE)
     return "\n".join(block)
 
 
@@ -158,6 +155,8 @@ def preview_tool_manifest(
     the time helpers or ``ask_user`` (every chat run has them) has left out as the run
     leaves it out."""
     from app.agent_runtime.mcp_tool_loader import (
+        built_substitutes,
+        builtin_substitute_configs,
         connection_requirement,
         free_substitutes,
         planned_mcp_tools,
@@ -183,8 +182,11 @@ def preview_tool_manifest(
                 if str(config.get("definition_key")).startswith("builtin:")
                 else "registered"
             )
-    mcp_configs.extend(substitute_configs([dict(item) for item in skipped], company=tool_risk))
-    held: list[BaseTool] = []
+    left_out = [dict(item) for item in skipped]
+    mcp_configs.extend(substitute_configs(left_out, company=tool_risk))
+    own_substitutes = builtin_substitute_configs(left_out, company=tool_risk)
+    held = built_substitutes(own_substitutes, create_tool_for_runtime)
+    origins.update({id(tool): "registered" for tool in held})
     for tool in planned_mcp_tools(mcp_configs):
         origins[id(tool)] = "mcp"
         (held if connection_requirement(tool) is not None else tools).append(tool)
@@ -220,7 +222,7 @@ def preview_tool_manifest(
                     "exposure": "connect" if connection_requirement(tool) is not None else "direct",
                 }
             )
-    return build_tool_manifest_prompt(configs, tools, tool_risk=tool_risk)
+    return build_tool_manifest_prompt([*configs, *own_substitutes], tools, tool_risk=tool_risk)
 
 
 def stored_manifest(metadata: Mapping[str, Any] | None) -> str | None:
@@ -331,11 +333,9 @@ def lease_tool_configs(
 
 
 __all__ = [
-    "CONNECTION_RULE",
     "HEADING",
     "INTRO",
     "MAX_PURPOSE",
-    "NEEDS_CONNECTION",
     "TOOL_MANIFEST_KEY",
     "build_tool_manifest_prompt",
     "inherited_manifest",

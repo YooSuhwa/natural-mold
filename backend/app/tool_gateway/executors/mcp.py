@@ -15,6 +15,7 @@ from app.config import settings
 from app.mcp import decisions, review, sdk
 from app.mcp import gateway as relay
 from app.mcp.apps import normalize_tool_ui_meta, tool_allows_visibility
+from app.tool_gateway.catalog import stand_in_metadata
 from app.tool_gateway.contracts import (
     ExecutorKind,
     PreparedCall,
@@ -242,6 +243,9 @@ def _connection_prompt(config: dict[str, Any], name: str) -> GatewayTool:
         descriptor,
         Gateway(executor, timeout_seconds=settings.mcp_call_timeout),
         ToolCallContext.from_config(config),
+        metadata=stand_in_metadata(
+            ref_from_config({**config, "definition_key": "mcp"}, name=source)
+        ),
     )
 
 

@@ -26,6 +26,13 @@ def search_metadata(ref: ToolRef) -> dict[str, Any]:
     }
 
 
+def stand_in_metadata(ref: ToolRef) -> dict[str, Any]:
+    """Tool search treats a connection substitute as the tool it stands in for, so the model's
+    list does not change when the service is connected. The substitute gets no ref of its own:
+    the policies that read one would ask for approval before the connection card."""
+    return {**search_metadata(ref), "resource_key": ref.key}
+
+
 def _external(tool: BaseTool) -> bool:
     metadata = tool.metadata or {}
     key = str(metadata.get("resource_key") or ref_of(tool).key)

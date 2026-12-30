@@ -17,6 +17,8 @@ from langchain_core.tools import BaseTool
 from sqlalchemy import select
 
 from app.agent_runtime.mcp_tool_loader import (
+    built_substitutes,
+    builtin_substitute_configs,
     connection_requirement,
     free_substitutes,
     substitute_configs,
@@ -212,11 +214,17 @@ async def prepare_runtime_components_impl(
         if mode == "interrupt"
         else []
     )
-    if substitutes:
+    own_substitutes = (
+        builtin_substitute_configs(cfg.connection_skipped, company=cfg.tool_risk)
+        if mode == "interrupt"
+        else []
+    )
+    held: list[BaseTool] = []
+    if substitutes or own_substitutes:
         installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
         if installed:
             mcp_configs.extend(substitutes)
-    held: list[BaseTool] = []
+            held.extend(built_substitutes(own_substitutes, bindings.create_tool_for_runtime))
     for tool in await bindings.build_mcp_tools(mcp_configs):
         (held if connection_requirement(tool) is not None else langchain_tools).append(tool)
     before_builtin_helpers = len(langchain_tools)
@@ -618,13 +626,14 @@ async def prepare_runtime_components_impl(
             from app.team.live import TeamModelMiddleware
 
             middleware.append(TeamModelMiddleware())
+    langchain_tools.sort(key=lambda tool: tool.name)
     if include_agent_memory_file:
         manifest = await pinned_tool_manifest(
             cfg,
             run_id,
             partial(
                 build_tool_manifest_prompt,
-                runtime_tool_configs,
+                [*runtime_tool_configs, *own_substitutes],
                 langchain_tools,
                 tool_risk=cfg.tool_risk,
                 model=model,
