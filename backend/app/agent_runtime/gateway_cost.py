@@ -29,6 +29,7 @@ _ADDRESS: Final = re.compile(
     r"://|(?:^|[/@])(?:(?:[\w-]+\.)+[A-Za-z]{2,}|\d+(?:\.\d+){3}|[\w-]+(?=:\d{2,5}(?:/|$)))"
     r"(?::\d+)?(?:/|$)"
 )
+_ACCOUNT: Final = re.compile(r"(?:^|/)arn:|::|\d{9}|\d{4}-\d{4}-\d{4}", re.IGNORECASE)
 _RANDOM_KEY: Final = re.compile(r"[A-Za-z0-9]{20}|AIza[\w-]{35}")
 
 
@@ -66,13 +67,14 @@ async def observe_gateway_cost(response: httpx2.Response) -> None:
 
 
 def _model_name(response: httpx2.Response) -> str | None:
-    """The header is the gateway's own text, so a name that could hide an address or a key is not
-    kept."""
+    """The header is the gateway's own text, so a name that could hide an address, an account or a
+    key is not kept."""
     name = response.headers.get("x-litellm-model-group", "")
     key = response.request.headers.get("authorization", "").rpartition(" ")[2]
     if (
         not _MODEL_NAME.fullmatch(name)
         or _ADDRESS.search(name)
+        or _ACCOUNT.search(name)
         or _RANDOM_KEY.search(name)
         or any(pattern.search(name.encode()) for pattern in SECRET_CONTENT_PATTERNS)
         or (key and key in name)

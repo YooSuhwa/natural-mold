@@ -335,6 +335,12 @@ async def test_an_answer_of_the_model_that_was_asked_is_not_a_replacement(
         f"AIza{'b7Q_-' * 7}",
         f"AKIA{'2B3C' * 4}",
         f"model-{KEY}",
+        "arn:aws:bedrock:us-east-1:model/claude",
+        "bedrock/arn:aws:bedrock:us-east-1:model/claude",
+        "bedrock:us-east-1::foundation-model/claude",
+        "provisioned/123456789012/claude",
+        "claude-123456789",
+        "team-1234-5678-9012/claude",
         "model name with spaces",
         "m" * 101,
         "",
@@ -358,6 +364,9 @@ async def test_an_address_or_a_key_in_the_name_is_not_kept(
         "ollama/llama3.3:70b",
         "openai/gpt-6.3-astra",
         "models/gemini-2.5-pro@20260801",
+        "claude-sonnet-4-5-20250929",
+        "gpt-4o-2024-08-06",
+        "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
     ],
 )
 async def test_an_ordinary_model_name_is_kept(
