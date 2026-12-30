@@ -105,8 +105,10 @@ def chat_config_resolver(
                 room_text_policy=gate if gate is not None and gate.surface == "room_text" else None,
             )
         from app.services.conversation_goal_worker import configure_goal_runtime
+        from app.services.regeneration_resume import continue_regeneration
 
         await configure_goal_runtime(db, run, cfg)
+        cfg = await continue_regeneration(db, run, cfg)
         cfg.run_path = origin
         configure_run_steering(run, cfg)
         return cfg

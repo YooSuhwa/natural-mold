@@ -73,6 +73,7 @@ from app.services.readiness_gate import (
     ends_run,
     require_agent_ready,
 )
+from app.services.regeneration_resume import remember_regeneration
 from app.services.run_model_routing import routed_model_id
 
 logger = logging.getLogger(__name__)
@@ -281,6 +282,7 @@ async def _prepare(
     transform = None
     if run.source == "regenerate":
         history = fork_input["messages"].value
+        remember_regeneration(run, payload, previous_answer, history)
         transform = partial(with_regeneration_guidance, target_msg=previous_answer, history=history)
         cfg = transform(cfg)
     return _Dispatch(run, current_user, cfg, fork_input, attachments, transform)
