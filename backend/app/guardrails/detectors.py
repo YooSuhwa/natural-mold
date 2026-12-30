@@ -803,13 +803,14 @@ def end_of_stream(text: str, longest: int) -> tuple[str, bool]:
     with are kept, however long it is.
     """
     since = max(0, len(text) - longest)
-    for reading, places in _readings(text):
+    readings = [*_readings(text)]
+    for reading, places in readings:
         kept = _open_list(reading)
         if kept is None:
             continue
         cut = reading.find("\n", max(kept[-1][1], bisect_left(places, since)))
         if places[kept[0][0]] < since and cut >= 0:
-            lines = [text[places[start] : places[end]] for start, end in kept]
+            lines = [readings[0][0][places[start] : places[end]] for start, end in kept]
             return "".join((*lines, text[places[cut] :])), True
         return text[since:], True
     return text[since:], names_secret(text[text.rfind("\n") + 1 :])
@@ -849,8 +850,9 @@ def last_word_start(text: str) -> int:
 
 
 def _readings(text: str) -> Iterator[tuple[str, Sequence[int]]]:
-    """A stream as it stands and with each layer of escapes read, as ``_judged`` looks at it, and
-    where each character stood in the first."""
+    """A stream without line numbers and with each layer of escapes read, as ``_judged`` looks at
+    it, and where each character stood in the first."""
+    text, _ = _without_line_numbers(text)
     places: Sequence[int] = range(len(text) + 1)
     yield text, places
     for _ in range(_DEEPEST_JSON):
