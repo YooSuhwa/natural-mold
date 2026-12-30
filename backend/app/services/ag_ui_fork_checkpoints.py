@@ -227,3 +227,14 @@ async def regeneration_reference(
         if isinstance(message, AIMessage) and message.content and not message.tool_calls:
             answer = message
     return answer
+
+
+async def saved_answer(
+    saver: Any, *, thread_id: str, tenant_id: UUID, checkpoint_id: str, answer_id: str
+) -> AIMessage | None:
+    """The answer that a checkpoint of this chat keeps under ``answer_id``."""
+    try:
+        messages = await _load_checkpoint_messages(saver, thread_id, tenant_id, checkpoint_id)
+    except HTTPException:
+        return None
+    return next((m for m in messages if isinstance(m, AIMessage) and m.id == answer_id), None)

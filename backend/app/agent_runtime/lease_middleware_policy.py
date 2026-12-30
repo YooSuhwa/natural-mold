@@ -54,6 +54,7 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         EMPTY_CONTENT_RETRY,
         "app.llm_gateway.middleware.RouteFallbackMiddleware",
         MEMORY_RECALL,
+        "app.agent_runtime.runtime.root_context.RegenerationNoteMiddleware",
         "app.agent_runtime.runtime.root_context.RoomInstructionMiddleware",
         RUN_STEER,
         "app.agent_runtime.omitted_media.OmittedMediaMiddleware",

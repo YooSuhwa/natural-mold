@@ -21,6 +21,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -438,6 +439,7 @@ async def test_a_failed_pin_lookup_keeps_the_flag_off_rule_for_the_run_and_its_r
     parent_id = await _resume_run(first, claimed=False)
     assert isinstance(parent_id, uuid.UUID)
     real = database.tenant_session
+    monkeypatch.setattr(builder, "_load_memory_context", AsyncMock(return_value=("", [])))
 
     def broken(*_a: Any, **_k: Any) -> Any:
         raise RuntimeError("pool timeout")

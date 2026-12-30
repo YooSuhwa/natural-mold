@@ -34,6 +34,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from sqlalchemy import select
 
 from app.agent_runtime.runtime.memory_context import MEMORY_USE_RULES
+from app.agent_runtime.runtime.memory_recall_middleware import recall_text
 from app.agent_runtime.runtime.prompts import _memory_tool_instruction_prompt
 from app.agent_runtime.tools.memory import MEMORY_TOOL_NAMES, build_memory_tools
 from app.exceptions import ValidationError
@@ -41,7 +42,6 @@ from app.models.memory import MemoryProposal, UserMemorySettings
 from app.models.organization import Tenant
 from app.services import (
     memory_consolidation,
-    memory_recall,
     memory_service,
     memory_writes,
 )
@@ -114,8 +114,8 @@ def _system(agent: str) -> str:
 
 
 def _recall_block(existing: str) -> str:
-    line = f"- [m-1] (사실 · 개인 · 사람이 확인함 · 6개월 전 저장) {existing}"
-    return memory_recall.render_block([line], NOW)
+    line = f"- (사실 · 개인 · 사람이 확인함 · 2026-05-07 저장) {existing}"
+    return recall_text(NOW.date().isoformat(), [line])
 
 
 def _messages(case: dict, agent: str) -> list[dict[str, Any]]:

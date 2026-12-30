@@ -39,6 +39,7 @@ from app.agent_runtime.runtime.model_refusal import (
     retry_from_settings,
 )
 from app.agent_runtime.runtime.repeated_steps import RepeatedStepsGuard
+from app.agent_runtime.runtime.root_context import RegenerationNoteMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
 from app.agent_runtime.runtime.stream_guard import PartialStreamMiddleware
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
@@ -534,8 +535,8 @@ async def prepare_runtime_components_impl(
                     run_id=run_id,
                 )
             )
-        if cfg.memory_recall_block:
-            middleware.append(MemoryRecallMiddleware(cfg.memory_recall_block))
+        if cfg.memory_recalls_placed:
+            middleware.append(MemoryRecallMiddleware(cfg.memory_recalls_placed))
         tiers = memory_context.memory_tiers_prompt(
             read_scopes=cfg.memory_search_scopes,
             write_scopes=(
@@ -545,7 +546,7 @@ async def prepare_runtime_components_impl(
                 if memory_tools_enabled
                 else None
             ),
-            recall=cfg.memory_recall_block is not None,
+            recall=cfg.memory_search_scopes is not None,
             shared_memo=(
                 "propose"
                 if memo_proposals
@@ -556,6 +557,8 @@ async def prepare_runtime_components_impl(
         )
         if tiers:
             system_prompt += "\n\n" + tiers
+    if cfg.regeneration_note:
+        middleware.append(RegenerationNoteMiddleware(cfg.regeneration_note))
 
     if stored_policy:
         permissions = bindings.build_stored_filesystem_permissions(
@@ -658,13 +661,15 @@ async def prepare_runtime_components_impl(
 
         room_guard.policy = room_actor_policy(cfg)
         middleware.append(room_guard)
-    if include_agent_memory_file and (cfg.goal_context or cfg.goal_followup):
+    if include_agent_memory_file and (cfg.goal_context or cfg.goal_placed or cfg.goal_followup):
         middleware.append(
             GoalRunMiddleware(
                 cfg.thread_id,
                 cfg.goal_context,
                 automatic=cfg.goal_followup,
                 read_tools=goal_read_tools,
+                placed=cfg.goal_placed,
+                keep_question=cfg.goal_keep_question,
             )
         )
     if include_agent_memory_file and not is_trigger_mode:

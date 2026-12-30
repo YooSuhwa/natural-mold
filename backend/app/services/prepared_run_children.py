@@ -29,6 +29,7 @@ from app.agent_runtime.prepared_run_input_policy import (
     require_frozen_connections,
     unsupported,
 )
+from app.agent_runtime.protocol_usage_normalization import InputRate
 from app.agent_runtime.room_credentials import room_actor_policy
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
 from app.agent_runtime.runtime_config import AgentConfig, SpendModel
@@ -162,9 +163,11 @@ async def resolve_prepared_children(
 
         cfg.child_spend_models[identity.runtime_name] = SpendModel(
             child.model.id,
-            float(child.model.cost_per_input_token)
-            if child.model.cost_per_input_token is not None
-            else None,
+            InputRate.of(
+                child.model.cost_per_input_token,
+                cache_read=child.model.cost_per_cache_read_token,
+                cache_write=child.model.cost_per_cache_write_token,
+            ),
             float(child.model.cost_per_output_token)
             if child.model.cost_per_output_token is not None
             else None,

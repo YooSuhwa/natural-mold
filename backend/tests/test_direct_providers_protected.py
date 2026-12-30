@@ -19,7 +19,15 @@ from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.runtime_ids import new_model_call_id, new_web_steer_id
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, STEER_POSITION
-from tests.anthropic_wire import THINKING, AnthropicWire, direct_claude, text, tool_use
+from tests.anthropic_wire import (
+    REDACTED,
+    THINKING,
+    AnthropicWire,
+    direct_claude,
+    text,
+    tool_use,
+)
+from tests.anthropic_wire import SIGNATURE as CLAUDE_SIGNATURE
 from tests.authz.lease_provider_wire import model_for
 from tests.provider_wire import (
     PHONE_RESPONSE,
@@ -37,6 +45,11 @@ CASES = {
     "gemini-2.5": (GeminiWire, "gemini-2.5-flash"),
     "gemini-3": (GeminiWire, "gemini-3-pro-preview"),
     "responses": (ResponsesWire, "gpt-5.2-pro"),
+}
+THOUGHT = "생각하는 중"
+CLAUDE = {
+    "claude": {**THINKING, "thinking": THOUGHT},
+    "claude-redacted": REDACTED,
 }
 PHONE_AI = "lc_run--deadcafe-abcd-7bad-8fac-a01012345678"
 PHONE_TOOL = "deadcafe-abcd-4bad-8fac-a01012345679"
@@ -59,12 +72,14 @@ async def _turn(
     policy: GatePolicy | None,
     store: InMemorySaver,
     thread: str,
+    keeps_original: bool = False,
 ) -> tuple[str, list[Any]]:
     run = str(uuid4())
     config = {"configurable": {"thread_id": thread, "moldy_run_id": run}}
     errors: list[Any] = []
-    if policy is None:
-        graph = build_agent(model, [save_note], "System", checkpointer=store)
+    if policy is None or keeps_original:
+        with chat_model_build(policy):
+            graph = build_agent(model, [save_note], "System", checkpointer=store)
     else:
         saver = ProtectedCheckpointSaver(store, policy, thread_id=thread, run_id=run)
         with chat_model_build(policy):
@@ -171,45 +186,68 @@ async def test_an_answer_whose_id_looks_like_private_data_gets_another(
     assert PHONE_RESPONSE not in sent + repr(messages)
 
 
-@pytest.mark.parametrize("case", ["claude", *CASES])
+@pytest.mark.parametrize("case", [*CLAUDE, *CASES])
+@pytest.mark.parametrize("streamed", [True, False], ids=["streamed", "whole"])
+@pytest.mark.parametrize("keeps_original", [False, True], ids=["checked-copy", "original"])
 async def test_a_chat_goes_on_after_its_protection_is_turned_on(
-    case: str, monkeypatch: pytest.MonkeyPatch
+    case: str, streamed: bool, keeps_original: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The saved answers still have the thinking and the copied calls of their provider."""
-    if case == "claude":
-        wire: Any = AnthropicWire(
-            [THINKING, text("저장하겠습니다."), tool_use("save_note", {"title": "봄"})],
-            [THINKING, text("저장했습니다.")],
-            [text("천만에요.")],
-        )
-        answered, name = direct_claude(monkeypatch, wire), "claude-sonnet-5-5"
-        connection = ("anthropic", "https://api.example.test", name)
+    if case in CLAUDE:
+        kind: Any = AnthropicWire
+        thought, say, call, name = CLAUDE[case], text, tool_use, "claude-sonnet-5-5"
     else:
         kind, name = CASES[case]
-        wire = kind(
-            [kind.thought(), kind.text("저장하겠습니다."), kind.call("save_note", {"title": "봄"})],
-            [kind.thought(), kind.text("저장했습니다.")],
-            [kind.text("천만에요.")],
-        )
+        thought, say, call = kind.thought(), kind.text, kind.call
+    wire = kind(
+        [thought, say("저장하겠습니다."), call("save_note", {"title": "봄"}, "call_spring")],
+        [thought, call("save_note", {"title": "여름"}, "call_summer")],
+        [thought],
+        [thought, say("천만에요.")],
+        [thought, say("네.")],
+    )
+    if case in CLAUDE:
+        answered = direct_claude(monkeypatch, wire)
+        connection = ("anthropic", "https://api.example.test", name)
+    else:
         answered, connection = answered_by(monkeypatch, wire), (wire.provider, None, name)
     chat: dict[str, Any] = {"store": InMemorySaver(), "thread": str(uuid4())}
-    policy = GatePolicy(uuid4(), "enforce", surface="web_chat")
+    protected = {
+        "policy": GatePolicy(uuid4(), "enforce", surface="web_chat"),
+        "keeps_original": keeps_original,
+    }
     with answered:
         async with model_for(False, *connection) as model:
-            if case != "claude":
+            if case not in CLAUDE:
                 connect(model, wire)
-            _, saved = await _turn(model, "메모를 저장해 주세요.", policy=None, **chat)
-            assert isinstance(saved[1].content, list)
-            sent, messages = await _turn(model, "고마워요.", policy=policy, **chat)
+            if streamed:
+                _, saved = await _turn(model, "메모를 저장해 주세요.", policy=None, **chat)
+            else:
+                graph = build_agent(model, [save_note], "System", checkpointer=chat["store"])
+                asked = HumanMessage("메모를 저장해 주세요.", id=str(new_model_call_id()))
+                config: Any = {"configurable": {"thread_id": chat["thread"]}}
+                answer = await graph.ainvoke({"messages": [asked]}, config, durability="sync")
+                saved = answer["messages"]
+            assert all(isinstance(saved[at].content, list) for at in (1, 3, 5))
+            sent, _ = await _turn(model, "고마워요.", **protected, **chat)
+            more, messages = await _turn(model, "이어서 해 주세요.", **protected, **chat)
 
-    assert [m.content for m in messages[1:]] == [
+    assert [m.text for m in messages[1:]] == [
         "저장하겠습니다.",
         "봄 저장함",
-        "저장했습니다.",
+        "",
+        "여름 저장함",
+        "",
         "고마워요.",
         "천만에요.",
+        "이어서 해 주세요.",
+        "네.",
     ]
-    assert SIGNATURE not in sent + repr(messages)
+    asked_later = json.dumps(wire.requests[3:], ensure_ascii=False)
+    assert "저장하겠습니다." in asked_later and "여름 저장함" in asked_later
+    written = [m for m in messages if not keeps_original or m.id not in {one.id for one in saved}]
+    for private in (THOUGHT, SIGNATURE, CLAUDE_SIGNATURE):
+        assert private not in sent + more + asked_later + repr(written)
 
 
 async def test_a_chat_goes_on_when_a_saved_id_looks_like_a_phone_number(

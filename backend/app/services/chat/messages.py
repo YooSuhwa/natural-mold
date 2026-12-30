@@ -137,7 +137,7 @@ async def list_messages_from_checkpointer(
         cost_per_output_token=cost_per_output,
     )
 
-    if audience == "owner" and user_id == context.user_id:
+    if audience != "model":
         await restore_settled_costs(db, conversation, responses)
 
     raw_to_uuid: dict[str, uuid.UUID] = {}

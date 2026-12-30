@@ -149,6 +149,7 @@ async def _request(
         readable = model_copy(request.messages)
     except (AttributeError, KeyError, TypeError, ValueError):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
+    readable = [without_thinking(m) if isinstance(m, AIMessage) else m for m in readable]
     web = policy.surface == "web_chat"
     images = {}
     if web:

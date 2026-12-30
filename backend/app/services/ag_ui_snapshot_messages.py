@@ -34,7 +34,12 @@ _ROLES = {
     "tool": "tool",
 }
 _MODEL_INPUT_NAMES = frozenset(
-    {"moldy_recalled_memories", "moldy_conversation_goal", "moldy_room_instructions"}
+    {
+        "moldy_recalled_memories",
+        "moldy_conversation_goal",
+        "moldy_room_instructions",
+        "moldy_regeneration",
+    }
 )
 
 

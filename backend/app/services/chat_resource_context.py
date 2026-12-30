@@ -275,6 +275,7 @@ async def _conversation_transcript(
     conversation: Conversation, *, db: AsyncSession, context: OrgContext
 ) -> ConversationTranscript:
     from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
+    from app.agent_runtime.message_utils import content_to_text
     from app.services.thread_branch_service import build_message_tree
 
     tree = await build_message_tree(
@@ -286,11 +287,9 @@ async def _conversation_transcript(
     lines: list[str] = []
     messages = [node.message for node in tree.nodes]
     for message in model_copy(messages, branch_records=tree.refusal_records):
-        message_type = getattr(message, "type", None)
-        content = getattr(message, "content", "")
-        if message_type in {"human", "ai"} and isinstance(content, str):
-            role = "user" if message_type == "human" else "assistant"
-            lines.append(f"{role}: {content}")
+        if message.type in {"human", "ai"} and (text := content_to_text(message.content)):
+            role = "user" if message.type == "human" else "assistant"
+            lines.append(f"{role}: {text}")
     return ConversationTranscript(
         text="\n".join(lines),
         checkpoint_id=tree.active_checkpoint_id,

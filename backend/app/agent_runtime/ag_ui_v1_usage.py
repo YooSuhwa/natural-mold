@@ -11,7 +11,11 @@ from ag_ui.core import TokenUsage
 from ag_ui.core.token_usage import aggregate_token_usage, token_usage_from_langchain_metadata
 from pydantic import ValidationError
 
-from app.agent_runtime.protocol_usage_normalization import text_value, usage_mapping
+from app.agent_runtime.protocol_usage_normalization import (
+    cache_writes,
+    text_value,
+    usage_mapping,
+)
 
 _MAX_COUNT = (1 << 53) - 1
 _COMPACT_REF_FIELDS = {"id", "type", "index", "checkpoint_id", "checkpoint_ns"}
@@ -82,6 +86,10 @@ def message_usage_sample(
             continue
         prompt_details = _mapping(usage.get("prompt_tokens_details"))
         completion_details = _mapping(usage.get("completion_tokens_details"))
+        input_details = usage.get("input_token_details")
+        written, _ = cache_writes(usage)
+        if written:
+            input_details = {**_mapping(input_details), "cache_creation": written}
         sample = token_usage_from_langchain_metadata(
             {
                 "input_tokens": usage.get(
@@ -97,7 +105,7 @@ def message_usage_sample(
                         usage.get("tokens_out", usage.get("total_output_tokens")),
                     ),
                 ),
-                "input_token_details": usage.get("input_token_details")
+                "input_token_details": input_details
                 or {
                     "cache_read": prompt_details.get(
                         "cached_tokens", usage.get("cache_read_tokens")

@@ -63,6 +63,15 @@ def official_openai_base(base: object) -> bool:
     return url in _OPENAI_URLS
 
 
+def _openai_host(base: object) -> bool:
+    """OpenAI has an address for each region, such as ``eu.api.openai.com``."""
+    try:
+        host = httpx.URL(str(base)).host
+    except httpx.InvalidURL:
+        return False
+    return host == "api.openai.com" or host.endswith(".api.openai.com")
+
+
 _OPENAI_URLS = frozenset(httpx.URL(f"https://api.openai.com/v1{suffix}") for suffix in ("", "/"))
 
 
@@ -74,6 +83,13 @@ def prompt_cache_options(provider: str, base_url: object, configured_key: object
     if isinstance(configured_key, str):
         options["configured_prompt_cache_key"] = configured_key
     return options
+
+
+def stored_answer_options(provider: str, base_url: object) -> dict[str, Any]:
+    """OpenAI rejects the field that asks a gateway for an answer it has not stored."""
+    if provider != "openai_compatible" or _openai_host(base_url):
+        return {}
+    return {"stores_answers": True}
 
 
 class ConversationCacheChatOpenAI(GatewayChatOpenAI):
