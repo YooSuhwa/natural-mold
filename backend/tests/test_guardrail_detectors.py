@@ -8,8 +8,10 @@ for Korean text: values followed by particles, no separators, and look-alikes th
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 import pytest
+from deepagents.backends.utils import format_content_with_line_numbers
 
 from app.guardrails import detectors
 from app.guardrails.detectors import detect
@@ -261,3 +263,60 @@ def test_a_name_that_reads_like_a_noun_and_a_particle_is_hidden_everywhere() -> 
     text = "참석자: 김민수, 산정은\n산정은 발표를 맡고 김민수는 기록합니다."
     found = [f.start for f in detect(text, PACKS) if text.startswith("산정", f.start)]
     assert found == [text.index("산정"), text.rindex("산정")]
+
+
+def _with_tabs(body: str, start_line: int) -> str:
+    return "\n".join(f"{n:>6}\t{line}" for n, line in enumerate(body.split("\n"), start_line))
+
+
+_NUMBERED = (format_content_with_line_numbers, _with_tabs)
+
+
+@pytest.mark.parametrize("numbered", _NUMBERED)
+@pytest.mark.parametrize(
+    ("start_line", "body"),
+    [
+        (12, "세부 내용을 적습니다."),
+        (37, "세로 막대 차트로 그립니다."),
+        (5, "살펴볼 내용입니다.\n세 가지로 나눕니다."),
+        (70, "kg 단위로 적습니다."),
+        (175, "cm 기준입니다."),
+        (1499, "첫 문단입니다.\n\n\n\n둘째 문단입니다."),
+        (1588, "2026-12-30, 출고\n2026-12-31, 입고"),
+        (12, "도구 관리\n목록을 엽니다."),
+    ],
+)
+def test_the_number_before_a_line_of_a_file_is_not_part_of_a_value(
+    numbered: Callable[[str, int], str], start_line: int, body: str
+) -> None:
+    assert detect(numbered(body, start_line), PACKS) == []
+
+
+def test_the_number_before_the_rest_of_a_long_line_is_not_an_age() -> None:
+    text = format_content_with_line_numbers("-" * 5000 + "세로 막대 차트")
+    assert "1.1  세로" in text
+    assert detect(text, PACKS) == []
+
+
+@pytest.mark.parametrize(
+    ("entity", "value", "line"),
+    [
+        ("AGE", "37세", "37세 남성입니다."),
+        ("AGE", "37 세", "37 세 남성입니다."),
+        ("AGE", "세 살", "세 살 아이입니다."),
+        ("WEIGHT", "70kg", "70kg까지 듭니다."),
+        ("PHONE", "010-1234-5678", "010-1234-5678로 연락해 주세요."),
+        ("PHONE", "1588-1234", "1588-1234로 연락해 주세요."),
+    ],
+)
+def test_a_value_at_the_start_of_a_line_is_found_with_and_without_its_number(
+    entity: str, value: str, line: str
+) -> None:
+    body = f"본문\n{line}"
+    for text in (line, body, *(f(body, n) for f in _NUMBERED for n in (36, 1587))):
+        assert (entity, value) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
+
+
+@pytest.mark.parametrize("text", ["1588\t1234", "82\t10-1234-5678", "010  1234  5678"])
+def test_a_spaced_phone_number_at_the_start_of_a_line_is_not_a_line_number(text: str) -> None:
+    assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [("PHONE", text)]

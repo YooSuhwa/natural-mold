@@ -20,6 +20,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
+from operator import itemgetter
 from typing import Protocol
 
 import ko_pii.detect as ko_rules
@@ -695,6 +696,32 @@ def _without_hash_digits(text: str, findings: list[Finding]) -> list[Finding]:
     ]
 
 
+_LINE_NUMBER = re.compile(r"^[ \t]*([1-9]\d{0,6}(?:\.\d+)?)(?:  |\t)", re.MULTILINE)
+_UNIT_VALUES = frozenset({"AGE", "HEIGHT", "WEIGHT"})
+
+
+def _joined_line_numbers(text: str, findings: list[Finding]) -> dict[Finding, list[Span]]:
+    """Findings that took in the number ``read_file`` puts before a line: ``37  세로``."""
+    rows = [(*m.span(1), int(m[1].partition(".")[0])) for m in _LINE_NUMBER.finditer(text)]
+    counted = {
+        row
+        for one, following in pairwise(rows)
+        if following[2] == one[2] + 1
+        for row in (one, following)
+    }
+    joined: dict[Finding, list[Span]] = {}
+    for f in findings if rows else ():
+        for place in (f.start, f.end - 1):
+            row = rows[bisect_right(rows, place, key=itemgetter(0)) - 1]
+            if (
+                row[0] <= place < row[1]
+                and not row[0] <= f.start < f.end <= row[1]
+                and (row in counted or f.entity in _UNIT_VALUES)
+            ):
+                joined.setdefault(f, []).append(row[:2])
+    return joined
+
+
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
     weak_names = pack == "kr" and not any(cue in text for cue in _OUTPUT_NAME_CUES)
     document = pack == "kr" and _document_request(text, results)
@@ -1181,4 +1208,10 @@ def detect(text: str, packs: Sequence[str]) -> list[Finding]:
         for name in packs
         for finding in (shared[name] if name in shared else PACKS[name].detect(text))
     )
-    return _without_hash_digits(text, found)
+    found = _without_hash_digits(text, found)
+    joined = _joined_line_numbers(text, found)
+    if not joined:
+        return found
+    for start, end in {span for spans in joined.values() for span in spans}:
+        text = text[:start] + " " * (end - start) + text[end:]
+    return merge([*(f for f in found if f not in joined), *detect(text, packs)])
