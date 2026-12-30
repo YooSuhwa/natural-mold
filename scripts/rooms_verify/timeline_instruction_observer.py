@@ -14,12 +14,20 @@ from langchain_core.messages import BaseMessage
 _FILENAME = "expected-room-instruction.json"
 
 
-def expect_instruction(directory: Path, version_id: UUID, safe_body: str) -> None:
+def _digest(key: bytes, text: str) -> str:
+    return hmac.digest(key, text.encode(), "sha256").hex()
+
+
+def expect_instruction(
+    directory: Path, version_id: UUID, safe_body: str, earlier: Sequence[str]
+) -> None:
+    """``earlier`` holds the older versions of the room, which stay before their own questions."""
     key = secrets.token_bytes(32)
     expected = {
         "id": str(version_id),
         "key": key.hex(),
-        "hmac": hmac.digest(key, safe_body.encode(), "sha256").hex(),
+        "hmac": _digest(key, safe_body),
+        "earlier": [_digest(key, body) for body in earlier],
     }
     temp = directory / (_FILENAME + ".tmp")
     temp.write_text(json.dumps(expected))
@@ -38,14 +46,18 @@ def model_instructions(
     exact = [
         msg
         for msg in messages
-        if isinstance(msg.content, str)
-        and hmac.compare_digest(
-            hmac.digest(key, msg.content.encode(), "sha256").hex(), expected["hmac"]
-        )
+        if isinstance(msg.content, str) and _digest(key, msg.content) == expected["hmac"]
     ]
-    latest = named[-1] if named else None
+    admitted = {expected["hmac"], *expected["earlier"]}
     matches = (
-        latest is not None and len(exact) == 1 and latest is exact[0] and latest.type == "human"
+        bool(named and exact)
+        and named[-1] is exact[-1]
+        and all(
+            msg.type == "human"
+            and isinstance(msg.content, str)
+            and _digest(key, msg.content) in admitted
+            for msg in named
+        )
     )
     record("room_instruction_matches", int(matches))
 
