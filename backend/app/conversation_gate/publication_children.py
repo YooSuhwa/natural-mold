@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from app.agent_runtime.ag_ui_v1_issuance import public_tool_result_id
-from app.agent_runtime.write_failure import WRITE_NOTICE, saved_write_failure, write_metadata
+from app.agent_runtime.write_failure import saved_write_failure, write_metadata, write_notice
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_ids import checked_saved_id
 from app.conversation_gate.ingress import inspect_text
@@ -81,7 +81,7 @@ class PublicationChildren:
                     and owner is None
                     and (outcome := saved_write_failure(frame))
                 ):
-                    event.update(content=WRITE_NOTICE, metadata=write_metadata(outcome))
+                    event.update(content=write_notice(outcome), metadata=write_metadata(outcome))
             return [event]
         return []
 

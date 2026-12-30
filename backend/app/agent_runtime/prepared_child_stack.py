@@ -46,6 +46,8 @@ from app.agent_runtime.deepagents_private import (
     _verify_excluded_middleware_coverage,
     append_prompt_caching_middleware,
 )
+from app.agent_runtime.moldy_budget import is_main
+from app.agent_runtime.moldy_refused_calls import RefusedCalls
 from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY, PreparedChild
 from app.agent_runtime.private_chat_summarization import private_chat_summarizer
@@ -130,6 +132,8 @@ def prepared_child_spec(
         PatchToolCallsMiddleware(),
     ]
     core_names = {m.name for m in stack}
+    if is_main(spec["tools"]):
+        stack.append(RefusedCalls(saves=False))
     stack.extend(profile.materialize_extra_middleware())
     declared_middleware = parent_middleware if general else spec.get("middleware", ())
     child_skills = skills if general else (spec.get("skills") or None)

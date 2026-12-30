@@ -705,6 +705,12 @@ def build_agent_impl(
         from app.agent_runtime.moldy_refused_calls import RefusedCalls
 
         compatible_middleware.insert(0, RefusedCalls())
+        compatible_subagents = [
+            spec
+            if "runnable" in spec or "graph_id" in spec or not is_main(spec.get("tools"))
+            else {**spec, "middleware": [RefusedCalls(), *(spec.get("middleware") or [])]}
+            for spec in compatible_subagents
+        ]
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,

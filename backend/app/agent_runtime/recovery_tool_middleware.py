@@ -257,8 +257,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
             type(request.tool) is PlatformRead
             and request.tool.name == moldy_proposals.NAME
             and (
-                not fence.main_proposals
-                or not fence.main_tool_owner
+                not fence.main_tool_owner
                 or active_child()
                 or not moldy_proposals.first_choice(request.state, request.tool_call)
             )

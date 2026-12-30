@@ -10,7 +10,7 @@ import asyncio
 import json
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from functools import partial
 from typing import Any
@@ -33,6 +33,7 @@ from app.agent_runtime.runtime_policy import (
     RuntimePolicyV1,
     runtime_policy_to_json,
 )
+from app.agent_runtime.write_failure import NOT_STARTED_NOTICE
 from app.async_tasks import results
 from app.config import settings
 from app.credentials.creation import CredentialCreation
@@ -61,7 +62,7 @@ from tests.authz.unit_scope_fixture import (
     create_test_credential,
     unit_context,
 )
-from tests.conftest import TEST_USER_ID, TestSession
+from tests.conftest import TEST_USER_ID, TestSession, override_get_current_user
 from tests.feature_setting_helpers import company_allows_independent_work
 from tests.login_fixture import fixture_access
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
@@ -267,6 +268,12 @@ async def talk(
 
 QUESTION = tool_use("ask_user", {"question": "어느 분기인가요?", "options": ["3분기", "4분기"]})
 DRAFT_CALL = tool_use("moldy_save_private_draft", {"text": "원문"})
+PROPOSAL_CALL = tool_use("moldy_propose_work", {"kind": "self"}, "toolu_02Pr")
+CHILD_CALL = tool_use(
+    "task",
+    {"description": "인사말 쓰기", "subagent_type": "general-purpose"},
+    "toolu_02Ch",
+)
 
 
 def shared(body: dict[str, Any], *without: str) -> tuple[str, str]:
@@ -338,9 +345,54 @@ async def test_a_branch_answers_on_when_it_cannot_save_a_draft(talk, turn):
     assert (await talk.heads())[0][1][-1].text == "저장은 새 질문으로 요청해 주세요."
 
 
+@pytest.mark.parametrize("found", [None, "redact"])
+async def test_a_refused_call_is_shown_as_not_started(talk, db, monkeypatch, found):
+    """While the answer streams, and when the chat is opened again."""
+    if found:
+        await protect(db, found)
+    reader = replace(await override_get_current_user(), is_super_user=CTX.is_super_user)
+    actor = "app.services.ag_ui_read_access.authenticated_actor"
+    monkeypatch.setattr(actor, AsyncMock(return_value=reader))
+    monkeypatch.setattr("app.services.conversation_stream_service.async_session", TestSession)
+    await talk.post("안녕하세요")
+    await talk.again([PROPOSAL_CALL, DRAFT_CALL], SAID)
+    chat, run = f"/api/conversations/{talk.chat}/ag-ui", await talk.last()
+    query = {"physicalRunId": str(run.id), "limit": 256}
+    frames = (await talk.client.get(f"{chat}/events", params=query)).json()["frames"]
+    streamed = [frame["event"] for frame in frames if frame["event"]["type"] == "TOOL_CALL_RESULT"]
+    opened = (await talk.client.get(f"{chat}/snapshot", params={"display": "true"})).json()
+    for rows in (streamed, [row for row in opened["messages"] if row["role"] == "tool"]):
+        assert [row["content"] for row in rows] == [NOT_STARTED_NOTICE] * 2
+        assert {row["metadata"]["moldy"]["writeFailure"] for row in rows} == {"not_started"}
+
+
 async def test_a_new_question_asks_before_it_saves_a_draft(talk):
     assert len(await talk.post("초안으로 저장해 주세요", [DRAFT_CALL])) == 1
     assert (await talk.last()).status == "interrupted"
+
+
+@pytest.mark.parametrize("found", [None, "redact", "block"])
+async def test_a_subagent_of_a_branch_is_refused_a_draft_without_a_card(talk, db, found):
+    if found:
+        await protect(db, found)
+    _, before, _ = await talk.post("감사 인사를 써 주세요", [CHILD_CALL], SAID, SAID)
+    _, child, refused, _ = await talk.again([CHILD_CALL], [DRAFT_CALL], SAID, SAID)
+    assert child["tools"] == before["tools"]
+    held = moldy_refused_calls
+    reason = held.NO_DRAFT if talk.path == "ordinary" else held.NO_CHILD_DRAFT
+    assert reason in told(refused)
+    assert (await talk.last()).status == "completed"
+
+
+async def test_a_subagent_compiled_ahead_never_asks_to_save_a_draft(talk):
+    sent = await talk.post("초안으로 저장해 주세요", [CHILD_CALL], [DRAFT_CALL], SAID, SAID)
+    if talk.path == "prepared":
+        assert moldy_refused_calls.NO_CHILD_DRAFT in told(sent[2])
+        assert (await talk.last()).status == "completed"
+        return
+    assert (await talk.last()).status == "interrupted"
+    saved, _ = await talk.reply({"type": "approve"})
+    assert '"saved":true' in told(saved)
 
 
 async def test_a_shortened_chat_starts_the_same_before_and_after_a_result(talk, db, configured):

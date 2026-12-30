@@ -31,10 +31,10 @@ from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_redaction import MEMORY_RESULT_TOOL_NAMES, REDACTED_MEMORY_FIELD
 from app.agent_runtime.write_failure import (
-    WRITE_NOTICE,
     native_unconfirmed_effect,
     native_write_failure,
     write_metadata,
+    write_notice,
 )
 from app.tool_gateway.names import dispatch_target
 from app.tools.keys import DELEGATION_TOOL
@@ -604,7 +604,7 @@ class PublicToolCalls:
         elif call.private_result:
             result = REDACTED_MEMORY_FIELD
         elif outcome := native_write_failure(data):
-            result = WRITE_NOTICE
+            result = write_notice(outcome)
             metadata = write_metadata(outcome)
         elif failed:
             result = PUBLIC_TOOL_FAILURE
