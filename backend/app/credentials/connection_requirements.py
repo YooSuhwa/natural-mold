@@ -723,6 +723,10 @@ def substitute_tools(item: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [dict(tool) for tool in tools if isinstance(tool, Mapping) and tool.get("mcp_tool_name")]
 
 
+def offers_stand_in(items: Iterable[Mapping[str, Any]]) -> bool:
+    return any(builtin_substitute(item) or substitute_tools(item) for item in items)
+
+
 def substituted(item: Mapping[str, Any]) -> bool:
     """Every tool ``item`` left out got a substitute, so the notice leaves it out (3-4).
     Never for a server a subagent left out too: the subagent answered without it."""

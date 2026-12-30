@@ -67,6 +67,7 @@ from app.agent_runtime.runtime_config import (
 from app.approvals.tool_modes import UNWATCHED_PATHS
 from app.authz.conversation_run_scope import RunExecutionTarget
 from app.chat_recovery.identity import recovery_runtime_digest
+from app.credentials.connection_requirements import offers_stand_in
 from app.database import tenant_sessions
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
@@ -214,6 +215,7 @@ async def start_owned_run(
             not runner.resume
             and runner.langgraph
             and not inputs.config_transform
+            and not offers_stand_in(inputs.cfg.connection_skipped)
             and await split_candidate(target.run_id, inputs.cfg)
         )
         cfg = inputs.cfg
@@ -311,7 +313,12 @@ async def _start_prepared(
         if (
             not split
             and run.execution_contract_version
-            and (inputs.cfg.tools_config or inputs.cfg.subagents_config or inputs.cfg.agent_skills)
+            and (
+                inputs.cfg.tools_config
+                or inputs.cfg.subagents_config
+                or inputs.cfg.agent_skills
+                or offers_stand_in(inputs.cfg.connection_skipped)
+            )
         ):
             raise unsupported("execution_receipt")
         if runner.resume and inputs.cfg.output_schema is not None:

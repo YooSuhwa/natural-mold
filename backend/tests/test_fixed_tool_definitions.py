@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any, cast
+from uuid import UUID
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.fake import FakeAuthz
@@ -23,6 +24,7 @@ from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 from app.services import chat_service
+from app.skills.intake import scanner, workflow
 from tests.anthropic_wire import THINKING, tool_use
 from tests.authz.e01_support import add_skill, seed
 from tests.authz.f05_support import identity, loaded, per_user_tool, shared_agent
@@ -30,8 +32,15 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_con
 from tests.claude_chat import ClaudeChat
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
+from tests.skill_intake.test_workflow import ROOT, run_job, safe
 from tests.test_conversations_router import completed_local_run as completed_local_run
-from tests.test_request_prefix_chats import COST, RATE, SALES, _changed_from, _use_prepared_runs
+from tests.test_request_prefix_chats import (
+    COST,
+    RATE,
+    SALES,
+    _changed_from,
+    _use_prepared_runs,
+)
 from tests.test_request_prefix_chats import chat as chat
 
 OWNER: dict[str, Any] = {
@@ -127,10 +136,17 @@ def cards(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.parametrize("called", [BLOG, WIKI])
+@pytest.mark.parametrize(
+    ("called", "agent"),
+    [(BLOG, "ordinary"), (WIKI, "ordinary"), (WIKI, "prepared"), (WIKI, "split")],
+)
 async def test_a_service_connected_in_the_middle_of_a_chat(
-    chat: ClaudeChat, cards: None, called: str
+    chat: ClaudeChat, cards: None, called: str, agent: str
 ) -> None:
+    if agent == "prepared":
+        await _use_prepared_runs(chat)
+    if agent == "split":
+        await chat.add_helper()
     await _link_services(chat)
     chat.wire.script = [[THINKING, tool_use(called, {"query": "매출"}, "toolu_call")]]
     asked = await chat.ask(SALES)
@@ -157,6 +173,59 @@ async def test_a_service_with_many_tools_connected_later(chat: ClaudeChat, cards
     _changed_from(chat)
     assert "tool_search" in _tools(chat.requests[0])
     assert WIKI not in _tools(chat.requests[0])
+
+
+async def _install_skill(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, *files: tuple[str, bytes]
+) -> None:
+    monkeypatch.setattr(scanner, "scan", safe)
+    body = b"---\nname: budget\ndescription: Summarize budgets\n---\nMake a table."
+    file = ("budget.skill", workflow.pack([("SKILL.md", body), *files]))
+    sent = await chat.client.post(ROOT, headers={"Idempotency-Key": "in"}, files={"file": file})
+    url = f"{ROOT}/{sent.json()['id']}"
+    await run_job()
+    checked = (await chat.client.get(url)).json()
+    done = await chat.client.post(
+        f"{url}/commit",
+        headers={"Idempotency-Key": "install"},
+        json={key: checked[key] for key in ("report_digest", "decision_digest")},
+    )
+    assert done.status_code == 201, done.text
+    async with TestSession() as db:
+        db.add(AgentSkillLink(agent_id=chat.agent_id, skill_id=UUID(done.json()["skill_id"])))
+        await db.commit()
+
+
+async def test_a_server_that_stopped_answering(chat: ClaudeChat, cards: None) -> None:
+    await _link_services(chat)
+    await _connect()
+    await chat.ask(SALES)
+    async with TestSession() as db:
+        await db.execute(update(McpServer).values(status="unreachable"))
+        await db.commit()
+    await chat.ask(COST)
+
+    _changed_from(chat)
+    assert WIKI in _tools(chat.requests[0])
+
+
+async def test_a_skill_names_its_tool_before_the_service_is_connected(
+    chat: ClaudeChat, cards: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    needs = f"""tool_dependencies:
+  - {{key: blog, definition_key: {BLOG}}}
+  - {{key: wiki, mcp: {{origin: https://wiki.example.test, tool: {WIKI}}}}}
+"""
+    await _link_services(chat)
+    await _install_skill(chat, monkeypatch, ("agents/moldy.yaml", needs.encode()))
+    await chat.ask(SALES)
+    await _connect()
+    await chat.ask(COST)
+
+    _changed_from(chat)
+    said = str(chat.requests[0]["system"])
+    assert f"For `blog` use the attached tool `{BLOG}`." in said
+    assert f"For `wiki` use the attached tool `{WIKI}`." in said
 
 
 async def test_a_room_gets_no_stand_in_for_a_built_in_tool(db: AsyncSession, cards: None) -> None:
