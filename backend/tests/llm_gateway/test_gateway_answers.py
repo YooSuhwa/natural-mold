@@ -83,10 +83,10 @@ class Store:
         return _answer(body, self.answers[asked])
 
 
-async def _ask(chat: BaseChatModel, stream: bool) -> str:
+async def _ask(chat: BaseChatModel, stream: bool, text: str = "오늘 할 일은?") -> str:
     if stream:
-        return "".join([piece.text async for piece in chat.astream("오늘 할 일은?")])
-    return (await chat.ainvoke("오늘 할 일은?")).text
+        return "".join([piece.text async for piece in chat.astream(text)])
+    return (await chat.ainvoke(text)).text
 
 
 @every_path
@@ -248,6 +248,65 @@ async def test_the_second_request_is_part_of_the_same_reservation(
     assert len(server.bodies) == 2
     assert len(notes.opened) == len(notes.closed) == 1
     assert notes.closed[0].state == ("failed" if refusal else "success")
+
+
+@every_path
+@every_answer
+async def test_a_server_that_does_not_know_the_field_refuses_it_only_once(
+    monkeypatch: pytest.MonkeyPatch, leased: bool | str, stream: bool
+) -> None:
+    with one_wire_for_both_paths(monkeypatch, server := Strict(400)), _run("regenerate"):
+        async with model_for(leased, "openai_compatible", GATEWAY) as chat:
+            answers = [await _ask(chat, stream, text) for text in ("하나", "둘", "셋")]
+    assert answers == ["답 2", "답 3", "답 4"]
+    assert ["cache" in body for body in server.bodies] == [True, False, False, False]
+
+
+class Busy(Strict):
+    """A server that first fails at the requests that it would otherwise accept."""
+
+    def __init__(self, *failures: int | None, refusal: str | None = None) -> None:
+        super().__init__(400, refusal)
+        self.failures = list(failures)
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        if "cache" in json.loads(request.content) or not self.failures:
+            return super().__call__(request)
+        self.bodies.append(json.loads(request.content))
+        status = self.failures.pop(0)
+        if status is None:
+            raise httpx2.ConnectTimeout("too slow", request=request)
+        return httpx2.Response(status, json={"error": {"message": "busy"}})
+
+
+@every_answer
+@pytest.mark.parametrize("failure", [500, 429, None], ids=["500", "429", "timeout"])
+async def test_a_retry_leaves_out_the_field_that_was_just_refused(
+    monkeypatch: pytest.MonkeyPatch, stream: bool, failure: int | None
+) -> None:
+    target = Route("openai_compatible", ASKED, "test", GATEWAY)
+    server = Busy(failure, failure)
+    with one_wire_for_both_paths(monkeypatch, server), _run("regenerate"):
+        chat = model(ledger=Notes(), route_=target)
+        assert await _ask(chat, stream, "하나") == "답 4"
+        assert await _ask(chat, stream, "둘") == "답 5"
+    assert ["cache" in body for body in server.bodies] == [True, False, False, False, False]
+
+
+@every_answer
+@pytest.mark.parametrize("failures", [[], [500]], ids=["at once", "after a retry"])
+async def test_a_refusal_for_another_reason_keeps_the_field_for_the_next_answer(
+    monkeypatch: pytest.MonkeyPatch, stream: bool, failures: list[int]
+) -> None:
+    target = Route("openai_compatible", ASKED, "test", GATEWAY)
+    server = Busy(*failures, refusal="the input is too long")
+    with one_wire_for_both_paths(monkeypatch, server), _run("regenerate"):
+        chat = model(ledger=Notes(), route_=target)
+        for text in ("하나", "하나", "둘"):
+            with pytest.raises(openai.BadRequestError, match="too long"):
+                await _ask(chat, stream, text)
+    fields = ["cache" in body for body in server.bodies]
+    assert fields == [True, False, *[False for _ in failures], True, False, True, False]
 
 
 KEY = "gateway-key-4821"

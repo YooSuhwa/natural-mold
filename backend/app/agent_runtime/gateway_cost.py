@@ -5,7 +5,7 @@ Headers are read here and never copied into chat traces.
 
 import re
 from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -14,11 +14,11 @@ from typing import Any, Final
 import httpx2
 import openai
 from langchain_core.language_models import LanguageModelInput
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI
 from langchain_openai.chat_models.base import OpenAIContextOverflowError
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 from app.agent_runtime.tool_choice import OptionalToolChoice
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
@@ -129,14 +129,6 @@ def _overflow_by_code() -> Iterator[None]:
         ) from error
 
 
-def _without_the_field_if_rejected() -> suppress:
-    """Let the same request go once more when a server that knows no such field refuses it.
-
-    Only the answer to the request itself has these errors; a broken stream has another one.
-    """
-    return suppress(openai.BadRequestError, openai.UnprocessableEntityError)
-
-
 def _regenerating() -> bool:
     from app.chat_recovery.fence import current_run_fence
 
@@ -148,6 +140,8 @@ class GatewayChatOpenAI(OptionalToolChoice, ChatOpenAI):
     """A gateway may answer the same request with a stored answer; a regenerated one must not."""
 
     stores_answers: bool = Field(default=False, exclude=True, repr=False)
+    _takes_no_field: bool = PrivateAttr(default=False)
+    _refused: list[BaseMessage] | None = PrivateAttr(default=None)
 
     def _get_request_payload(
         self,
@@ -163,37 +157,79 @@ class GatewayChatOpenAI(OptionalToolChoice, ChatOpenAI):
             payload["extra_body"] = {**extra_body, "cache": {"no-cache": True}}
         return payload
 
-    def _generate(self, *args: Any, **kwargs: Any) -> ChatResult:
-        with _overflow_by_code():
-            if self.stores_answers and _regenerating():
-                with _without_the_field_if_rejected():
-                    return super()._generate(*args, asks_fresh=True, **kwargs)
-            return super()._generate(*args, **kwargs)
+    def _asks_fresh(self, messages: list[BaseMessage]) -> bool:
+        if not self.stores_answers or self._takes_no_field or not _regenerating():
+            return False
+        return messages != self._refused
 
-    async def _agenerate(self, *args: Any, **kwargs: Any) -> ChatResult:
-        with _overflow_by_code():
-            if self.stores_answers and _regenerating():
-                with _without_the_field_if_rejected():
-                    return await super()._agenerate(*args, asks_fresh=True, **kwargs)
-            return await super()._agenerate(*args, **kwargs)
+    @contextmanager
+    def _with_the_field(self, messages: list[BaseMessage]) -> Iterator[None]:
+        """Let a refused request go once more without the field, which a server may not know.
 
-    def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
+        Only the answer to the request itself has these errors; a broken stream has another one.
+        """
+        try:
+            yield
+        except (openai.BadRequestError, openai.UnprocessableEntityError):
+            self._refused = messages
+
+    @contextmanager
+    def _without_the_field(self, messages: list[BaseMessage]) -> Iterator[None]:
+        """How a refused request ends without the field tells whether the field was the reason.
+
+        A busy server tells nothing, so a retry of that request goes without the field too.
+        """
+        again = messages == self._refused
+        try:
+            yield
+        except (openai.BadRequestError, openai.UnprocessableEntityError):
+            if again:
+                self._refused = None
+            raise
+        if again:
+            self._takes_no_field = True
+
+    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> ChatResult:
         with _overflow_by_code():
-            if self.stores_answers and _regenerating():
-                with _without_the_field_if_rejected():
-                    yield from super()._stream(*args, asks_fresh=True, **kwargs)
+            if self._asks_fresh(messages):
+                with self._with_the_field(messages):
+                    return super()._generate(messages, *args, asks_fresh=True, **kwargs)
+            with self._without_the_field(messages):
+                return super()._generate(messages, *args, **kwargs)
+
+    async def _agenerate(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> ChatResult:
+        with _overflow_by_code():
+            if self._asks_fresh(messages):
+                with self._with_the_field(messages):
+                    return await super()._agenerate(messages, *args, asks_fresh=True, **kwargs)
+            with self._without_the_field(messages):
+                return await super()._agenerate(messages, *args, **kwargs)
+
+    def _stream(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> Iterator[ChatGenerationChunk]:
+        with _overflow_by_code():
+            if self._asks_fresh(messages):
+                with self._with_the_field(messages):
+                    yield from super()._stream(messages, *args, asks_fresh=True, **kwargs)
                     return
-            yield from super()._stream(*args, **kwargs)
+            with self._without_the_field(messages):
+                yield from super()._stream(messages, *args, **kwargs)
 
-    async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
+    async def _astream(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> AsyncIterator[ChatGenerationChunk]:
         with _overflow_by_code():
-            if self.stores_answers and _regenerating():
-                with _without_the_field_if_rejected():
-                    async for chunk in super()._astream(*args, asks_fresh=True, **kwargs):
+            if self._asks_fresh(messages):
+                with self._with_the_field(messages):
+                    async for chunk in super()._astream(messages, *args, asks_fresh=True, **kwargs):
                         yield chunk
                     return
-            async for chunk in super()._astream(*args, **kwargs):
-                yield chunk
+            with self._without_the_field(messages):
+                async for chunk in super()._astream(messages, *args, **kwargs):
+                    yield chunk
 
     def _convert_chunk_to_generation_chunk(
         self, chunk: dict, default_chunk_class: type, base_generation_info: dict | None
