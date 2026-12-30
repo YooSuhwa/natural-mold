@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import checkpointer, moldy_refused_calls, prepared_run_tool_inputs
 from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
 from app.agent_runtime.prepared_run_registry import LEASE_MISSING, PreparedRunRegistry
+from app.agent_runtime.runtime.repeated_steps import _REFUSED_NOTICE, STOP_AT
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import (
     ReferencePolicyV1,
@@ -120,6 +121,7 @@ class Talk:
     saver: InMemorySaver
     path: str
     wire: Claude = field(default_factory=Claude)
+    ends: tuple[str, ...] = ("completed", "interrupted")
 
     async def main(self) -> dict[str, Any]:
         home = (await self.client.get(HOME)).json()
@@ -133,7 +135,7 @@ class Talk:
         query = select(ConversationRun).where(ConversationRun.conversation_id == self.chat)
         async with TestSession() as own:
             run = (await own.scalars(query.order_by(ConversationRun.created_at))).all()[-1]
-        assert run.status in ("completed", "interrupted"), (run.status, run.error_code)
+        assert run.status in self.ends, (run.status, run.error_code)
         assert run.llm_path == ("lease" if self.path == "prepared" else "ordinary")
         return run
 
@@ -371,6 +373,21 @@ async def test_a_delivered_result_is_answered_without_a_card_or_a_tool(talk, cal
     run, messages = await talk.last(), (await talk.heads())[0][1]
     assert run.status == "completed"
     assert messages[-1].text == "3분기 매출은 481입니다."
+
+
+@pytest.mark.parametrize("found", [None, "redact", "block"])
+async def test_a_result_that_only_calls_refused_tools_stops_at_the_limit(talk, db, found):
+    if found:
+        await protect(db, found)
+    await talk.post("3분기 매출을 조사해 주세요")
+    talk.ends = ("failed",)
+    names = ("moldy_platform_read", "current_datetime", "task")
+    calls = [[tool_use(names[n % 3], {"query": str(n)}, f"toolu_{n}")] for n in range(40)]
+    sent = await talk.result(*calls)
+    assert len(sent) == STOP_AT and (await talk.last()).error_code == "repeated_steps"
+    assert texts(sent[-1])[-1] == _REFUSED_NOTICE
+    assert sent[-1]["tools"] == sent[0]["tools"]
+    assert sent[-1].get("tool_choice") == sent[0].get("tool_choice")
 
 
 @pytest.mark.parametrize("turn", ["again", "edit"])
