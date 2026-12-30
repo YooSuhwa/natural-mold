@@ -1,4 +1,4 @@
-"""The price that a gateway reports is the price of the answer wherever it is shown."""
+"""An answer has one price wherever it is shown: the gateway's, or else the catalog's."""
 
 from __future__ import annotations
 
@@ -50,21 +50,30 @@ from tests.test_conversations_router import completed_local_run as completed_loc
 GATEWAY = "https://gateway.example.test/v1"
 ORIGIN = {"Origin": "http://localhost:3000"}
 REPORTED = 0.0123
+CACHED = 0.2033
+USAGE = {
+    "prompt_tokens": 10_000,
+    "completion_tokens": 4,
+    "total_tokens": 10_004,
+    "prompt_tokens_details": {"cached_tokens": 9_000, "cache_write_tokens": 500},
+}
 
 
 class Gateway:
     """Report the price at the end of a stream, and only in a header for a whole answer."""
 
-    def __init__(self) -> None:
+    def __init__(self, price: float | None) -> None:
+        self.price = price
         self.streamed: list[bool] = []
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         streams = bool(json.loads(request.content).get("stream"))
         self.streamed.append(streams)
         if not streams:
-            headers = {"x-litellm-response-cost": str(REPORTED)}
-            return httpx2.Response(200, headers=headers, json=ANSWERS["openai"]("답입니다."))
-        usage = {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14, "cost": REPORTED}
+            headers = {"x-litellm-response-cost": str(self.price)} if self.price else {}
+            answer = ANSWERS["openai"]("답입니다.") | {"usage": USAGE}
+            return httpx2.Response(200, headers=headers, json=answer)
+        usage = USAGE | ({"cost": self.price} if self.price else {})
         ended = {"index": 0, "delta": {}, "finish_reason": "stop"}
         events = [
             frame("답입니다."),
@@ -101,7 +110,8 @@ class Site:
         if text:
             shared = await self.client.post(f"/api/conversations/{chat.id}/share", headers=ORIGIN)
             token = shared.json()["share_token"]
-            pages += [f"/api/conversations/{chat.id}/{own}" for own in ("ag-ui/snapshot", "traces")]
+            own = ("ag-ui/snapshot?display=true", "traces")
+            pages += [f"/api/conversations/{chat.id}/{page}" for page in own]
             pages.append(f"/api/shares/{token}")
         for page in pages:
             loaded = await self.client.get(page)
@@ -164,6 +174,8 @@ async def site(
     model.provider, model.model_name, model.base_url = "openai_compatible", "m", GATEWAY
     model.cost_per_input_token = Decimal("0.0001")
     model.cost_per_output_token = Decimal("0.0002")
+    model.cost_per_cache_read_token = Decimal("0.00001")
+    model.cost_per_cache_write_token = Decimal("0.000125")
     model.context_window = 200_000
     await db.commit()
     client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
@@ -173,15 +185,23 @@ async def site(
 
 @pytest.mark.parametrize("leased", [False, True], ids=["ordinary", "prepared"])
 @pytest.mark.parametrize("way", ["chat", "protected chat", "schedule", "api", "api stream"])
-async def test_every_place_shows_the_price_that_the_gateway_reports(
-    site: Site, monkeypatch: pytest.MonkeyPatch, way: str, leased: bool
+@pytest.mark.parametrize(
+    ("reported", "expected"), [(REPORTED, REPORTED), (None, CACHED)], ids=["gateway", "cached"]
+)
+async def test_every_place_shows_the_same_price(
+    site: Site,
+    monkeypatch: pytest.MonkeyPatch,
+    way: str,
+    leased: bool,
+    reported: float | None,
+    expected: float,
 ) -> None:
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", leased)
     if way == "protected chat":
         await _publish_policy(site.db, ConversationGateConfig(web_mode="enforce"))
         await site.db.commit()
     text = ""
-    with one_wire_for_both_paths(monkeypatch, gateway := Gateway()):
+    with one_wire_for_both_paths(monkeypatch, gateway := Gateway(reported)):
         async with asyncio.timeout(60):
             if way == "schedule":
                 await site.schedule()
@@ -192,13 +212,13 @@ async def test_every_place_shows_the_price_that_the_gateway_reports(
                 await site.api("/v1/runs/stream" if way == "api stream" else "/v1/runs/wait")
     assert gateway.streamed == [way in ("chat", "api stream")]
     text = await site.shown(text)
-    costs = {float(cost) for cost in re.findall(r'"estimated_cost": ?([\d.e-]+)', text)}
+    costs = {float(cost) for cost in re.findall(r'estimated_cost": ?([\d.e-]+)', text)}
     async with TestSession() as db:
         [run] = await db.scalars(select(ConversationRun))
         [charge] = await db.scalars(select(SpendEvent))
         totals = list(await db.scalars(select(TokenUsage.estimated_cost)))
     assert run.status == "completed" and (run.llm_path == "lease") is leased
-    assert costs == {REPORTED}
-    assert {float(cost or 0) for cost in (charge.cost_usd, *totals)} == {REPORTED}
+    assert costs == {expected}
+    assert {float(cost or 0) for cost in (charge.cost_usd, *totals)} == {expected}
     assert len(totals) == ("chat" in way)
     assert "moldy_cost" not in text
