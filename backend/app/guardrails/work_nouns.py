@@ -54,8 +54,10 @@ WORK_NOUNS = frozenset(
 )
 
 _TAIL = r"의|에(?:서|는|도|만)?|에서(?:는|도|만|의)|도|만|까지|부터|보다|처럼"
-_CLOSED_TAIL = re.compile(rf"(?:은|이|을|과|(?:으)?로|이(?:며|고|면|나|지만|라서|라면)|{_TAIL})?")
-_OPEN_TAIL = re.compile(rf"(?:는|가|를|와|로|며|고|면|나|지만|라서|라면|{_TAIL})?")
+_CLOSED_TAIL = re.compile(
+    rf"(?:은|이|을|과|(?:으)?로|이(?:며|고|면|나|지만|라|라서|라면)|{_TAIL})?"
+)
+_OPEN_TAIL = re.compile(rf"(?:는|가|를|와|로|며|고|면|나|지만|라|라서|라면|{_TAIL})?")
 _SUBJECT = ("은", "이", "가", "는")
 _HANGUL_RUN = re.compile(r"[가-힣]*")
 
@@ -125,6 +127,7 @@ _PERSON_VERB = re.compile(
 )
 _APPOINTED = re.compile(
     r"(?:으)?로[ \t]+(?:변경|지정|교체|배정|등록|선정|임명|정[하했]|바꾸|바꿨|바뀌)"
+    r"|이?라[ \t]+(?:합니|해요|하는|하며|불[러리]|부[르릅])"
 )
 _NEXT_WORD = re.compile(r"[ \t]+([가-힣]{2,8})")
 _LAST_WORD = re.compile(r"([가-힣]{2,8}?)(?:으?로)?[ \t]+\Z")

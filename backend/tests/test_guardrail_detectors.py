@@ -208,6 +208,7 @@ def test_explicit_person_fields_are_consistent_across_korean_scans(
         "팀장: 표기 방식을 통일해 주세요.",
         "팀장은 산정, 부장은 표기를 맡고 대표는 초안을 봅니다.",
         "부장은 초안 (v2)을 보고 의견을 냅니다.",
+        "아직 초안이라 고칠 곳이 많습니다.",
         "`render`가 모델을 부르고 '요약'은 초안에 넣어 고객에게 보냅니다.",
     ],
 )
@@ -267,6 +268,7 @@ def test_a_work_noun_that_opens_with_a_surname_is_not_a_person(text: str) -> Non
         ("팀장은 표기", "표기"),
         ("팀장은 표기 (3층)", "표기"),
         ("팀장은 표기 (3층) (내선 12)", "표기"),
+        ("저는 표기라 합니다.", "표기"),
         ("부장은 산정.\n장소는 3층", "산정"),
         ("전 형식이 보낸 메일을 전달합니다.", "형식"),
         ("한 표기가 발표를 맡기로 했다.", "표기"),
@@ -288,6 +290,7 @@ def test_a_name_that_looks_like_a_work_noun_is_still_a_person(text: str, name: s
     [
         ("한 도구를 두 번 부르고 고객에게 알립니다.", True),
         ("전 도구와 비교해 고객에게 알립니다.", True),
+        ("쓸 수 없는 도구라 고객에게 알립니다.", True),
         ("강 도구가 고객에게 알립니다.", False),
     ],
 )
