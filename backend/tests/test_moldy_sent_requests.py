@@ -30,7 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import checkpointer, moldy_refused_calls, prepared_run_tool_inputs
 from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
 from app.agent_runtime.prepared_run_registry import LEASE_MISSING, PreparedRunRegistry
-from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import (
     ReferencePolicyV1,
     RuntimePolicyV1,
@@ -52,7 +51,6 @@ from app.services import conversation_run_worker
 from app.services import conversation_stream_service as stream_service
 from app.services.ag_ui_fork_checkpoints import _load_checkpoint_messages
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
-from app.services.conversation_branch_service import with_regeneration_guidance
 from app.services.conversation_run_prepared_recovery import terminalize_orphaned_prepared_runs
 from app.services.conversation_run_queue_claim import claim_next_input
 from app.services.conversation_run_queue_launch import launch_claimed_input_here
@@ -88,12 +86,6 @@ SAID = [text("확인했습니다.")]
 ALONE = runtime_policy_to_json(
     RuntimePolicyV1(version=1, reference=ReferencePolicyV1(past_conversations=False))
 )
-
-
-def regeneration_notice(answer: str) -> str:
-    """The instruction that a prepared run still adds to the system prompt."""
-    cfg = AgentConfig("", "", None, None, "", [], "", org_context=CTX)
-    return with_regeneration_guidance(cfg, AIMessage(answer)).system_prompt
 
 
 class Claude(AnthropicWire):
@@ -317,12 +309,9 @@ CHILD_CALL = tool_use(
 )
 
 
-def shared(body: dict[str, Any], *without: str) -> tuple[str, str]:
+def shared(body: dict[str, Any]) -> str:
     """What every request of the chat starts with, to the letter."""
-    system = json.dumps(body["system"], ensure_ascii=False)
-    for words in without:
-        system = system.replace(json.dumps(words, ensure_ascii=False)[1:-1], "")
-    return json.dumps(body["tools"], ensure_ascii=False), system
+    return json.dumps([body["tools"], body["system"]], ensure_ascii=False)
 
 
 def told(body: dict[str, Any]) -> str:
@@ -347,10 +336,8 @@ async def test_every_run_sends_the_same_tools_and_instructions(talk):
     later = await talk.post("이어서 정리해 주세요")
     again = await talk.again()
     edited = await talk.edit("표로 정리해 주세요")
-    for sent in (stopped, resumed, asked, notice, later, edited):
+    for sent in (stopped, resumed, asked, notice, later, again, edited):
         assert [shared(body) for body in sent] == [shared(first)]
-    (body,) = again
-    assert shared(body, regeneration_notice("확인했습니다.")) == shared(first)
 
 
 @pytest.mark.parametrize(
