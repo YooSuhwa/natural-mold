@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from deepagents.backends.filesystem import FilesystemBackend
-from deepagents.backends.utils import format_content_with_line_numbers
+from deepagents.backends.protocol import GrepMatch
+from deepagents.backends.utils import format_content_with_line_numbers, format_grep_matches
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.conversation_gate import shipped_skills
@@ -47,11 +50,27 @@ async def _blocked(policy: GatePolicy, text: str) -> bool:
 
 @BOTH
 @pytest.mark.parametrize(
-    "path", sorted(path.relative_to(PACKAGES).as_posix() for path in PACKAGES.rglob("*.md"))
+    "path",
+    sorted(
+        path.relative_to(PACKAGES).as_posix()
+        for path in PACKAGES.rglob("*")
+        if path.suffix in (".md", ".json", ".py", ".cjs", ".toml")
+    ),
 )
-async def test_every_shipped_guide_reads_unchanged(policy: GatePolicy, path: str) -> None:
+async def test_every_shipped_file_reads_unchanged(policy: GatePolicy, path: str) -> None:
     text = _guide("", path)
-    for seen in (text, format_content_with_line_numbers(text)):
+    if path.endswith(".py"):
+        text = re.sub(r'"http://[^"]+"', '""', text)
+    matches: list[GrepMatch] = [
+        {"path": path, "line": number, "text": line}
+        for number, line in enumerate(text.split("\n"), 1)
+    ]
+    around: list[GrepMatch] = [
+        {**match, "context_before": [{"line": match["line"] - 1, "text": before["text"]}]}
+        for before, match in pairwise(matches)
+    ]
+    found = [format_grep_matches(m, "content") for m in (matches, around[1::3])]
+    for seen in (text, format_content_with_line_numbers(text), *found):
         assert await inspect_text(policy, seen) == seen
 
 

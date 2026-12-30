@@ -13,13 +13,16 @@ from app.marketplace.document_skills import STUDIO_LISTINGS
 _PACKAGES: Final = Path(__file__).parents[1] / "seed" / "system_skill_packages"
 _MIN_LENGTH: Final = 20
 _MAX_LENGTH: Final = 2000
-_ADDED = re.compile(r"[ \t]*\d+(?:\.\d+)?(?:  |\t)|- \*\*[^*\n]+\*\*: ")
+_ADDED = re.compile(r"[ \t]*\d+(?:(?:\.\d+)?(?:  |\t)|[:-] )|- \*\*[^*\n]+\*\*: ")
+_READ_AS_TEXT: Final = frozenset({".md", ".json", ".py"})
 
 
 @lru_cache(maxsize=1)
 def _lines() -> frozenset[str]:
     lines = {description for _, description in STUDIO_LISTINGS.values()}
-    for path in _PACKAGES.rglob("*.md"):
+    for path in _PACKAGES.rglob("*"):
+        if path.suffix not in _READ_AS_TEXT:
+            continue
         for line in path.read_text(encoding="utf-8").split("\n"):
             lines |= {line, line.removeprefix("description: ")}
     return frozenset(line for line in lines if _MIN_LENGTH <= len(line) < _MAX_LENGTH)
@@ -28,7 +31,7 @@ def _lines() -> frozenset[str]:
 def in_shipped_guide(text: str, finding: Finding) -> bool:
     """Whether a name or a major was found in a line copied unchanged from a shipped skill.
 
-    ``read_file`` numbers the lines and the skill list puts the skill's name before them.
+    ``read_file`` and ``grep`` number the lines and the skill list puts a name before them.
     """
     if finding.entity not in ("PERSON", "MAJOR"):
         return False
