@@ -700,6 +700,99 @@ async def test_a_searched_tool_runs_in_a_protected_conversation(action: Any) -> 
     assert sent == ["first", "second"]
 
 
+@pytest.mark.parametrize("action", ["redact", "block"])
+@pytest.mark.parametrize("earlier", ["off", "observe"])
+async def test_a_chat_that_searched_tools_before_protection_goes_on(
+    earlier: Any, action: Any
+) -> None:
+    from app.agent_runtime.runtime.middleware_slots import place_tool_search
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
+    from app.tool_gateway.catalog import ToolCatalog
+    from app.tool_gateway.search import tool_search
+
+    sent: list[str] = []
+
+    @tool
+    async def create_issue(title: str) -> str:
+        """Create an issue in a repository."""
+        sent.append(title)
+        return f"created {title}"
+
+    create_issue.metadata = {"resource_key": "mcp:github:create_issue"}
+    model = _RecordingModel(
+        responses=[
+            _step("tool_search", "search-one", query="create repository issue"),
+            _step("call_tool", "call-one", name="create_issue", arguments={"title": "first"}),
+            AIMessage(content="done"),
+            _step("tool_search", "search-two", query="create repository issue"),
+            _step("call_tool", "call-two", name="create_issue", arguments={"title": "second"}),
+            AIMessage(content="again"),
+        ],
+    )
+    protected = replace(POLICY, surface="web_chat", action=action)
+    before = replace(protected, mode=earlier, prohibit_original=False)
+    store, config = InMemorySaver(), _config()
+    for policy, question, answer in ((before, "first", "done"), (protected, "second", "again")):
+        saver = protect_checkpointer(
+            store, policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+        )
+        graph = _build_agent(
+            model,
+            [create_issue],
+            "System",
+            middleware=place_tool_search([], tool_search(ToolCatalog([create_issue]))),
+            conversation_gate=policy,
+            checkpointer=saver,
+        )
+        if isinstance(saver, ProtectedCheckpointSaver):
+            saver.bind_graph(graph)
+        else:
+            assert policy is before
+        state = await graph.ainvoke(
+            {"messages": [HumanMessage(id=question, content=question)]}, config, durability="sync"
+        )
+        assert state["messages"][-1].content == answer
+    assert sent == ["first", "second"]
+
+
+async def test_a_chat_summarized_before_protection_goes_on_without_the_unchecked_summary() -> None:
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+
+    protected = replace(POLICY, surface="web_chat")
+    before = replace(protected, mode="off", prohibit_original=False)
+    model = _RecordingModel(responses=[AIMessage(content="noted"), AIMessage(content="done")])
+    store, config = InMemorySaver(), _config()
+    graph = _build_agent(model, [], "System", conversation_gate=before, checkpointer=store)
+    await graph.ainvoke(
+        {"messages": [HumanMessage(id="first", content="the first question")]},
+        config,
+        durability="sync",
+    )
+    summary = HumanMessage(id="summary", content="Asked by " + EMAIL)
+    await graph.aupdate_state(
+        config,
+        {
+            "_summarization_event": {
+                "cutoff_index": 2,
+                "summary_message": summary,
+                "file_path": None,
+            },
+            "_summarization_session_id": "session_1a2b3c4d",
+        },
+        as_node="model",
+    )
+    saver = ProtectedCheckpointSaver(
+        store, protected, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+    )
+    graph = _build_agent(model, [], "System", conversation_gate=protected, checkpointer=saver)
+    saver.bind_graph(graph)
+    state = await graph.ainvoke(
+        {"messages": [HumanMessage(id="second", content="continue")]}, config, durability="sync"
+    )
+    assert state["messages"][-1].content == "done"
+    assert "the first question" in repr(model.seen[-1]) and EMAIL not in repr(model.seen[-1])
+
+
 @pytest.mark.parametrize("name", ["tool_search", "other_tool"])
 async def test_a_command_may_not_write_other_state(name: str) -> None:
     async def run(runtime: ToolRuntime) -> Command[Any]:
