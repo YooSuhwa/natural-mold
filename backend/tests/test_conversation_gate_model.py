@@ -35,6 +35,7 @@ from app.schemas.conversation_graph_input import CHECKPOINT_BLOCK_MARKER, INBOX_
 
 EMAIL = "fixture.privacy@example.org"
 POLICY = GatePolicy(uuid4(), "enforce", prohibit_original=True)
+_NUMERIC_UUID = UUID("02461859-1819-4fa7-8bae-ac7037e25b9e")
 
 
 def _build_agent(*args: Any, conversation_gate: GatePolicy, **kwargs: Any) -> Any:
@@ -590,9 +591,13 @@ async def test_a_page_picture_never_reaches_a_protected_model(
 
 
 @pytest.mark.parametrize("action", ["redact", "block"])
+@pytest.mark.parametrize("old_result", [False, True])
 async def test_a_page_seen_before_protection_does_not_stop_the_next_question(
-    tmp_path: Any, action: Any
+    tmp_path: Any, action: Any, old_result: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if old_result:
+        monkeypatch.setattr("app.agent_runtime.document_tools._LETTERS", {})
+        monkeypatch.setattr("app.agent_runtime.document_tools.uuid.uuid4", lambda: _NUMERIC_UUID)
     saver = InMemorySaver()
     config = _config()
     before, question, pixels = _pdf_chat(tmp_path, text_only_tools=False)
@@ -620,6 +625,30 @@ async def test_a_page_seen_before_protection_does_not_stop_the_next_question(
     state = await graph.ainvoke({"messages": [follow]}, config, durability="sync")
     assert state["messages"][-1].content == "done"
     assert model.seen and pixels.return_value not in repr(model.seen)
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_a_document_result_name_is_not_read_as_a_number(
+    tmp_path: Any, action: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    middleware, question, _ = _pdf_chat(tmp_path, text_only_tools=True)
+    monkeypatch.setattr("app.agent_runtime.document_tools.uuid.uuid4", lambda: _NUMERIC_UUID)
+    model = _RecordingModel(
+        responses=[
+            _step("read_document", "read", alias="doc1", first=2, last=2),
+            AIMessage(content="done"),
+        ]
+    )
+    graph = _build_agent(
+        model,
+        [],
+        "System",
+        middleware=[middleware],
+        conversation_gate=replace(POLICY, surface="web_chat", action=action),
+    )
+    state = await graph.ainvoke({"messages": [question]}, _config())
+    assert state["messages"][-1].content == "done"
+    assert "second page" in str(model.seen[-1][-1].content)
 
 
 @pytest.mark.parametrize("action", ["redact", "block"])

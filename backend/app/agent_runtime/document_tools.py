@@ -31,6 +31,7 @@ TEXT_ONLY_VIEW = (
     "개인정보 보호를 켠 대화에서는 쪽이나 그림을 이미지로 볼 수 없습니다. "
     "read_document로 글을 읽으세요."
 )
+_LETTERS = str.maketrans("0123456789", "ghijklmnop")
 
 
 def bounded_excerpt(
@@ -333,7 +334,7 @@ class DocumentTools:
         selection: str | None = None,
         image: bool = False,
     ) -> str:
-        handle = f"document-result-{uuid.uuid4().hex}"
+        handle = f"document-result-{uuid.uuid4().hex.translate(_LETTERS)}"
         if image:
             existing = [h for h, data in self.handles.items() if data[-1]]
             if len(existing) >= 2:
