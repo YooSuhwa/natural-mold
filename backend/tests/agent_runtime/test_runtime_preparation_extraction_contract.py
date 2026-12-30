@@ -196,8 +196,9 @@ async def test_preparation_bindings_are_resolved_at_call_time(
         (standard, [PartialStreamMiddleware, *guards]),
         (trigger, [PartialStreamMiddleware]),
     ):
-        assert components.middleware[:3] == expected
-        assert [type(item) for item in components.middleware[3:]] == added
+        assert components.middleware[0].name == "RepeatedStepsGuard"
+        assert components.middleware[1:4] == expected
+        assert [type(item) for item in components.middleware[4:]] == added
     assert "<t>\n\n<a>\n\n<i>" in standard.system_prompt
     assert "<memory-context>" in standard.system_prompt
     assert "<i>" not in trigger.system_prompt

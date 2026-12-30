@@ -33,6 +33,7 @@ from app.agent_runtime.identity import (
 )
 from app.agent_runtime.message_utils import RuntimeMessage
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.schedule_stop import stop_of
 from app.agent_runtime.trigger_agent_config import TriggerConfigSource, build_trigger_agent_config
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.execution_lock_cursor import LockClass
@@ -150,6 +151,8 @@ def trigger_config_resolver(target: PreparedTriggerTarget) -> ResolveConfig:
             raise agent_not_found()
         if agent.model is None:
             raise PreparedTriggerStaleError("agent_model_missing")
+        envelope = await db.get(AgentTriggerRun, target.trigger_run_id)
+        assert envelope is not None  # noqa: S101 — locked in ``lock_trigger_envelope``
         identity = resolve_agent_run_identity(
             agent_id=agent.id,
             agent_owner_user_id=agent.user_id,
@@ -203,6 +206,7 @@ def trigger_config_resolver(target: PreparedTriggerTarget) -> ResolveConfig:
                 resolved_model_credential_id=used_credential_id,
                 fallback_chain=fallback_chain,
                 access_plan=plan,
+                schedule_stop=stop_of(envelope),
             )
         )
         apply_bindings(cfg, registered)

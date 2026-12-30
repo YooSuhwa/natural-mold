@@ -5,6 +5,8 @@ import { ClockIcon, PencilIcon, TrashIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { AgentTrigger } from '@/lib/types'
 
+import { ScheduleStopCondition } from './stop-condition'
+
 interface ScheduleListCardProps {
   trigger: AgentTrigger
   summary: string
@@ -28,6 +30,7 @@ export function ScheduleListCard({
       <div className="min-w-0 flex-1">
         <div className="truncate text-xs font-medium">{trigger.name}</div>
         <div className="truncate text-xs text-muted-foreground">{summary}</div>
+        <ScheduleStopCondition trigger={trigger} />
       </div>
       <div className="flex items-center gap-0.5 transition-opacity sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
         <Button

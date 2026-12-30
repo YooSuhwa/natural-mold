@@ -12,6 +12,7 @@ Failure = Literal[
     "llm_credential_required",
     "model_refused",
     "output_truncated",
+    "repeated_steps",
     "runtime_error",
     "worker_lost",
     "stream_error",

@@ -372,6 +372,12 @@ def build_preparation_inputs(
         )
     if interactive:
         prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
+    schedule_stop_tool = None
+    if cfg.schedule_stop is not None:
+        from app.agent_runtime import schedule_stop
+
+        schedule_stop_tool = schedule_stop.tool(cfg.schedule_stop, cfg.org_context)
+        prompt += "\n\n" + schedule_stop.prompt(cfg.schedule_stop)
     if skills_prefix is not None:
         prompt += _STORED_SKILL_RULES
         block = bindings.build_skills_prompt(cfg.agent_skills or [])
@@ -446,6 +452,7 @@ def build_preparation_inputs(
         allow_mcp=True,
         stored_policy=_stored(cfg),
         ask_user_tool=question_tool,
+        schedule_stop_tool=schedule_stop_tool,
         peer_tool=peer_tool,
         team=bool(sources.team_agents),
         split=split,

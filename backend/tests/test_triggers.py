@@ -205,6 +205,24 @@ async def test_global_trigger_management_routes(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_schedule_lists_show_the_saved_settings(client: AsyncClient):
+    agent_id = await _create_agent(client, await _create_model(client))
+    made = await client.post(
+        f"/api/agents/{agent_id}/triggers",
+        json={
+            "trigger_type": "interval",
+            "schedule_config": {"interval_minutes": 15},
+            "input_message": "뉴스 요약",
+            "approval_policy": "blocked",
+        },
+    )
+    assert made.status_code == 201
+    assert made.json()["approval_policy"] == "blocked"
+    for path in ("/api/triggers", f"/api/agents/{agent_id}/triggers"):
+        assert (await client.get(path)).json() == [made.json() | {"agent_name": "Test Agent"}]
+
+
+@pytest.mark.asyncio
 async def test_global_trigger_runs_history(client: AsyncClient):
     model_id = await _create_model(client)
     agent_id = await _create_agent(client, model_id)

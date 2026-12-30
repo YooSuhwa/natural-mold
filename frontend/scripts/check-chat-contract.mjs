@@ -36,7 +36,6 @@ const runtimeHooks = new Map([
 const standardWire = new Set(['src/lib/ag-ui/moldy-agent.ts', 'src/lib/ag-ui/control-commands.ts'])
 const oldPackages = new Set([
   '@assistant-ui/react-langchain',
-  '@langchain/langgraph-sdk',
   '@microsoft/fetch-event-source',
 ])
 const oldTransport =
@@ -112,7 +111,7 @@ export function scanChatContract(root) {
       const hook = runtimeHooks.get(name)
       if (hook && file !== hook.owner && (!names || names.includes(hook.name)))
         report('chat-runtime-hook', hook.name, node)
-      if (oldPackages.has(name) || name.startsWith('@langchain/langgraph-sdk/')) {
+      if (oldPackages.has(name) || name.startsWith('@langchain/')) {
         report('legacy-package', name, node)
       }
       if (name === '@assistant-ui/react') {

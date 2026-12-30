@@ -45,6 +45,7 @@ from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
 from app.agent_runtime.private_chat_summarization import private_chat_summarizer
 from app.agent_runtime.runtime.connection_guard_order import bind_child_approval
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
+from app.agent_runtime.runtime.repeated_steps import RepeatedStepsGuard
 from app.agent_runtime.summarization_defaults import create_summarization_middleware
 from app.conversation_gate.model_middleware import chat_model_build, irreversible_guard
 from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
@@ -162,6 +163,7 @@ def compile_children(
                 head.extend(leaf.team_inputs())
         if usage_guard is not None:
             head.append(usage_guard)
+        head.append(RepeatedStepsGuard())
         path = ROOT_PATH if child.origin == "general_purpose" else child.child_id
         if model_middleware and path in model_middleware:
             head.extend(model_middleware[path])

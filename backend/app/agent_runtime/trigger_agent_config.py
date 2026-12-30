@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.agent_runtime.identity import AgentRunIdentity
-from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_config import AgentConfig, ScheduleStop
 from app.agent_runtime.runtime_policy import ResolvedRuntimePolicy
 from app.authz.org_context import OrgContext
 from app.authz.runtime_access_planner import RuntimeAccessPlan
@@ -36,6 +36,7 @@ class TriggerConfigSource:
     llm_credential_scope: str | None = None
     approval_policy: str = "blocked"
     resolved_model_credential_id: str | None = None
+    schedule_stop: ScheduleStop | None = None
 
 
 def build_trigger_agent_config(source: TriggerConfigSource) -> AgentConfig:
@@ -83,4 +84,5 @@ def build_trigger_agent_config(source: TriggerConfigSource) -> AgentConfig:
         access_plan=source.access_plan,
         unattended_approval="wait" if source.approval_policy == "inbox" else "block",
         run_path="trigger",
+        schedule_stop=source.schedule_stop,
     )

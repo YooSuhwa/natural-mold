@@ -112,6 +112,30 @@ describe('schedule form state helpers', () => {
   it('never turns an empty week into every day', () => {
     expect(() => buildScheduleRequest(state({ type: 'weekly' }), baseOptions)).toThrow()
   })
+  it('sends the stop condition as one line and leaves an unchanged one out', () => {
+    const request = (options: Partial<ScheduleRequestOptions>, form = state({})) =>
+      buildScheduleRequest(form, { ...baseOptions, ...options })
+
+    expect(request({ stopCondition: '  재고가\n100개  이상이면 ' })).toMatchObject({
+      stop_condition: '재고가 100개 이상이면',
+    })
+    expect(request({ stopCondition: ' ' })).toMatchObject({ stop_condition: null })
+    expect(
+      request({
+        stopCondition: '재고가 100개 이상이면',
+        savedStopCondition: '재고가 100개 이상이면',
+      }),
+    ).not.toHaveProperty('stop_condition')
+    expect(
+      request({ stopCondition: '', savedStopCondition: '재고가 100개 이상이면' }),
+    ).toMatchObject({ stop_condition: null })
+  })
+  it('never sends a stop condition for a one-time schedule', () => {
+    const form = state({ type: 'one_time', scheduledAt: '2030-01-01T09:00' })
+    expect(
+      buildScheduleRequest(form, { ...baseOptions, stopCondition: '재고가 100개 이상이면' }),
+    ).toMatchObject({ trigger_type: 'one_time', stop_condition: null })
+  })
   it('parses a weekly cron trigger into form state', () => {
     const form = parseTriggerToForm(baseTrigger, new Date('2026-06-17T00:00:00Z'))
 

@@ -15,6 +15,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -34,7 +35,12 @@ from app.authz.private_actor import (
 )
 from app.authz.published_conversation import PublishedConversationContext
 from app.authz.scoping import private_scope_predicate, private_scoped
-from app.error_codes import agent_not_found, conversation_not_found, public_share_links_disabled
+from app.error_codes import (
+    agent_not_found,
+    conversation_not_found,
+    public_share_links_disabled,
+    share_not_found,
+)
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.conversation import (
@@ -51,7 +57,9 @@ __all__ = [
     "create_or_get_active_share",
     "get_active_share_for_conversation",
     "get_share_by_token",
+    "has_unpublished_changes",
     "revoke_share",
+    "update_share_snapshot",
 ]
 
 
@@ -69,11 +77,12 @@ class PublicShare:
 
 
 async def get_active_share_for_conversation(
-    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
+    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext, *, lock: bool = False
 ) -> ShareLink | None:
     await require_private_actor(db, context)
+    query = private_scoped(select(ShareLink), ShareLink, context)
     result = await db.execute(
-        private_scoped(select(ShareLink), ShareLink, context)
+        (query.with_for_update() if lock else query)
         .where(ShareLink.conversation_id == conversation_id)
         .where(
             select(Conversation.id)
@@ -137,10 +146,10 @@ async def share_token_owner(db: AsyncSession, token: str) -> tuple[uuid.UUID, uu
     return None if row is None else (row.tenant_id, row.user_id)
 
 
-async def create_or_get_active_share(
-    db: AsyncSession, conversation: Conversation, context: OrgContext
-) -> ShareLink:
-    conversation = await require_private_conversation(db, conversation.id, context)
+async def _publishable(
+    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
+) -> Conversation:
+    conversation = await require_private_conversation(db, conversation_id, context)
     from app.team.context import can_read_thread
 
     if conversation.source in PRIVATE_CHAT_SOURCES or not await can_read_thread(
@@ -152,24 +161,24 @@ async def create_or_get_active_share(
     if conversation.agent_id is None:
         raise agent_not_found()
     await load_agent_tree_for_execution(db, AgentExecutionTarget(conversation.agent_id, context))
+    return conversation
+
+
+async def create_or_get_active_share(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> ShareLink:
+    conversation = await _publishable(db, conversation.id, context)
     existing = await get_active_share_for_conversation(db, conversation.id, context)
     if existing is not None:
         return existing
 
-    from app.services.artifacts.library import list_conversation_artifacts
-
-    cards = await list_conversation_artifacts(db, context=context, conversation_id=conversation.id)
     link = ShareLink(
-        artifact_versions={
-            str(a.id): str(a.version_id)
-            for a in cards
-            if a.conversation_id == conversation.id and a.status == "ready"
-        },
         share_token=_new_token(),
         conversation_id=conversation.id,
         created_by=context.user_id,
         org_id=context.org_id,
         tenant_id=context.tenant_id,
+        **await _current_state(db, conversation, context),
     )
     db.add(link)
     try:
@@ -180,6 +189,64 @@ async def create_or_get_active_share(
         if winner is None:
             raise
         return winner
+    await db.refresh(link)
+    return link
+
+
+async def _current_state(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> dict[str, Any]:
+    """Messages, title and file versions of one moment: together they are the published record."""
+    from app.services.share_snapshot import current_pin
+
+    pin = await current_pin(db, conversation, context)
+    return {
+        "checkpoint_id": pin.checkpoint_id,
+        "snapshot_title": pin.title,
+        "snapshot_at": pin.at,
+        "artifact_versions": await _file_versions(db, conversation, context),
+    }
+
+
+async def _file_versions(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> dict[str, str]:
+    from app.services.artifacts.library import list_conversation_artifacts
+
+    cards = await list_conversation_artifacts(db, context=context, conversation_id=conversation.id)
+    return {
+        str(a.id): str(a.version_id)
+        for a in cards
+        if a.conversation_id == conversation.id and a.status == "ready"
+    }
+
+
+async def has_unpublished_changes(
+    db: AsyncSession, link: ShareLink, conversation: Conversation, context: OrgContext
+) -> bool:
+    """Whether publishing again would change the title, files or messages people see."""
+    from app.services.share_snapshot import has_newer_messages
+
+    if link.snapshot_title != conversation.title:
+        return True
+    pinned = link.artifact_versions
+    if pinned is not None and pinned != await _file_versions(db, conversation, context):
+        return True
+    return await has_newer_messages(db, link, conversation, context)
+
+
+async def update_share_snapshot(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> ShareLink:
+    """Publish the conversation as it is now under the link people already have."""
+    conversation = await _publishable(db, conversation.id, context)
+    state = await _current_state(db, conversation, context)
+    link = await get_active_share_for_conversation(db, conversation.id, context, lock=True)
+    if link is None:
+        raise share_not_found()
+    for name, value in state.items():
+        setattr(link, name, value)
+    await db.commit()
     await db.refresh(link)
     return link
 

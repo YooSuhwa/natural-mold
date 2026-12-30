@@ -12,7 +12,7 @@ import anthropic
 import httpx
 import httpx2
 import openai
-from langchain_core.exceptions import ContextOverflowError
+from langchain_core.exceptions import ContextOverflowError, ModelAPIError
 from langchain_openai import StreamChunkTimeoutError
 
 from app.agent_runtime.lease_bound_model import LeaseProviderTransportError
@@ -103,6 +103,17 @@ def provider_budget_exceeded(error: BaseException) -> bool:
 def oversized_body(error: BaseException) -> BodyTooLarge | None:
     """The SDKs wrap local HTTP request-hook failures as connection errors."""
     return next((item for item in _chain(error) if isinstance(item, BodyTooLarge)), None)
+
+
+def provider_error_text(error: BaseException) -> str:
+    """The text of a refusal with its code and type.
+
+    The OpenAI SDK has put only the ``message`` of the body in the text since 3.0.
+    """
+    text, body = str(error), getattr(error, "body", None)
+    if isinstance(body, Mapping):
+        body = {key: value for key, value in body.items() if key != "message"}
+    return text if not body or str(body) in text else f"{text} {body}"
 
 
 def _headers(error: BaseException) -> Mapping[str, str]:
@@ -201,7 +212,7 @@ def classify(error: BaseException) -> Failure:
             refused = _gateway_verdict(_headers(item))
             if refused is not None:
                 return Failure(refused, "no", status)
-            kind, worked = _by_status(status, str(item).lower())
+            kind, worked = _by_status(status, provider_error_text(item).lower())
             request_id = getattr(item, "request_id", None) or _headers(item).get("x-request-id")
             return Failure(
                 kind, "maybe" if worked else "no", status, _retry_after(item), request_id
@@ -214,7 +225,7 @@ def classify(error: BaseException) -> Failure:
         return Failure(K.TIMEOUT, "maybe")
     if any(isinstance(item, _BROKEN) for item in chain):
         return Failure(K.CONNECT, "maybe")
-    if any(isinstance(item, anthropic.APIError) for item in chain):
+    if any(isinstance(item, (anthropic.APIError, ModelAPIError)) for item in chain):
         return Failure(K.SERVER, "maybe")
     return Failure(K.BAD_REQUEST)
 

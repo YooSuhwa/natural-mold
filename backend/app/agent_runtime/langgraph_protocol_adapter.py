@@ -11,6 +11,7 @@ from app.agent_runtime.langgraph_reasoning_redaction import redact_private_reaso
 from app.agent_runtime.langgraph_tool_event_synthesis import synthesize_tool_events_from_values
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_protocol_event
 from app.agent_runtime.write_failure import normalized_tool_error
+from app.tools.keys import DELEGATION_TOOL
 
 __all__ = [
     "adapt_stream_mode_chunk",
@@ -264,7 +265,7 @@ def _serialize_message_like(value: Any) -> dict[str, Any] | None:
     if (
         isinstance(value, ToolMessage)
         and value.status == "error"
-        and value.content == FILESYSTEM_PERMISSION_DENIED
+        and (value.name == DELEGATION_TOOL or value.content == FILESYSTEM_PERMISSION_DENIED)
     ):
         fields["status"] = value.status
     if all(item is None for item in fields.values()):

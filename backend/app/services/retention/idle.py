@@ -1,8 +1,8 @@
 """When a conversation counts as idle for ``conversation_days`` (plan 10.7 "대화 보존").
 
-``last_activity_at`` is touched only by the interactive chat paths, so schedule
-(trigger) and Agent API turns would leave it behind. Instead of teaching every writer
-to touch it, idleness requires every activity trace to be older than the cutoff: the
+``last_activity_at`` moves with the messages of a chat and with a schedule that finished, so
+Agent API turns and a schedule still running would leave it behind. Instead of teaching every
+writer to touch it, idleness requires every activity trace to be older than the cutoff: the
 conversation row itself (``last_activity_at`` and ``updated_at``), its conversation
 runs, trigger runs, Agent API runs and Agent API threads.
 

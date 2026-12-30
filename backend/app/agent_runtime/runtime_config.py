@@ -50,6 +50,14 @@ def runtime_data_dir() -> Path:
 
 
 @dataclass(frozen=True, slots=True)
+class ScheduleStop:
+    """The stop condition of the schedule run this agent runs for (``schedule_stop``)."""
+
+    trigger_run_id: uuid.UUID
+    condition: str
+
+
+@dataclass(frozen=True, slots=True)
 class AsyncSubagentTarget:
     """A connected subagent the root agent may start in the background."""
 
@@ -153,6 +161,7 @@ class AgentConfig:
     legacy_document_approval: bool = field(default=False, kw_only=True)
     unattended_approval: Literal["wait", "block"] | None = None
     run_path: str = field(default="chat", kw_only=True)
+    schedule_stop: ScheduleStop | None = field(default=None, kw_only=True)
     independent_job: bool = field(default=False, kw_only=True)
     memory_run_id: str | None = field(default=None, kw_only=True)
     workflow_tools: list[Any] = field(default_factory=list, kw_only=True)

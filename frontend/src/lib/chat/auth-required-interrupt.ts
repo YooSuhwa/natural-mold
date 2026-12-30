@@ -138,14 +138,3 @@ function attemptOf(args: Record<string, unknown> | undefined): number | null {
 export function authRequiredAttempt(payload: StandardInterruptPayload): number | null {
   return payload.native === 'auth_required' ? attemptOf(payload.action_requests[0]?.args) : null
 }
-
-export function interruptIdentity(payload: StandardInterruptPayload): string {
-  const attempt = authRequiredAttempt(payload)
-  return attempt === null ? payload.interrupt_id : `${payload.interrupt_id}#${attempt}`
-}
-
-export function resolvedIdentity(name: string, args: Record<string, unknown>): string {
-  const id = String(args.hitl_interrupt_id ?? '')
-  const attempt = name === AUTH_REQUIRED_ACTION ? attemptOf(args) : null
-  return attempt === null ? id : `${id}#${attempt}`
-}

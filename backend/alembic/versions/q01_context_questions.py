@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "q01_context_questions"
-down_revision = "p01_paid_route_closed"
+down_revision = "co01_conversation_activity"
 branch_labels = None
 depends_on = None
 

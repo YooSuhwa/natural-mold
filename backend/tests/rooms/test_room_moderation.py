@@ -3,7 +3,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_openai.middleware import OpenAIModerationMiddleware
@@ -30,24 +30,24 @@ def meter(monkeypatch: pytest.MonkeyPatch) -> Moderation:
 
 
 @pytest.fixture
-async def moderation_wire() -> AsyncIterator[tuple[OpenAI, AsyncOpenAI, list[httpx.Request]]]:
-    requests: list[httpx.Request] = []
+async def moderation_wire() -> AsyncIterator[tuple[OpenAI, AsyncOpenAI, list[httpx2.Request]]]:
+    requests: list[httpx2.Request] = []
 
-    def answer(request: httpx.Request) -> httpx.Response:
+    def answer(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         if b"unavailable" in request.content:
-            return httpx.Response(503)
-        return httpx.Response(200, json={"results": [{"flagged": False}]})
+            return httpx2.Response(503)
+        return httpx2.Response(200, json={"results": [{"flagged": False}]})
 
-    transport = httpx.MockTransport(answer)
-    with httpx.Client(transport=transport) as http:
+    transport = httpx2.MockTransport(answer)
+    with httpx2.Client(transport=transport) as http:
         sync_client = OpenAI(
             api_key="room-test", base_url="https://agent.test/v1", http_client=http
         )
         async_client = AsyncOpenAI(
             api_key="room-test",
             base_url="https://agent.test/v1",
-            http_client=httpx.AsyncClient(transport=transport),
+            http_client=httpx2.AsyncClient(transport=transport),
             max_retries=2,
         )
         async with async_client:
@@ -55,7 +55,7 @@ async def moderation_wire() -> AsyncIterator[tuple[OpenAI, AsyncOpenAI, list[htt
 
 
 async def test_input_then_output_rechecks_before_sending_and_sync_is_denied(
-    moderation_wire: tuple[OpenAI, AsyncOpenAI, list[httpx.Request]],
+    moderation_wire: tuple[OpenAI, AsyncOpenAI, list[httpx2.Request]],
     meter: Moderation,
 ) -> None:
     sync_client, async_client, requests = moderation_wire
@@ -94,7 +94,7 @@ async def test_input_then_output_rechecks_before_sending_and_sync_is_denied(
 
 
 async def test_no_provider_retry_under_one_room_admission(
-    moderation_wire: tuple[OpenAI, AsyncOpenAI, list[httpx.Request]],
+    moderation_wire: tuple[OpenAI, AsyncOpenAI, list[httpx2.Request]],
     meter: Moderation,
 ) -> None:
     sync_client, async_client, requests = moderation_wire

@@ -38,6 +38,7 @@ const recoveryErrorCodes = [
   'team_wait_skipped',
   'output_truncated',
   'call_limit_reached',
+  'repeated_steps',
   'provider_disconnected',
   'provider_failed',
   'provider_temporarily_unavailable',

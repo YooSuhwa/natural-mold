@@ -26,6 +26,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import Any, cast
 
 import httpcore
+import httpcore2
 import httpx
 
 from app.outbound.destination import (
@@ -39,6 +40,14 @@ from app.outbound.hosts import is_ip_literal, normalize_host, private_allowed
 Resolver = Callable[[str, int], Awaitable[list[str]]]
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_UNREACHED = (
+    httpcore.ConnectError,
+    httpcore.ConnectTimeout,
+    httpcore2.ConnectError,
+    httpcore2.ConnectTimeout,
+    OSError,
+)
+"""The model SDKs dial through ``httpcore2``, whose errors are not ``httpcore`` errors."""
 _AZURE_HOST = ipaddress.ip_address("168.63.129.16")
 """Azure answers its virtual machines here. The address is a public one."""
 
@@ -121,7 +130,7 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
         for address in await self._addresses(host, port):
             try:
                 return await self._inner.connect_tcp(address, port, timeout, **kwargs)
-            except (httpcore.ConnectError, httpcore.ConnectTimeout, OSError) as exc:
+            except _UNREACHED as exc:
                 last = exc
         if last is None:
             raise OutboundBlockedError(f"host '{host}' has no address to dial")

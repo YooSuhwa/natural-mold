@@ -30,11 +30,15 @@ from app.agent_runtime.model_provider_registry import (
     is_gpt5_family,
     local_provider_key,
 )
-from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI, prompt_cache_options
+from app.agent_runtime.openai_prompt_cache import (
+    ConversationCacheChatOpenAI,
+    official_openai_base,
+    prompt_cache_options,
+)
 from app.config import settings
 from app.exceptions import AppError
 from app.llm_authz.contract import HOSTS
-from app.outbound.client import outbound_http_client, outbound_sync_http_client
+from app.outbound.client import outbound_model_http_clients
 
 logger = logging.getLogger("app.agent_runtime.model_factory")
 
@@ -164,6 +168,7 @@ def create_chat_model(
         provider, model_name, kwargs, completion_token_default=_GPT5_DEFAULT_COMPLETION_TOKENS
     )
     _apply_openai_compatible_base_url(provider, kwargs)
+    _apply_gateway_endpoint(provider, model_name, kwargs)
 
     if cls is ConversationCacheChatOpenAI:
         kwargs.update(
@@ -309,6 +314,24 @@ def _apply_gpt5_quirks(
     kwargs.setdefault("max_completion_tokens", cap)
 
 
+_OPENAI_FAMILY = frozenset({"openai", "openai_compatible", "openrouter", "custom"})
+
+
+def _apply_gateway_endpoint(provider: str, model_name: str, kwargs: dict[str, Any]) -> None:
+    """Keep these models on Chat Completions when another address than OpenAI's serves them.
+
+    ``ChatOpenAI`` sends them to ``/responses``, which only OpenAI's own service is sure to
+    have. A gateway also reports its price in the body of a chat completion.
+    """
+
+    if (
+        provider in _OPENAI_FAMILY
+        and model_name.lower().startswith(("gpt-5.6-sol", "gpt-6"))
+        and not official_openai_base(kwargs.get("base_url"))
+    ):
+        kwargs.setdefault("use_responses_api", False)
+
+
 def _apply_openai_compatible_base_url(provider: str, kwargs: dict[str, Any]) -> None:
     """``base_url`` 미지정 시 provider canonical endpoint pin.
 
@@ -336,5 +359,6 @@ def _apply_openai_ssl_clients(cls: type[BaseChatModel], kwargs: dict[str, Any]) 
         or cls is ConversationCacheChatOpenAI
         or cls is GatewayChatOpenAI
     ):
-        kwargs["http_async_client"] = outbound_http_client(timeout=5.0)
-        kwargs["http_client"] = outbound_sync_http_client(timeout=5.0)
+        kwargs["http_client"], kwargs["http_async_client"] = outbound_model_http_clients(
+            timeout=5.0
+        )

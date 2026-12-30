@@ -17,7 +17,7 @@ from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 from langchain.agents import create_agent
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -73,21 +73,20 @@ class _ToolFake(GenericFakeChatModel):
         return self
 
 
-def _moderation_wire(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
+def _moderation_wire(monkeypatch: pytest.MonkeyPatch) -> list[httpx2.Request]:
     """Route both moderation clients to an in-memory OpenAI that flags nothing."""
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
 
-    def answer(request: httpx.Request) -> httpx.Response:
+    def answer(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
         body = {"id": "m", "model": "omni-moderation-latest", "results": [{"flagged": False}]}
-        return httpx.Response(200, json=body)
+        return httpx2.Response(200, json=body)
 
-    wire = httpx.MockTransport(answer)
+    wire = httpx2.MockTransport(answer)
     monkeypatch.setattr(
-        outbound, "outbound_http_client", lambda **_kw: httpx.AsyncClient(transport=wire)
-    )
-    monkeypatch.setattr(
-        outbound, "outbound_sync_http_client", lambda **_kw: httpx.Client(transport=wire)
+        outbound,
+        "outbound_model_http_clients",
+        lambda **_kw: (httpx2.Client(transport=wire), httpx2.AsyncClient(transport=wire)),
     )
     return seen
 

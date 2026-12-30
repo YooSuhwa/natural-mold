@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from sqlalchemy import func, select
@@ -53,10 +54,15 @@ def _selectin_agent() -> list:
     ]
 
 
+def naive_utc(at: datetime | None) -> datetime | None:
+    """``last_activity_at`` keeps its zone; ``last_used_at`` is sent without one, like the rest."""
+    return at.astimezone(UTC).replace(tzinfo=None) if at and at.tzinfo else at
+
+
 async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
     """List user's agents with ``last_used_at`` set on each row.
 
-    ``last_used_at`` is derived from ``max(conversations.updated_at)`` per
+    ``last_used_at`` is derived from ``max(conversations.last_activity_at)`` per
     agent so the sidebar can surface "most-recently chatted with" without
     needing a dedicated column. The value is attached as a transient
     attribute (not persisted) so the response serializer picks it up.
@@ -67,7 +73,7 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
     last_used_subq = (
         select(
             Conversation.agent_id.label("agent_id"),
-            func.max(Conversation.updated_at).label("last_used_at"),
+            func.max(Conversation.last_activity_at).label("last_used_at"),
             func.coalesce(func.sum(Conversation.unread_count), 0).label("unread_count"),
         )
         .where(personal_agent_activity_scope(context))
@@ -86,9 +92,9 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
         )
         .options(*projection_options(context))
         .execution_options(autoflush=False, populate_existing=True)
-        .order_by(func.coalesce(last_used_subq.c.last_used_at, Agent.created_at).desc())
     )
-    rows = result.all()
+    rows = [(agent, naive_utc(at), unread) for agent, at, unread in result.all()]
+    rows.sort(key=lambda row: row[1] or row[0].created_at, reverse=True)
     agents: list[Agent] = []
     for agent, last_used, unread_count in rows:
         agent._last_used_at = last_used  # noqa: SLF001 — deliberate stash, read by _agent_to_response
@@ -123,7 +129,7 @@ async def list_agent_summaries(
     conversation_summary = (
         select(
             Conversation.agent_id.label("agent_id"),
-            func.max(Conversation.updated_at).label("last_used_at"),
+            func.max(Conversation.last_activity_at).label("last_used_at"),
             func.coalesce(func.sum(Conversation.unread_count), 0).label("unread_count"),
         )
         .where(Conversation.agent_id.in_(select(user_agent_ids.c.id)))
@@ -178,7 +184,6 @@ async def list_agent_summaries(
             unmanaged_agent(),
             Agent.archived_at.is_(None),
         )
-        .order_by(func.coalesce(conversation_summary.c.last_used_at, Agent.created_at).desc())
     )
 
     summaries: list[dict] = []
@@ -203,10 +208,11 @@ async def list_agent_summaries(
                 "fallback_count": len(row["model_fallback_list"] or []),
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
-                "last_used_at": row["last_used_at"],
+                "last_used_at": naive_utc(row["last_used_at"]),
                 "unread_count": int(row["unread_count"] or 0),
             }
         )
+    summaries.sort(key=lambda row: row["last_used_at"] or row["created_at"], reverse=True)
     return summaries
 
 

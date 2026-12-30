@@ -201,7 +201,7 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
     import json
     from decimal import Decimal
 
-    import httpx
+    import httpx2
 
     from app.models.skill_evaluation import SkillEvaluationRun
     from app.services.skill_evaluation_worker import SkillEvaluationWorker
@@ -213,7 +213,7 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
     chosen = "company-quoted"
     sends: set[tuple[str, str, bool]] = set()
 
-    async def respond(request: httpx.Request) -> httpx.Response:
+    async def respond(request: httpx2.Request) -> httpx2.Response:
         assert str(request.url) == "https://api.openai.com/v1/chat/completions"
         body = json.loads(await request.aread())
         task = json.loads(body["messages"][-1]["content"])
@@ -223,7 +223,7 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
         sends.add((stage, body["model"], expected_key))
         grade = {"criteria": dict.fromkeys(CRITERIA, True), "goal_met": 1}
         message = {"role": "assistant", "content": json.dumps(grade) if grading else "3"}
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "id": stage,
@@ -237,7 +237,7 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
 
     monkeypatch.setattr(settings, "llm_gateway_transport", "direct")
     monkeypatch.setattr(
-        httpx.AsyncHTTPTransport, "handle_async_request", lambda _, request: respond(request)
+        httpx2.AsyncHTTPTransport, "handle_async_request", lambda _, request: respond(request)
     )
     skill = await _install_for_evaluation(db, client, tmp_path, monkeypatch)
     await set_limit(db, allow_system_models=False)
@@ -283,7 +283,7 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
     assert queued.status_code == 201, queued.text
     assert not sends
     if worker_transport == "agentgateway":
-        send_through(monkeypatch, LocalGateway(monkeypatch, respond).handler)
+        send_through(monkeypatch, LocalGateway(monkeypatch, cast(Any, respond)).handler)
     run = await worker.run_once(db, uuid.UUID(queued.json()["id"]))
     await db.commit()
     assert run is not None and run.status == "completed", (run and run.error_message, sends)
