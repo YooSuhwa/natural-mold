@@ -170,13 +170,15 @@ export function ToolFallbackPanel({
   const expansion = useToolExpansion('call', toolCallId)
   const draft = toolName === privateDraftTool
   const args = draft ? {} : rawArgs
-  const status = mainToolNotStarted(toolName, rawResult)
-    ? 'notStarted'
-    : draft &&
-        (transportStatus === 'complete' || transportStatus === 'unconfirmed') &&
-        !privateDraftSaved(rawResult)
-      ? 'error'
-      : transportStatus
+  const refused = failure === 'not_started'
+  const status =
+    refused || mainToolNotStarted(toolName, rawResult)
+      ? 'notStarted'
+      : draft &&
+          (transportStatus === 'complete' || transportStatus === 'unconfirmed') &&
+          !privateDraftSaved(rawResult)
+        ? 'error'
+        : transportStatus
   const notice = failure && status === 'error' && !draft ? t('writeUnconfirmed') : undefined
   const result = draft
     ? status === 'complete'
@@ -185,8 +187,9 @@ export function ToolFallbackPanel({
         ? t('draftUnconfirmed')
         : undefined
     : (notice ?? rawResult)
-  const explanation =
-    status === 'notStarted'
+  const explanation = refused
+    ? t('unavailableNow')
+    : status === 'notStarted'
       ? t(toolName === 'moldy_propose_work' ? 'proposalNotStarted' : 'notStartedDetail')
       : null
   const setRail = useSetAtom(chatRightRailAtom)
@@ -326,13 +329,15 @@ export function GenericToolFallback({
   readonly status: { readonly type: string }
 }) {
   const statusType = useToolStatusType(status.type, result)
-  if (isWorkflowToolName(toolName) && toolCallId) {
+  const refused = failure === 'not_started'
+  if (!refused && isWorkflowToolName(toolName) && toolCallId) {
     return <WorkflowToolCard toolCallId={toolCallId} result={result} />
   }
   if (
-    toolName === 'research_search' ||
-    toolName === 'tavily_search' ||
-    looksLikeSearchResults(result)
+    !refused &&
+    (toolName === 'research_search' ||
+      toolName === 'tavily_search' ||
+      looksLikeSearchResults(result))
   ) {
     return (
       <SearchRender

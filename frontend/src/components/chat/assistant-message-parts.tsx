@@ -153,23 +153,25 @@ function OrderedToolCall({
         <p className="text-xs text-muted-foreground">{t('notRun')}</p>
       </div>
     )
+  const fallback = (
+    <ToolCallFallback
+      toolCallId={toolCallId}
+      toolName={toolName}
+      args={args}
+      result={result}
+      isError={isError}
+      failure={failure}
+      status={status}
+    />
+  )
+  if (failure === 'not_started') return <div className="order-1">{fallback}</div>
   if (agUi && ['propose_memory', 'save_user_memory', 'save_agent_memory'].includes(toolName)) {
     return <MemoryReview toolCallId={toolCallId} running={status.type === 'running'} />
   }
   return (
     <div className="order-1">
       {decision && <AgUiApprovalBadge decision={decision} />}
-      <MoldyAgUiBoundTool toolUI={toolUI}>
-        <ToolCallFallback
-          toolCallId={toolCallId}
-          toolName={toolName}
-          args={args}
-          result={result}
-          isError={isError}
-          failure={failure}
-          status={status}
-        />
-      </MoldyAgUiBoundTool>
+      <MoldyAgUiBoundTool toolUI={toolUI}>{fallback}</MoldyAgUiBoundTool>
     </div>
   )
 }

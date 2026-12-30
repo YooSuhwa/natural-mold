@@ -2,7 +2,11 @@ import { fireEvent } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '../../../../../tests/test-utils'
 
-type ToolPart = { readonly result?: unknown; readonly toolCallId?: string }
+type ToolPart = {
+  readonly result?: unknown
+  readonly toolCallId?: string
+  readonly providerMetadata?: { readonly agui: { readonly messageMetadata: unknown } }
+}
 type AuiState = { readonly message?: { readonly parts?: readonly ToolPart[] } }
 
 const mocks = vi.hoisted(() => ({
@@ -157,6 +161,20 @@ describe('ToolGroupContainer', () => {
       expect(screen.queryByText('A')).not.toBeInTheDocument()
     })
   })
+})
+
+it('counts the calls that were refused among the ones that ran', () => {
+  const refused = { moldy: { isError: true, writeFailure: 'not_started' } }
+  setParts([
+    { result: '2026-12-30' },
+    { result: '실행하지 않았습니다.', providerMetadata: { agui: { messageMetadata: refused } } },
+  ])
+  render(
+    <ToolGroupContainer toolName="current_datetime" count={2} running={false} indices={[0, 1]}>
+      <div>leaf</div>
+    </ToolGroupContainer>,
+  )
+  expect(screen.getByText('2회 중 1회 실행 안 함')).toBeInTheDocument()
 })
 
 it('counts only rejected requests in this group without marking the whole group complete', () => {
