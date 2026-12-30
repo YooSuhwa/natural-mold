@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,7 @@ from tests.conftest import TestSession
 from tests.feature_setting_helpers import set_company_default
 from tests.test_approval_inbox import _url
 from tests.test_chat_steer_routes import steer_envelope
+from tests.test_conversation_reference import _conversation
 from tests.test_conversation_run_queue_protocol import queued_turn
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_legacy_run_handoff import _run_worker
@@ -606,6 +608,54 @@ async def test_a_turn_that_an_older_release_reserved_for_a_goal(
     asked = [texts(request) for request in chat.requests]
     assert all(after[: len(before)] == before for before, after in pairwise(asked))
     assert asked[-1].count(reserved) >= 1
+
+
+@pytest.mark.parametrize("protection", [None, "redact"])
+async def test_another_chat_that_reads_this_one_gets_what_was_said_and_nothing_else(
+    chat: ClaudeChat,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    protection: DetectionAction | None,
+) -> None:
+    monkeypatch.setattr("app.conversation_reference.tools.async_session", TestSession)
+    thought = {**THINKING, "thinking": "old-private-thought"}
+    look_up = tool_use("current_datetime", {}, "toolu_first")
+    chat.wire.script = [
+        [thought, text("찾아보겠습니다."), look_up],
+        [thought, text("천 원 단위입니다.")],
+        [thought, {**look_up, "id": "toolu_again"}],
+        [thought, text("백만 원 단위입니다.")],
+        [text("인건비부터 적습니다.")],
+    ]
+    await chat.ask(SALES)
+    await chat.regenerate(SALES)
+    await chat.ask(COST)
+    assert _notes(chat.requests[2]) and _recalls(chat.requests[2])
+    if protection:
+        await chat.protect(protection)
+
+    other = await _conversation(db, await db.get_one(Agent, chat.agent_id), "새 대화")
+    await db.commit()
+    reads = tool_use("read_conversation", {"conversation_id": str(chat.id)}, "toolu_reads")
+    chat.wire.script = [[reads], [text("읽었습니다.")]]
+    assert (await replace(chat, id=other.id).ask("지난 대화를 읽어 줘")).status == "completed"
+
+    [result] = [
+        block["content"]
+        for message in chat.requests[-1]["messages"]
+        for block in message["content"]
+        if isinstance(block, dict) and block["type"] == "tool_result"
+    ]
+    lines = result.splitlines()
+    assert lines[lines.index(f"user: {SALES}") :] == [
+        f"user: {SALES}",
+        "assistant: 백만 원 단위입니다.",
+        f"user: {COST}",
+        "assistant: 인건비부터 적습니다.",
+        "</past_conversation>",
+    ]
+    for private in ("old-private-thought", "thought-", "recalled_memories", "재생성"):
+        assert private not in result
 
 
 async def test_only_the_model_reads_them(chat: ClaudeChat) -> None:
