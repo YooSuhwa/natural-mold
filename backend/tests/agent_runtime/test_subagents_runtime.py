@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -18,6 +19,7 @@ from app.agent_runtime.identity import (
     make_agent_runtime_name,
     resolve_agent_run_identity,
 )
+from app.agent_runtime.protocol_usage_normalization import InputRate
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import resolve_runtime_policy
 from app.authz.org_context import OrgContext
@@ -103,6 +105,10 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
         provider="anthropic",
         model_name="claude-sonnet-4-5",
         display_name="Claude",
+        cost_per_input_token=Decimal("0.000002"),
+        cost_per_output_token=Decimal("0.00001"),
+        cost_per_cache_read_token=Decimal("0.0000001"),
+        cost_per_cache_write_token=Decimal("0.0000025"),
     )
     parent = _agent(
         agent_id=uuid.uuid4(),
@@ -259,6 +265,9 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
     assert observed_cfgs[0].credential_subject_user_id == str(caller_id)
     assert observed_cfgs[0].runtime_policy is parent_cfg.runtime_policy
     assert observed_cfgs[0].run_path == "subagent"
+    rate = parent_cfg.child_spend_models[child.runtime_name].input_rate
+    assert isinstance(rate, InputRate) and rate == 0.000002
+    assert (rate.cache_read, rate.cache_write) == (0.0000001, 0.0000025)
 
 
 @pytest.mark.parametrize("new_archived_child", [False, True])

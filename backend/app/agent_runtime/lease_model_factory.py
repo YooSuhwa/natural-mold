@@ -64,7 +64,7 @@ from app.agent_runtime.model_provider_registry import (
     _GPT5_DEFAULT_COMPLETION_TOKENS,
     idle_timeout_options,
 )
-from app.agent_runtime.openai_prompt_cache import prompt_cache_options
+from app.agent_runtime.openai_prompt_cache import prompt_cache_options, stored_answer_options
 from app.agent_runtime.runtime.model_refusal import RefusalRetry, ResendObserver
 from app.llm_gateway.attempts import Limits
 from app.llm_gateway.contracts import Route
@@ -232,6 +232,7 @@ def _build_http_model(
             spec.provider, kwargs.get("base_url"), spec.params.get("prompt_cache_key")
         )
     )
+    kwargs.update(stored_answer_options(spec.provider, kwargs.get("base_url")))
     model = build_openai_family_model(
         {**kwargs, "stream_usage": True}, guard=guard, owned=owned, provider=spec.provider
     )

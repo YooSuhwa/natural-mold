@@ -82,7 +82,8 @@ def restore_recovery_metrics(
                         "id": message.id,
                         "usage_metadata": message.usage_metadata,
                         "response_metadata": {
-                            "token_usage": message.response_metadata.get("token_usage")
+                            key: message.response_metadata.get(key)
+                            for key in ("token_usage", "moldy_cost_usd_e8")
                         },
                     },
                 )

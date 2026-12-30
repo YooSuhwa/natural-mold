@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import prepared_run_materializer, prepared_run_participants
@@ -16,6 +18,7 @@ from app.agent_runtime.prepared_run_digest import (
 )
 from app.agent_runtime.prepared_run_input_policy import PreparedRunUnsupportedError
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
+from app.agent_runtime.protocol_usage_normalization import InputRate
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
@@ -49,6 +52,14 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     tenant = await db.get(Tenant, seeded.graph.context.tenant_id)
     assert tenant is not None
     tenant.settings = {**(tenant.settings or {}), "features": {CHAT_PAST_CONVERSATIONS: True}}
+    await db.execute(
+        update(Model).values(
+            cost_per_input_token=Decimal("0.000002"),
+            cost_per_output_token=Decimal("0.00001"),
+            cost_per_cache_read_token=Decimal("0.0000001"),
+            cost_per_cache_write_token=Decimal("0.0000025"),
+        )
+    )
     await db.commit()
     memory = akit.Memory()
     prepare = akit.resolver(seeded, tmp_path, memory)
@@ -111,6 +122,9 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     assert cfg.tools_config == [] and cfg.secret_values == set()
     assert cfg.subagent_display_names == {seeded.child_name: "Researcher"}
     assert cfg.recalled_memories
+    for rate in (cfg.stream_token_rates[0], cfg.child_spend_models[seeded.child_name].input_rate):
+        assert isinstance(rate, InputRate) and rate == 0.000002
+        assert (rate.cache_read, rate.cache_write) == (0.0000001, 0.0000025)
     async with TestSession() as check:
         row = await check.get(ConversationRun, seeded.run_id)
     assert row is not None and row.status == "running"
@@ -346,6 +360,6 @@ async def test_a_lease_is_told_its_memory_tiers(
     await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
     (prompt,) = prompts
     assert prompt.startswith("## Remembered")
-    assert "- 읽기: 사용자 개인 기억, 이 에이전트에서의 기억 (프로필)." in prompt
+    assert "- 읽기: 사용자 개인 기억, 이 에이전트에서의 기억 (프로필, 자동 회상)." in prompt
     assert "- 저장: 이번 실행은 기억을 저장하지 않습니다." in prompt
     assert "search_memory" not in prompt

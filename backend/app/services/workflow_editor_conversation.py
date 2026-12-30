@@ -112,7 +112,7 @@ async def resolve_workflow_editor(
             )
     except SystemModelNotConfiguredError:
         raise system_llm_not_configured() from None
-    input_rate, output_rate = await system_model_rates(
+    (input_rate, output_rate), (read_rate, write_rate) = await system_model_rates(
         db, context.tenant_id, model.model_name, provider=model.provider
     )
     return WorkflowEditGraphConfig(
@@ -120,6 +120,10 @@ async def resolve_workflow_editor(
         model_name=model.model_name,
         cost_per_input_token=float(input_rate) if input_rate is not None else None,
         cost_per_output_token=float(output_rate) if output_rate is not None else None,
+        model_catalog={
+            "cost_per_cache_read_token": read_rate,
+            "cost_per_cache_write_token": write_rate,
+        },
         api_key=model.api_key,
         base_url=model.base_url,
         llm_credential_scope="tenant" if model.tenant_credential else None,

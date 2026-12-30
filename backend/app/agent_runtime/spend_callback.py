@@ -16,6 +16,7 @@ from langchain_core.runnables.config import merge_configs
 from app.agent_runtime.protocol_usage_normalization import (
     UsageCandidate,
     usage_candidate_from_mapping,
+    usage_mapping,
 )
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.runtime_config import AgentConfig, SpendModel
@@ -51,7 +52,12 @@ def _reported_usage(
     sources: list[Mapping[str, Any]] = []
     if generation is not None:
         message = generation.message
-        sources.append({"usage_metadata": getattr(message, "usage_metadata", None)})
+        sources.append(
+            {
+                "usage_metadata": getattr(message, "usage_metadata", None),
+                "response_metadata": message.response_metadata,
+            }
+        )
         sources.extend(_reports(message.response_metadata))
         sources.extend(_reports(generation.generation_info))
     sources.extend(_reports(output))
@@ -133,7 +139,7 @@ class SpendCallback(AsyncCallbackHandler):
         self, event: Mapping[str, Any], *, run_id: UUID, **kwargs: Any
     ) -> None:
         if event.get("event") == "message-finish":
-            await self._record(run_id, 0, None, {"usage": event.get("usage")})
+            await self._record(run_id, 0, None, {"usage": usage_mapping(event)})
 
     async def on_llm_new_token(
         self,

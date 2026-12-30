@@ -220,8 +220,10 @@ async def start_conversation_run(
         ):
             raise conversation_not_found()
         from app.services.conversation_goal_worker import configure_goal_runtime
+        from app.services.regeneration_resume import continue_regeneration
 
         await configure_goal_runtime(session, run, cfg)
+        cfg = await continue_regeneration(session, run, cfg)
         task_registry = registry or get_run_task_registry()
         if recovery_fence is not None:
             if (

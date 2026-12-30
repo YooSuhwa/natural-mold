@@ -182,7 +182,10 @@ async def test_legacy_input_waiting_at_cutover_is_processed_by_the_worker(
         expected = ["첫 요청", "고친 요청"] if source == "edit" else ["첫 요청"]
         assert [message.content for message in payload["messages"].value] == expected
         if source == "regenerate":
-            assert "재생성 요청" in cfg.system_prompt and "이전 답변" in cfg.system_prompt
+            assert "재생성 요청" not in cfg.system_prompt
+            assert cfg.regeneration_note.startswith("## 재생성 요청")
+            assert cfg.regeneration_note.endswith("이전 답변")
+            assert cfg.regenerated_question == payload["messages"].value[-1].id
     _, queued, persisted = await _job_and_input(run_id)
     assert persisted.status == "completed"
     assert persisted.metadata_json is not None and persisted.metadata_json["protocol"] == "sse"

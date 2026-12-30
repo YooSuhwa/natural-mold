@@ -43,7 +43,10 @@ from app.agent_runtime.runtime.goal_run import (
 from app.agent_runtime.runtime.interrupts import saved_interrupt_on
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_slots import root_input_stack
-from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
+from app.agent_runtime.runtime.root_context import (
+    RegenerationNoteMiddleware,
+    RoomInstructionMiddleware,
+)
 from app.agent_runtime.runtime.shared_memo import memo_governed
 from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_preparation import stored_interrupt_policy
@@ -521,7 +524,7 @@ def build_preparation_inputs(
     if trigger or cfg.unattended_approval is not None:
         _refuse_unattended_approvals(sources, bindings, root_tools, child_sets)
     goal_middleware: list[AgentMiddleware[Any, Any, Any]] = []
-    if cfg.goal_context or cfg.goal_followup:
+    if cfg.goal_context or cfg.goal_placed or cfg.goal_followup:
         readers = [
             tool
             for tool, origin in zip(root_tools.tools, root_tools.origins, strict=True)
@@ -529,7 +532,12 @@ def build_preparation_inputs(
         ]
         goal_middleware.append(
             GoalRunMiddleware(
-                cfg.thread_id, cfg.goal_context, automatic=cfg.goal_followup, read_tools=readers
+                cfg.thread_id,
+                cfg.goal_context,
+                automatic=cfg.goal_followup,
+                read_tools=readers,
+                placed=cfg.goal_placed,
+                keep_question=cfg.goal_keep_question,
             )
         )
     output = sources.run_root / "output"
@@ -544,8 +552,11 @@ def build_preparation_inputs(
         steer=root_steer_middleware(
             cfg, run_id=sources.run_id, is_trigger_mode=trigger, prepared_output_root=output
         ),
-        memory_recall=[MemoryRecallMiddleware(cfg.memory_recall_block)]
-        if cfg.memory_recall_block
+        memory_recall=[MemoryRecallMiddleware(cfg.memory_recalls_placed)]
+        if cfg.memory_recalls_placed
+        else (),
+        regeneration=[RegenerationNoteMiddleware(cfg.regeneration_note)]
+        if cfg.regeneration_note
         else (),
     )
     return PreparationInputs(

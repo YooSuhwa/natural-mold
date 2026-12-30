@@ -902,7 +902,7 @@ async def _system_cost(
 
     The company's own entry for the model wins over the platform's.
     """
-    paid_in, paid_out = await system_model_rates(db, context.tenant_id, model_name)
+    (paid_in, paid_out), _ = await system_model_rates(db, context.tenant_id, model_name)
     if paid_in is None or paid_out is None:
         logger.warning("no catalog price for the system model %s; its cost is unknown", model_name)
         return None

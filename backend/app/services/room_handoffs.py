@@ -1,7 +1,7 @@
 """Resolve exactly the published predecessor authorized by the original Room requester."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -100,22 +100,37 @@ class HandoffInput:
 
 
 async def handoff_command(db: AsyncSession, assignment: RoomAssignment) -> RoomWorkCommand | None:
-    if assignment.attempt_no < 2 or assignment.input_version is not None:
-        return None
-    command = await db.scalar(
+    return (await handoff_commands(db, [assignment])).get(assignment.id)
+
+
+async def handoff_commands(
+    db: AsyncSession, assignments: Sequence[RoomAssignment]
+) -> dict[UUID, RoomWorkCommand]:
+    """The command that handed each of these attempts over, where one did."""
+    attempts = {a.id: a for a in assignments if a.attempt_no >= 2 and a.input_version is None}
+    if not attempts:
+        return {}
+    commands = await db.scalars(
         select(RoomWorkCommand).where(
-            RoomWorkCommand.result_assignment_id == assignment.id,
+            RoomWorkCommand.result_assignment_id.in_(attempts),
             RoomWorkCommand.status == "applied",
             RoomWorkCommand.operation == "reassign",
-            RoomWorkCommand.room_id == assignment.room_id,
-            RoomWorkCommand.task_id == assignment.task_id,
-            RoomWorkCommand.request_id == assignment.request_id,
-            RoomWorkCommand.tenant_id == assignment.tenant_id,
-            RoomWorkCommand.org_id == assignment.org_id,
-            RoomWorkCommand.target_agent_id == assignment.agent_id,
         )
     )
-    return command if command and "handoff" in command.snapshot else None
+    found = {}
+    for command in commands:
+        attempt = (
+            attempts.get(command.result_assignment_id) if command.result_assignment_id else None
+        )
+        if (
+            attempt is not None
+            and "handoff" in command.snapshot
+            and (command.room_id, command.task_id, command.request_id, command.target_agent_id)
+            == (attempt.room_id, attempt.task_id, attempt.request_id, attempt.agent_id)
+            and (command.tenant_id, command.org_id) == (attempt.tenant_id, attempt.org_id)
+        ):
+            found[attempt.id] = command
+    return found
 
 
 async def visible_handoff(

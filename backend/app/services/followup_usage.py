@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.protocol_usage_normalization import (
+    InputRate,
     UsageCandidate,
     usage_candidate_from_mapping,
 )
@@ -94,8 +95,12 @@ def system_model_usage(result: object, model: Model | None) -> UsageCandidate | 
         candidate = usage_candidate_from_mapping(
             {"usage": source},
             bounded_usage=True,
-            cost_per_input_token=float(model.cost_per_input_token)
-            if model and model.cost_per_input_token is not None
+            cost_per_input_token=InputRate.of(
+                model.cost_per_input_token,
+                cache_read=model.cost_per_cache_read_token,
+                cache_write=model.cost_per_cache_write_token,
+            )
+            if model
             else None,
             cost_per_output_token=float(model.cost_per_output_token)
             if model and model.cost_per_output_token is not None
@@ -127,10 +132,7 @@ async def settle_suggestion(
         return
     usage = system_model_usage(result, model)
     event_id = uuid5(run_id, _KEY)
-    price = usage["estimated_cost"] if usage else None
-    cost = Decimal(str(price)) if price is not None else None
-    if gateway_cost is not None and not cost:
-        cost = gateway_cost
+    cost = gateway_cost if gateway_cost is not None else usage and usage["estimated_cost"]
     run.metadata_json = {**(run.metadata_json or {}), _KEY: "settled" if usage else "unmeasured"}
     await db.commit()
     if usage:

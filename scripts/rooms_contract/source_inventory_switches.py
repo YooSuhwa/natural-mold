@@ -416,7 +416,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         "cfg.memory_search_scopes is not None": (
             "Room model calls must have no private search_memory tool."
         ),
-        "MemoryRecallMiddleware(cfg.memory_recall_block)": (
+        "MemoryRecallMiddleware(cfg.memory_recalls_placed)": (
             "Install no personal recall middleware on room model calls."
         ),
         "not governed and memory_access(cfg.run_path).memo_mount": (
@@ -440,7 +440,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
             "A prepared room run needs checked parent, child, tool, output and budget "
             "before launching children."
         ),
-        "MemoryRecallMiddleware(cfg.memory_recall_block)": (
+        "MemoryRecallMiddleware(cfg.memory_recalls_placed)": (
             "A prepared room lease must carry no personal recall into the root model call."
         ),
     },

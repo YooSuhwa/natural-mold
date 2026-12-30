@@ -91,6 +91,24 @@ def test_recovery_restores_only_current_measured_turn_and_deduplicates_continuat
     ]
 
 
+def test_recovery_keeps_the_price_that_the_gateway_reported() -> None:
+    answer = AIMessage(
+        id="current",
+        content="answer",
+        usage_metadata={"input_tokens": 10, "output_tokens": 2, "total_tokens": 12},
+        response_metadata={"moldy_cost_usd_e8": 1_230_000},
+    )
+    metrics = RunMetricsAccumulator(started_at=None, complete_event_capture=False)
+    restore_recovery_metrics(
+        metrics,
+        run_id="run",
+        thread_id="thread",
+        messages=[HumanMessage(id="verified-user-turn", content="request"), answer],
+        events=[],
+    )
+    assert metrics.finalize("completed").estimated_cost == 0.0123
+
+
 def test_recovery_without_measured_usage_preserves_unknowns() -> None:
     metrics = RunMetricsAccumulator(started_at=None, complete_event_capture=False)
     restore_recovery_metrics(
