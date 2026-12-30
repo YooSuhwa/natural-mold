@@ -8525,6 +8525,7 @@
         "inputPrice": "입력 $/1M 토큰",
         "outputPrice": "출력 $/1M 토큰",
         "contextWindow": "컨텍스트 윈도우",
+        "contextWindowHint": "비워 두면 알려진 값으로 채웁니다.",
         "maxOutputTokens": "최대 출력 토큰",
         "vision": "비전 입력",
         "functionCalling": "함수 호출",

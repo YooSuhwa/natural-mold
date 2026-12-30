@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.dependencies import verify_csrf
 from app.models.model import Model
 from app.models.organization import Tenant
-from app.services import model_service
+from app.services import model_input_limits, model_service
 from tests.authz.d04_support import OTHER_ORG_ID, seed_scope
 from tests.authz.d05_support import TEST_ORG_ID
 from tests.authz.e07_support import (
@@ -64,17 +64,27 @@ async def test_admin_creates_a_designated_company_model(
     assert await model_service.resolve_model(db, "사내 Qwen", strict=True) is None
 
 
-async def test_a_company_model_gets_the_known_input_limit_only_when_none_is_typed(
+async def test_a_company_model_gets_the_known_input_limit_until_one_is_typed(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await make_admin(db)
-    monkeypatch.setattr(model_service, "known_input_limit", lambda provider, name: 200_000)
-    for typed, saved in ((None, 200_000), (50_000, 50_000)):
-        body = {**NEW, "model_name": f"qwen-{typed}", "context_window": typed}
+    limits = {"qwen-known": 200_000, "qwen-typed": 200_000, "qwen-long": 1_000_000}
+    listed = {name: {"max_input_tokens": limit} for name, limit in limits.items()}
+    monkeypatch.setattr(model_input_limits, "_LIBRARIES", {"openai": listed})
+    for name, typed, saved, renamed in (
+        ("qwen-known", None, 200_000, 1_000_000),
+        ("qwen-typed", 50_000, 50_000, 50_000),
+    ):
+        body = {**NEW, "model_name": name, "context_window": typed}
         created = await client.post(MODELS, json=body)
         assert created.status_code == 201, created.text
         row = await db.get_one(Model, UUID(created.json()["id"]))
         assert row.context_window == saved
+        changed = await client.patch(f"{MODELS}/{row.id}", json={"model_name": "qwen-long"})
+        assert changed.status_code == 200, changed.text
+        await db.refresh(row)
+        assert row.context_window == renamed
+        assert (await client.delete(f"{MODELS}/{row.id}")).status_code == 204
 
 
 async def test_platform_models_only_take_a_designation(

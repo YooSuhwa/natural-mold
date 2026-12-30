@@ -292,6 +292,15 @@ describe('model kind selector (Q14)', () => {
     )
   })
 
+  it('explains what happens to an empty input limit, which only a chat model gets', async () => {
+    render(<ModelEditDialog model={mockModel} open onOpenChange={vi.fn()} />)
+    const limit = screen.getByLabelText('컨텍스트 윈도우')
+    expect(limit).toHaveAccessibleDescription('비워 두면 알려진 값으로 채웁니다.')
+    await userEvent.click(screen.getByTestId('e-kind-trigger'))
+    await userEvent.click(await screen.findByRole('option', { name: '임베딩 모델' }))
+    expect(limit).not.toHaveAccessibleDescription()
+  })
+
   it('disables the default toggle for an embedding model and saves it as not default', async () => {
     render(
       <ModelEditDialog model={{ ...mockModel, is_default: true }} open onOpenChange={vi.fn()} />,

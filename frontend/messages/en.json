@@ -8525,6 +8525,7 @@
         "inputPrice": "Input Price",
         "outputPrice": "Output Price",
         "contextWindow": "Context Window",
+        "contextWindowHint": "Leave this blank to use the known value.",
         "maxOutputTokens": "Max Output Tokens",
         "vision": "Vision",
         "functionCalling": "Function Calling",

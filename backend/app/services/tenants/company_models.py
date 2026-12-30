@@ -26,6 +26,7 @@ from app.schemas.tenant_catalog import (
     TenantModelView,
 )
 from app.services import model_service
+from app.services.model_input_limits import known_input_limit
 from app.services.system_credential_resolver import setting_credential
 from app.services.tenants.catalog_common import (
     TenantCatalogMutation,
@@ -127,9 +128,7 @@ async def create_company_model(
     orgs = await require_company_orgs(mutation.db, tenant.id, payload.allowed_org_ids)
     fields = payload.model_dump(exclude={"allowed_org_ids"})
     if payload.context_window is None and payload.kind == "chat":
-        fields["context_window"] = model_service.known_input_limit(
-            payload.provider, payload.model_name
-        )
+        fields["context_window"] = known_input_limit(payload.provider, payload.model_name)
     model = Model(id=uuid4(), tenant_id=tenant.id, **fields)
     await _check_fields(mutation.db, tenant, model)
     mutation.db.add(model)
@@ -171,8 +170,10 @@ async def update_company_model(
                 message="사용할 수 있는 대체 모델을 선택하세요.",
                 status=422,
             )
-    for name in sorted(fields):
-        setattr(model, name, getattr(payload, name))
+    changes = {name: getattr(payload, name) for name in fields}
+    changes |= model_service.limit_after_rename(model, changes)
+    for name, value in changes.items():
+        setattr(model, name, value)
     if not platform:
         await _check_fields(mutation.db, tenant, model)
     orgs: list[UUID] | None = None
@@ -181,7 +182,7 @@ async def update_company_model(
         if requested is not None or not platform:
             orgs = await require_company_orgs(mutation.db, tenant.id, requested or [])
         tenant.settings = with_designation(tenant.settings, MODEL_ORGS_KEY, model.id, orgs)
-    await _audit(mutation, tenant, model, "model_update", orgs, sorted(fields))
+    await _audit(mutation, tenant, model, "model_update", orgs, sorted(changes))
     view = model_view(model, company_tier(tenant))
     await commit_company_change(mutation, tenant, "model", model.id)
     return view

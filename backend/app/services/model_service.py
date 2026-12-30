@@ -16,13 +16,10 @@ import uuid
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from fastapi import HTTPException, Request
-from langchain_anthropic.data._profiles import _PROFILES as ANTHROPIC_PROFILES
-from langchain_google_genai.data._profiles import _PROFILES as GOOGLE_PROFILES
-from langchain_openai.data._profiles import _PROFILES as OPENAI_PROFILES
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +43,7 @@ from app.models.model import Model
 from app.schemas.model import ModelCreate, ModelUpdate
 from app.services import audit_service
 from app.services.model_connections import connection_model
+from app.services.model_input_limits import known_input_limit
 from app.services.model_metadata import enrich_model
 
 
@@ -325,6 +323,7 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     if updated.get("kind", model.kind) != model.kind:
         await ensure_model_unused(db, model.id)
     await check_successor(db, model, data)
+    updated |= limit_after_rename(model, updated)
     for key, value in updated.items():
         setattr(model, key, value)
 
@@ -339,23 +338,18 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     return sorted(updated.keys())
 
 
-_LIBRARY_PROFILES = {
-    "anthropic": ANTHROPIC_PROFILES,
-    "openai": OPENAI_PROFILES,
-    "google": GOOGLE_PROFILES,
-    "google_genai": GOOGLE_PROFILES,
-}
-
-
-def known_input_limit(provider: str, model_name: str) -> int | None:
-    """The lowest input limit on record for this exact name, or None when none is recorded."""
-    own = _LIBRARY_PROFILES.get(provider)
-    stated = [
-        profiles.get(model_name, {}).get("max_input_tokens")
-        for profiles in ([own] if own else _LIBRARY_PROFILES.values())
-    ]
-    stated.append(enrich_model(f"{provider}/{model_name}").get("context_window"))
-    return min((limit for limit in stated if isinstance(limit, int) and limit > 0), default=None)
+def limit_after_rename(model: Model, changes: dict[str, Any]) -> dict[str, int | None]:
+    """The new name's input limit, when the saved one is only what was known of the old name."""
+    old = (model.provider, model.model_name)
+    new = (changes.get("provider", old[0]), changes.get("model_name", old[1]))
+    if (
+        new == old
+        or "context_window" in changes
+        or changes.get("kind", model.kind) != "chat"
+        or model.context_window != known_input_limit(*old)
+    ):
+        return {}
+    return {"context_window": known_input_limit(*new)}
 
 
 async def fill_catalog_facts(db: AsyncSession) -> int:
@@ -372,10 +366,18 @@ async def fill_catalog_facts(db: AsyncSession) -> int:
             facts["retires_on"] = date.fromisoformat(day)
         if limit := known_input_limit(model.provider, model.model_name):
             facts["context_window"] = limit
-        missing = {name: value for name, value in facts.items() if getattr(model, name) is None}
-        for name, value in missing.items():
-            setattr(model, name, value)
-        changed += bool(missing)
+        filled = [
+            await db.scalar(
+                update(Model)
+                .where(Model.id == model.id, getattr(Model, name).is_(None))
+                .values({name: value})
+                .returning(Model.id)
+                .execution_options(synchronize_session="fetch")
+            )
+            for name, value in facts.items()
+            if getattr(model, name) is None
+        ]
+        changed += any(filled)
     return changed
 
 
