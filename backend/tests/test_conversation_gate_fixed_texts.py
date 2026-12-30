@@ -15,6 +15,7 @@ from deepagents.backends.filesystem import FilesystemBackend
 from deepagents.backends.utils import format_content_with_line_numbers
 from deepagents.middleware.filesystem import FilesystemMiddleware
 from langchain.tools import ToolRuntime
+from langchain_core.tools import StructuredTool
 
 from app.agent_runtime import schedule_stop
 from app.approvals.unattended import UNANSWERED, blocked_text
@@ -132,6 +133,7 @@ async def test_any_part_of_a_long_file_can_be_read(
     (tmp_path / "log.md").write_text("Sales rose by 3%.\n" * 2_000, encoding="utf-8")
     files = FilesystemMiddleware(backend=FilesystemBackend(root_dir=tmp_path, virtual_mode=True))
     [read_file] = [tool for tool in files.tools if tool.name == "read_file"]
+    assert isinstance(read_file, StructuredTool) and read_file.func
     runtime = ToolRuntime(
         state={"messages": []},
         context=None,
