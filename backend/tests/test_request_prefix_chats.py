@@ -16,7 +16,7 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import attachment_inputs
+from app.agent_runtime import document_tools
 from app.agent_runtime.runtime import tool_result_boundary
 from app.agent_runtime.runtime_policy import (
     ReferencePolicyV1,
@@ -396,7 +396,7 @@ async def test_a_helper_reads_none_of_the_texts_of_the_chat(chat: ClaudeChat) ->
 async def test_a_chat_that_no_longer_sends_its_first_pictures(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(attachment_inputs, "MAX_IMAGES_PER_CALL", 2)
+    monkeypatch.setattr(document_tools, "MAX_IMAGES_PER_CALL", 2)
     async with TestSession() as db:
         await db.execute(update(Model).values(supports_vision=True))
         await db.commit()

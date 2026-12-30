@@ -226,7 +226,7 @@ def test_middleware_sends_only_the_latest_images(tmp_path: Path) -> None:
     sent = _call(middleware, messages)
 
     kinds = [message.content[1]["type"] for message in sent]
-    assert kinds == ["text"] + ["image"] * MAX_IMAGES_PER_CALL
+    assert kinds == ["text"] * 4 + ["image"] * (MAX_IMAGES_PER_CALL - 3)
 
 
 def test_middleware_downscales_large_images_and_caps_text(tmp_path: Path) -> None:
@@ -758,10 +758,8 @@ async def test_description_expansion_bounds_old_history_and_total_extra_text(
         return sent.messages
 
     expanded = await AttachmentInputMiddleware(inputs).awrap_model_call(request, capture)
-    assert describe.await_count == MAX_IMAGES_PER_CALL
-    assert [c.args[1] for c in describe.await_args_list] == [
-        f"turn {i}" for i in range(35 - MAX_IMAGES_PER_CALL, 35)
-    ]
+    assert describe.await_count == 7 <= MAX_IMAGES_PER_CALL
+    assert [c.args[1] for c in describe.await_args_list] == [f"turn {i}" for i in range(28, 35)]
     assert "생략" in expanded[0].content[-1]["text"]
     assert sum(m.content[-1]["text"].count("■") for m in expanded) <= MAX_DESCRIPTION_INPUT_CHARS
 
