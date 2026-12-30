@@ -708,37 +708,19 @@ _LINE_NUMBER = re.compile(r"^[ \t]*([1-9]\d{0,6}(?:\.\d+)?)(?:  |\t)", re.MULTIL
 _UNIT_VALUES = frozenset({"AGE", "HEIGHT", "WEIGHT"})
 
 
-def _line_numbers(text: str, findings: list[Finding]) -> tuple[set[Finding], set[Span]]:
-    """Findings that took in the number ``read_file`` puts before a line, and what to read without.
-
-    ``37  세로`` is not an age. Digits next to the number may be the rest of a value it hides.
-    """
-    lines = [*_LINE_NUMBER.finditer(text)]
-    rows = [(*m.span(1), int(m[1].partition(".")[0])) for m in lines]
-    counted = {
-        row
-        for one, following in pairwise(rows)
-        if following[2] == one[2] + 1
-        for row in (one, following)
-    }
-    joined: set[Finding] = set()
-    numbers: set[Span] = {
-        m.span(1)
-        for m in lines
-        if text[m.end() : m.end() + 1].isdigit()
-        or text[max(0, m.start() - 3) : m.start()].rstrip()[-1:].isdigit()
-    }
-    for f in findings if rows else ():
-        for place in (f.start, f.end - 1):
-            row = rows[bisect_right(rows, place, key=itemgetter(0)) - 1]
-            if (
-                row[0] <= place < row[1]
-                and not row[0] <= f.start < f.end <= row[1]
-                and (row in counted or f.entity in _UNIT_VALUES)
-            ):
-                joined.add(f)
-                numbers.add(row[:2])
-    return joined, numbers
+def _joined_to_line_number(rows: list[tuple[int, int, int]], finding: Finding) -> bool:
+    """Whether a finding took in the number ``read_file`` puts before a line: ``37  세로``."""
+    for place in (finding.start, finding.end - 1):
+        at = bisect_right(rows, place, key=itemgetter(0)) - 1
+        start, end, number = rows[at]
+        if start <= place < end and not start <= finding.start < finding.end <= end:
+            steps = {*pairwise(row[2] for row in rows[max(0, at - 1) : at + 2])}
+            if finding.entity in _UNIT_VALUES or steps & {
+                (number - 1, number),
+                (number, number + 1),
+            }:
+                return True
+    return False
 
 
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
@@ -1243,8 +1225,7 @@ def number_text(value: int | float) -> str:
     return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
 
 
-def detect(text: str, packs: Sequence[str]) -> list[Finding]:
-    """Run the named rule packs. The ``kr_model`` pack is async: ``model_pack.detect_texts``."""
+def _scan(text: str, packs: Sequence[str]) -> list[Finding]:
     shared = {}
     if (
         "common" in packs
@@ -1258,11 +1239,21 @@ def detect(text: str, packs: Sequence[str]) -> list[Finding]:
         for name in packs
         for finding in (shared[name] if name in shared else PACKS[name].detect(text))
     )
-    found = _without_hash_digits(text, found)
-    joined, numbers = _line_numbers(text, found)
-    if not numbers:
+    return _without_hash_digits(text, found)
+
+
+def detect(text: str, packs: Sequence[str]) -> list[Finding]:
+    """Run the named rule packs. The ``kr_model`` pack is async: ``model_pack.detect_texts``.
+
+    A file with numbered lines is read without the numbers too: they part a password from its label
+    and run into the digits of a card.
+    """
+    found = _scan(text, packs)
+    rows = [(*m.span(1), int(m[1].partition(".")[0])) for m in _LINE_NUMBER.finditer(text)]
+    if not rows:
         return found
     letters = list(text)
-    for start, end in numbers:
+    for start, end, _ in rows:
         letters[start:end] = " " * (end - start)
-    return merge([*(f for f in found if f not in joined), *detect("".join(letters), packs)])
+    kept = [f for f in found if not _joined_to_line_number(rows, f)]
+    return merge([*kept, *_scan("".join(letters), packs)])

@@ -369,6 +369,24 @@ def test_a_value_is_found_next_to_the_number_of_its_line_or_the_next(
     assert (entity, value) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
 
 
+@pytest.mark.parametrize("numbered", _NUMBERED)
+@pytest.mark.parametrize(
+    "body",
+    [
+        "비밀번호: 아래 참조\n- 본사: {}\n- 판교: {}",
+        "비밀번호: 변경 완료\n| 지점 | 비번 |\n|--|--|\n| 본사 | {} |\n| 판교 | {} |",
+        '{{"password": [\n  "{}",\n  "{}"\n], "page": 1}}',
+    ],
+)
+def test_passwords_listed_in_a_file_with_line_numbers_are_found(
+    numbered: Callable[[str, int], str], body: str
+) -> None:
+    words = ("Rf4nHs8vLc3d", "harbor2231")
+    text = numbered(body.format(*words), 37)
+    found = [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
+    assert all(("SECRET", word) in found for word in words)
+
+
 @pytest.mark.parametrize("text", ["1588\t1234", "82\t10-1234-5678", "010  1234  5678"])
 def test_a_spaced_phone_number_at_the_start_of_a_line_is_not_a_line_number(text: str) -> None:
     assert [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)] == [("PHONE", text)]
