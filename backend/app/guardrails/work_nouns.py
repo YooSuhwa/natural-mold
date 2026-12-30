@@ -128,6 +128,8 @@ _APPOINTED = re.compile(
 )
 _NEXT_WORD = re.compile(r"[ \t]+([가-힣]{2,8})")
 _LAST_WORD = re.compile(r"([가-힣]{2,8}?)(?:으?로)?[ \t]+\Z")
+_LAST_TOPIC = re.compile(r"([가-힣]{2,8}?)[은는이가][ \t]+\Z")
+_LINE_END = re.compile(r"[ \t]*(?:[\r\n.(]|\Z)")
 _JOINED = re.compile(r"은?(?:님|씨)?(?:와|과|하고|이?랑)?[ \t]*(?:[,、·/&+]|및)?[ \t]*")
 
 
@@ -212,6 +214,8 @@ def is_work_noun(
         return False
     if tail:
         return _CLAUSE.match(text, stop) is not None
+    if _LINE_END.match(text, stop) and _title_before(_LAST_TOPIC.search(text, left, start)):
+        return False
     return not (
         _ITEM_END.match(text, stop)
         and (_ITEM_START.search(text, left, start) or _TOPIC_BEFORE.search(text, left, start))
