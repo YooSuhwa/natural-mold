@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -594,11 +595,8 @@ async def test_a_page_picture_never_reaches_a_protected_model(
 @pytest.mark.parametrize("action", ["redact", "block"])
 @pytest.mark.parametrize("old_result", [False, True])
 async def test_a_page_seen_before_protection_does_not_stop_the_next_question(
-    tmp_path: Any, action: Any, old_result: bool, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Any, action: Any, old_result: bool
 ) -> None:
-    if old_result:
-        monkeypatch.setattr("app.agent_runtime.document_tools._LETTERS", {})
-        monkeypatch.setattr("app.agent_runtime.document_tools.uuid.uuid4", lambda: _NUMERIC_UUID)
     saver = InMemorySaver()
     config = _config()
     before, question, pixels = _pdf_chat(tmp_path, text_only_tools=False)
@@ -614,9 +612,16 @@ async def test_a_page_seen_before_protection_does_not_stop_the_next_question(
     graph = _build_agent(
         model, [], "System", middleware=[before], conversation_gate=open_policy, checkpointer=saver
     )
-    await graph.ainvoke({"messages": [question]}, config, durability="sync")
+    state = await graph.ainvoke({"messages": [question]}, config, durability="sync")
     assert pixels.return_value in repr(model.seen)
     model.seen.clear()
+    if old_result:
+        seen = next(m for m in state["messages"] if isinstance(m, ToolMessage))
+        name = f"document-result-{_NUMERIC_UUID.hex}"
+        old = re.sub(r"document-result-\w+", name, str(seen.content))
+        assert name in old
+        seen = seen.model_copy(update={"content": old})
+        await graph.aupdate_state(config, {"messages": [seen]}, as_node="model")
 
     after, _, _ = _pdf_chat(tmp_path, text_only_tools=True)
     graph = _build_agent(
