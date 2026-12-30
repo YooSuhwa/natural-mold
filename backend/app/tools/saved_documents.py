@@ -89,8 +89,8 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
         except HTTPException as exc:
             if exc.detail == "INCOMPLETE_ANNOTATION":
                 return (
-                    "원본을 유지했습니다. 요청한 주석 중 일부만 바뀌어 저장하지 않았어요. "
-                    "빠진 주석의 위치와 요청을 확인해 주세요."
+                    "원본을 유지했습니다. 요청한 곳 중 일부만 바뀌어 저장하지 않았어요. "
+                    "빠진 곳과 요청 내용을 확인해 주세요."
                 )
             if exc.detail == "OUTSIDE_ANNOTATION":
                 return "선택한 곳을 구분할 수 없어 저장하지 않았어요. 문구나 위치를 확인해 주세요."
@@ -159,10 +159,10 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
                     return (
                         "PDF를 저장하지 못했습니다. 원본과 변환 결과의 일치 여부를 "
                         "확인하지 못해 원본을 유지했습니다. 잘림이나 오류 위치를 추측하지 "
-                        "마세요. 사용자에게 외부 프로그램으로 확인하라고 요청하지 마세요."
+                        "마세요. 사용자에게 다른 프로그램으로 확인하라고 요청하지 마세요."
                     )
                 if exc.status_code == 503:
-                    return "PDF를 저장하지 못했습니다. 변환기가 응답하지 않아요."
+                    return "PDF를 저장하지 못했습니다. PDF 변환 서비스가 응답하지 않아요."
                 if exc.detail == "SOURCE_CHANGED":
                     return "PDF를 저장하지 못했습니다. 문서 버전이 바뀌었어요."
             return "PDF를 저장하지 못했습니다. 최신 버전과 PDF 변환 지원 여부를 확인하세요."

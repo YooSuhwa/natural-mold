@@ -394,10 +394,10 @@ def test_review_and_revision_leave_internal_notes_out_of_the_deliverable() -> No
     review = "무엇을 가져가는지 구체화해 주세요. 날짜, 장소 확인 필요."
     _, original, task = handoff_text("review", [draft]).split("\n\n")
     assert json.loads(original) == [{"number": 1, "body": draft}]
-    assert "대체 문장" in task and "수치" in task and "수정안" in task
+    assert "대체 문장" in task and "수치" in task and "고친 문장" in task
     directions, sources, task = handoff_text("draft", [review, draft]).split("\n\n")
     assert [item["body"] for item in json.loads(sources)] == [review, draft]
-    assert "모두 반영" not in directions and "수정본만" in task and "문장 수" in task
+    assert "모두 반영" not in directions and "고친 글만" in task and "문장 수" in task
     assert "문장 전체" in task and "반복" in task
     assert "먼저 세세요" not in task and "작업 과정은 출력에서 제외" in task
     assert "새 초안" in task
