@@ -225,14 +225,6 @@ class StoredCommand:
     legacy: bool = False
     run_id: uuid.UUID | None = None
 
-    @property
-    def restricted(self) -> bool:
-        """A goal follow-up's resume runs without child agents, like the follow-up did."""
-        parent = self.parent
-        return parent is not None and bool(
-            (parent.metadata_json or {}).get("goal_followup_input_id")
-        )
-
 
 async def load_command(
     db: AsyncSession, context: OrgContext, queued: ConversationRunInput, run_id: uuid.UUID

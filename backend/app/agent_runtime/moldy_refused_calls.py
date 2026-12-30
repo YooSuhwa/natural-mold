@@ -1,12 +1,14 @@
-"""Calls a main run cannot make, answered before a card asks about them or a tool runs.
+"""Calls a run cannot make, answered before a card asks about them or a tool runs.
 
-Every run of the main chat is sent the same tools, so what a run may do is decided from its
-owner while it runs: a prepared graph is compiled before the run has one.
+Every run of a chat is sent the same tools. What a run of the main chat may do is decided from
+its owner while it runs: a prepared graph is compiled before the run has one. What a run that
+continues a goal may do is decided by ``GoalRunMiddleware``.
 """
 
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from functools import partial
 from typing import Any, Final
 
 from langchain.agents.middleware import AgentMiddleware
@@ -47,11 +49,28 @@ NO_CHILD_DRAFT: Final = _content(
     "하위 에이전트는 글을 저장할 수 없어 저장하지 않았습니다. 저장할 글을 결과로 돌려주세요.",
     saved=False,
 )
-_REASONS: Final = frozenset({READ_ONLY, RESULT_TURN, NO_PROPOSAL, NO_DRAFT, NO_CHILD_DRAFT})
+GOAL_TURN: Final = (
+    "Tool call denied: goal_followup_tool_restricted. 목표를 자동으로 이어 가는 차례라 이 호출은 "
+    "실행하지 않았습니다. 웹 검색처럼 읽기만 하는 도구와 이 대화의 파일로 할 수 있는 일까지만 "
+    "하고, 사용자가 해야 할 일이 남으면 답에 적으세요."
+)
+_REASONS: Final = frozenset(
+    {READ_ONLY, RESULT_TURN, NO_PROPOSAL, NO_DRAFT, NO_CHILD_DRAFT, GOAL_TURN}
+)
 
 
 def was_refused(answer: ToolMessage) -> bool:
     return answer.status == "error" and answer.text in _REASONS
+
+
+def refusal(call: ToolCall, content: str) -> ToolMessage:
+    return ToolMessage(
+        content,
+        id=str(new_model_call_id()),
+        name=call["name"],
+        tool_call_id=call["id"] or "",
+        status="error",
+    )
 
 
 async def refused(call: ToolCall, *, saves: bool = True) -> ToolMessage | None:
@@ -72,13 +91,7 @@ async def refused(call: ToolCall, *, saves: bool = True) -> ToolMessage | None:
         content = READ_ONLY if await read_only() else NO_DRAFT
     else:
         return None
-    return ToolMessage(
-        content,
-        id=str(new_model_call_id()),
-        name=name,
-        tool_call_id=call["id"] or "",
-        status="error",
-    )
+    return refusal(call, content)
 
 
 class _NotStarted(Exception):
@@ -95,6 +108,23 @@ async def _show_not_started(answer: ToolMessage) -> None:
     await call.on_tool_error(_NotStarted())
 
 
+async def answer_refused(
+    response: ModelResponse, refuse: Callable[[ToolCall], Awaitable[ToolMessage | None]]
+) -> ModelResponse:
+    """``response`` with what ``refuse`` answers to its calls that have no answer yet."""
+    answered = {item.tool_call_id for item in response.result if isinstance(item, ToolMessage)}
+    answers = [
+        answer
+        for message in response.result
+        if isinstance(message, AIMessage)
+        for call in message.tool_calls
+        if call["id"] not in answered and (answer := await refuse(call))
+    ]
+    for answer in answers:
+        await _show_not_started(answer)
+    return replace(response, result=[*response.result, *answers]) if answers else response
+
+
 class RefusedCalls(AgentMiddleware):
     """Answers with the model's own message, so approval and connection steps skip the call.
 
@@ -109,14 +139,4 @@ class RefusedCalls(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelResponse:
-        response = await handler(request)
-        answers = [
-            answer
-            for message in response.result
-            if isinstance(message, AIMessage)
-            for call in message.tool_calls
-            if (answer := await refused(call, saves=self.saves))
-        ]
-        for answer in answers:
-            await _show_not_started(answer)
-        return replace(response, result=[*response.result, *answers]) if answers else response
+        return await answer_refused(await handler(request), partial(refused, saves=self.saves))

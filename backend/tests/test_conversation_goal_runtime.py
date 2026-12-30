@@ -11,6 +11,7 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.prebuilt.tool_node import ToolCallRequest
 
 from app.agent_runtime.lease_middleware_policy import unsupported_middleware
+from app.agent_runtime.moldy_refused_calls import GOAL_TURN
 from app.agent_runtime.runtime.goal_run import (
     GoalRunMiddleware,
     goal_setup_allowed,
@@ -146,8 +147,5 @@ async def test_graph_refuses_delegation_and_external_effects_even_when_model_emi
     result = await graph.ainvoke({"messages": [HumanMessage(content="go")]})
     replies = kit.tool_messages(result)
     assert effects == [] and admission.calls == []
-    assert replies == {
-        "effect": "Tool call denied: goal_followup_tool_restricted",
-        "child-call": "Tool call denied: goal_followup_tool_restricted",
-    }
+    assert replies == {"effect": GOAL_TURN, "child-call": GOAL_TURN}
     assert "goal v2" not in [m.content for m in result["messages"]]

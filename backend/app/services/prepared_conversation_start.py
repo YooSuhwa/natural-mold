@@ -66,6 +66,7 @@ from app.agent_runtime.runtime_config import (
 )
 from app.approvals.tool_modes import UNWATCHED_PATHS
 from app.authz.conversation_run_scope import RunExecutionTarget
+from app.authz.execution_mode import available
 from app.chat_recovery.identity import recovery_runtime_digest
 from app.credentials.connection_requirements import offers_stand_in
 from app.database import tenant_sessions
@@ -270,6 +271,11 @@ async def _note_path(
     await record_llm_path(sessions, target.run_id, path, reason)
 
 
+def _continues_a_run_with_receipts(cfg: AgentConfig) -> bool:
+    """A run that continues a goal keeps no receipts, but is sent what the user's runs are."""
+    return cfg.goal_followup and available(cfg.org_context.tenant_id, cfg.org_context.org_id)
+
+
 async def _start_prepared(
     target: RunExecutionTarget,
     inputs: OwnedRunInputs,
@@ -312,7 +318,7 @@ async def _start_prepared(
             raise PreparedRunTransactionError(RUN_NOT_MATERIALIZABLE)
         if (
             not split
-            and run.execution_contract_version
+            and (run.execution_contract_version or _continues_a_run_with_receipts(inputs.cfg))
             and (
                 inputs.cfg.tools_config
                 or inputs.cfg.subagents_config

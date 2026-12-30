@@ -568,8 +568,7 @@ async def _goal_given_up() -> int:
 async def test_a_goal_that_was_edited(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, protection: DetectionAction | None
 ) -> None:
-    """The runs that continue the goal still have fewer tools and another system text. A chat
-    that checks personal data has no such runs."""
+    """A chat that checks personal data has no runs that continue the goal."""
     set_company_default(monkeypatch, "chat.goals", True)
     if protection:
         await chat.protect(protection)
@@ -580,10 +579,8 @@ async def test_a_goal_that_was_edited(
     await chat.ask(COST)
     await _goal_given_up()
 
-    assert not misfit_thinking(chat.requests)
-    asked = [texts(request) for request in chat.requests]
-    assert all(after[: len(before)] == before for before, after in pairwise(asked))
-    said = asked[-1]
+    _changed_from(chat)
+    said = texts(chat.requests[-1])
     goals = [at for at, text in enumerate(said) if text.startswith('{"goal"')]
     assert ["두 쪽으로" in said[at] for at in goals] == [False, True]
     assert goals[0] < said.index(SALES) < goals[1] < said.index(COST)

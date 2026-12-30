@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.moldy_refused_calls import GOAL_TURN
 from app.authz.fake import FakeAuthz
 from app.authz.room_execution_scope import room_context_for_run
 from app.authz.service import AuthzService
@@ -18,6 +19,7 @@ from app.credentials import connection_requirements as requirements
 from app.credentials import service
 from app.credentials.creation import CredentialCreation
 from app.models.agent import Agent
+from app.models.approval_request import ApprovalRequest
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.resource_credential_binding import ResourceCredentialBinding
@@ -25,12 +27,13 @@ from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 from app.services import chat_service
 from app.skills.intake import scanner, workflow
-from tests.anthropic_wire import THINKING, tool_use
+from tests.anthropic_wire import THINKING, text, tool_use
 from tests.authz.e01_support import add_skill, seed
 from tests.authz.f05_support import identity, loaded, per_user_tool, shared_agent
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.claude_chat import ClaudeChat
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.feature_setting_helpers import set_company_default
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.skill_intake.test_workflow import ROOT, run_job, safe
 from tests.test_conversations_router import completed_local_run as completed_local_run
@@ -39,6 +42,8 @@ from tests.test_request_prefix_chats import (
     RATE,
     SALES,
     _changed_from,
+    _goal_given_up,
+    _tell_goal,
     _use_prepared_runs,
 )
 from tests.test_request_prefix_chats import chat as chat
@@ -226,6 +231,119 @@ async def test_a_skill_names_its_tool_before_the_service_is_connected(
     said = str(chat.requests[0]["system"])
     assert f"For `blog` use the attached tool `{BLOG}`." in said
     assert f"For `wiki` use the attached tool `{WIKI}`." in said
+
+
+async def _set_up(chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, agent: str) -> None:
+    if agent == "helper":
+        await chat.add_helper()
+    if agent == "skill":
+        await _install_skill(chat, monkeypatch)
+    if agent.startswith("services"):
+        await _link_services(chat)
+    if agent == "services":
+        await _connect()
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+@pytest.mark.parametrize("agent", ["alone", "helper", "skill", "services", "services_to_connect"])
+async def test_the_runs_that_continue_a_goal(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, cards: None, agent: str, prepared: bool
+) -> None:
+    """They are started like the user's runs, on the same path."""
+    set_company_default(monkeypatch, "chat.goals", True)
+    if prepared:
+        await _use_prepared_runs(chat)
+    await _set_up(chat, monkeypatch, agent)
+    await _tell_goal(chat, "보고서 완성", 0)
+    await chat.ask(SALES)
+    await _goal_given_up()
+
+    asked, *automatic = await chat.runs()
+    assert [run.llm_path for run in automatic] == [asked.llm_path] * 2
+    assert (asked.llm_path == "lease") is (prepared and agent == "alone")
+    dates = [(run.metadata_json or {})["basic_tools_v2"][2:] for run in (asked, *automatic)]
+    assert dates == [dates[0]] * 3
+    _changed_from(chat)
+
+
+def _results(request: dict[str, Any]) -> dict[str, str]:
+    """What the calls of the last answer returned, as the model reads it."""
+    blocks = request["messages"][-1]["content"]
+    return {
+        block["tool_use_id"]: str(block["content"])
+        for block in blocks
+        if block["type"] == "tool_result"
+    }
+
+
+@pytest.mark.parametrize("agent", ["alone", "helper", "services", "services_to_connect"])
+async def test_a_run_that_continues_a_goal_does_only_what_it_may(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, cards: None, agent: str
+) -> None:
+    """Its other calls are answered before a card asks the user, and it goes on to an answer."""
+    set_company_default(monkeypatch, "chat.goals", True)
+    if agent == "alone":
+        await _use_prepared_runs(chat)
+    await _set_up(chat, monkeypatch, agent)
+    await chat.ask_before(BLOG, WIKI, "task", "write_file")
+    elsewhere = {"file_path": "/agents/notes.md", "content": "메모"}
+    delegate = {"description": "매출 조사", "subagent_type": "general-purpose"}
+    calls = {
+        "toolu_task": tool_use("task", delegate, "toolu_task"),
+        "toolu_write": tool_use("write_file", elsewhere, "toolu_write"),
+        "toolu_unknown": tool_use("send_mail", {}, "toolu_unknown"),
+    }
+    if agent.startswith("services"):
+        calls |= {
+            f"toolu_{name}": tool_use(name, {"query": "매출"}, f"toolu_{name}")
+            for name in (BLOG, WIKI)
+        }
+    today = tool_use("current_datetime", {}, "toolu_today")
+    chat.wire.script = [
+        [text("먼저 정리했습니다.")],
+        [THINKING, *calls.values(), today],
+        [text("남은 일을 적었습니다.")],
+    ]
+    await _tell_goal(chat, "보고서 완성", 0)
+    await chat.ask(SALES)
+    await _goal_given_up()
+
+    assert {run.status for run in await chat.runs()} == {"completed"}
+    refused = {ident: GOAL_TURN in told for ident, told in _results(chat.requests[2]).items()}
+    assert refused == {**dict.fromkeys(calls, True), "toolu_today": False}
+    _changed_from(chat)
+    await chat.protect("block")
+    assert (await chat.ask(COST)).status == "completed"
+
+
+@pytest.mark.parametrize("answered_in", ["chat", "inbox"])
+async def test_a_run_that_continues_a_goal_goes_on_after_an_approval(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, answered_in: str
+) -> None:
+    set_company_default(monkeypatch, "chat.goals", True)
+    monkeypatch.setattr("app.approvals.recording.async_session", TestSession)
+    await chat.add_helper()
+    await chat.ask_before("write_file")
+    report = {"file_path": f"/conversations/{chat.id}/report.md", "content": "# 매출"}
+    chat.wire.script = [
+        [text("먼저 정리했습니다.")],
+        [THINKING, tool_use("write_file", report, "toolu_write")],
+        [text("보고서를 저장했습니다.")],
+    ]
+    await _tell_goal(chat, "보고서 완성", 0)
+    assert (await chat.ask(SALES)).status == "interrupted"
+    if answered_in == "chat":
+        await chat.resume({"type": "approve"})
+    else:
+        async with TestSession() as db:
+            asked = await db.scalar(select(ApprovalRequest.id))
+        answer = {"decisions": [{"type": "approve"}]}
+        sent = await chat.client.post(f"/api/approvals/{asked}/decision", json=answer)
+        assert sent.status_code == 200, sent.text
+    assert (await chat.last_run()).status == "completed"
+
+    assert "Updated file" in _results(chat.requests[2])["toolu_write"]
+    _changed_from(chat)
 
 
 async def test_a_room_gets_no_stand_in_for_a_built_in_tool(db: AsyncSession, cards: None) -> None:

@@ -32,7 +32,11 @@ from app.agent_runtime.runtime.connection_guard import (
     with_connection_guard,
 )
 from app.agent_runtime.runtime.gateway_chat import limits_for
-from app.agent_runtime.runtime.goal_run import GoalRunMiddleware, readable_goal_tool_configs
+from app.agent_runtime.runtime.goal_run import (
+    GOAL_READ_BUILTINS,
+    GoalRunMiddleware,
+    readable_goal_tool_configs,
+)
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_catalog import middleware_catalog
 from app.agent_runtime.runtime.model_refusal import (
@@ -118,7 +122,7 @@ async def prepare_runtime_components_impl(
 ) -> RuntimeComponents:
     """Build standard or trigger components before Deep Agents graph creation."""
     assert_pre_marker("prepare_runtime_components_impl")
-    cfg.agent_skills = [] if cfg.goal_followup else skills_on(cfg.tool_risk, cfg.agent_skills)
+    cfg.agent_skills = skills_on(cfg.tool_risk, cfg.agent_skills)
     from app.skills.intake.evidence import guard_runtime
 
     if cfg.agent_skills:
@@ -193,8 +197,7 @@ async def prepare_runtime_components_impl(
         tenant_id=str(cfg.org_context.tenant_id),
         evaluation=cfg.provider == "evaluation",
     )
-    if cfg.goal_followup:
-        runtime_tool_configs = readable_goal_tool_configs(runtime_tool_configs)
+    readable = {id(config) for config in readable_goal_tool_configs(runtime_tool_configs)}
     for tool_config in runtime_tool_configs:
         if tool_config.get("mcp_server_url"):
             mcp_configs.append(tool_config)
@@ -202,7 +205,7 @@ async def prepare_runtime_components_impl(
         tool = bindings.create_tool_for_runtime(tool_config)
         if tool is not None:
             langchain_tools.append(tool)
-            if cfg.goal_followup:
+            if id(tool_config) in readable:
                 goal_read_tools.append(tool)
 
     mode = (
@@ -265,8 +268,11 @@ async def prepare_runtime_components_impl(
     bindings.append_temporal_tools(langchain_tools)
     bindings.append_e2e_scripted_search_tool(langchain_tools)
     bindings.append_e2e_ui_data_demo_tool(langchain_tools)
-    if cfg.goal_followup:
-        goal_read_tools.extend(langchain_tools[before_builtin_helpers:])
+    goal_read_tools += [
+        tool
+        for tool in langchain_tools[before_builtin_helpers:]
+        if f"builtin:{tool.name}" in GOAL_READ_BUILTINS
+    ]
 
     memory_write_policy = await bindings.memory_write_policy_for_run(
         cfg,

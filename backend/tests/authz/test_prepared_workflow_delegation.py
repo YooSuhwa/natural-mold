@@ -46,7 +46,7 @@ def test_prepared_control_descriptors_follow_admitted_children(tmp_path: Path, m
 
     inputs = build_preparation_inputs(sources, bindings=_runtime_preparation_bindings())
 
-    if mode == "chat":
+    if mode != "independent_job":
         assert [child["name"] for child in inputs.subagents] == ["researcher"]
         assert inputs.child_task_agents == {"root/researcher": child_id}
         assert set(inputs.child_tools) == {"root/researcher"}

@@ -38,7 +38,6 @@ from app.agent_runtime.runtime.goal_run import (
     GOAL_READ_BUILTINS,
     GoalRunMiddleware,
     goal_setup_allowed,
-    readable_goal_tool_configs,
 )
 from app.agent_runtime.runtime.interrupts import saved_interrupt_on
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
@@ -349,7 +348,7 @@ def build_preparation_inputs(
     ):
         raise unsupported("goal_followup_runtime_restricted")
     builder = SnapshotCatalogBuilder()
-    skills_prefix = None if cfg.goal_followup else _freeze_skills(cfg, builder)
+    skills_prefix = _freeze_skills(cfg, builder)
     memory = _freeze_agents_md(cfg, sources.data_dir, builder)
     prompt = _prompt(cfg.model_system_prompt, cfg, bindings)
     from app.agent_runtime.tools.room_question import (
@@ -441,7 +440,7 @@ def build_preparation_inputs(
             raise unsupported("moldy_main")
         prompt += "\n\n" + PROMPT
     root_tools = prepared_tool_set(
-        readable_goal_tool_configs(configs) if cfg.goal_followup else configs,
+        configs,
         memory_tools=memory_tools,
         main_read=sources.main_read,
         main_tools=sources.main_tools,
@@ -469,7 +468,7 @@ def build_preparation_inputs(
 
         if moldy_proposals.NAME in root_tools.names:
             prompt += "\n\n" + moldy_proposals.PROMPT
-    allow_children = not (cfg.goal_followup or cfg.independent_job)
+    allow_children = not cfg.independent_job
     children, child_tools, child_sets = (
         _child_specs(sources, bindings, split=split) if allow_children else ([], {}, [])
     )

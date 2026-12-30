@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -21,6 +23,7 @@ from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
 from app.guardrails.pinning import ADMISSION_METADATA_KEY, queue_admission_policy
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
+from app.models.conversation_goal import GoalAttempt
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.independent_chat_job import IndependentChatJob
@@ -48,6 +51,21 @@ from app.services.tool_connection_wait_queue import held_input, record_continuat
 class ClaimedConversationInput:
     input: ConversationRunInput
     run: ConversationRun
+
+
+async def _date_rules_of_the_continued_run(
+    db: AsyncSession, input_id: uuid.UUID
+) -> dict[str, list[Any]]:
+    """The time zone and calendar tools of the run that asked to go on, as of now."""
+    metadata = await db.scalar(
+        select(ConversationRun.metadata_json)
+        .join(GoalAttempt, GoalAttempt.run_id == ConversationRun.id)
+        .where(GoalAttempt.followup_input_id == input_id)
+    )
+    basis = (metadata or {}).get("basic_tools_v2")
+    if not basis:
+        return {}
+    return {"basic_tools_v2": [str(input_id), datetime.now(UTC).isoformat(), *basis[2:]]}
 
 
 async def claim_next_input(
@@ -295,7 +313,11 @@ async def claim_next_input(
     if automatic:
         from app.services.conversation_goal_worker import INPUT_KEY
 
-        run.metadata_json = {**(run.metadata_json or {}), INPUT_KEY: str(queued.id)}
+        run.metadata_json = {
+            **(run.metadata_json or {}),
+            INPUT_KEY: str(queued.id),
+            **await _date_rules_of_the_continued_run(db, queued.id),
+        }
     queued.run_id = run.id
     queued.status = "claimed"
     queued.claimed_at = utc_now_naive()
