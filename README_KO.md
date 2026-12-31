@@ -708,6 +708,7 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
 
 | 묶음 | 명령 | 걸리는 시간 |
 |---|---|---|
+| 개발하면서 고친 파일과 관련된 테스트 | `bun run test:related` | 보통 1~2분, 컴퓨터가 바쁘면 더 걸림 |
 | PR을 올리기 전 빠른 점검(정적 검사와 목록 검사) | `bun run check` | 약 2~4분 |
 | Docker 없이 돌릴 수 있는 전체 점검 | `bun run check:full` | 백엔드 단위 테스트 전체와 비슷함 |
 | 백엔드 단위(SQLite) | `cd backend && uv run pytest -n 4` (빠른 장비는 `-n 8`까지) | 약 5~7분 |
@@ -738,6 +739,10 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
 - CI는 백엔드, PostgreSQL, 타입 검사, 프론트엔드, OpenFGA 모델, E2E smoke 작업을 병렬로
   돌리며 전체 약 20분 걸립니다.
 - Git 훅은 저장소 루트에서 `bun install`을 실행하면 켜집니다.
+- `bun run test:related`는 커밋하지 않은 변경을 봅니다. 그런 변경이 없으면 브랜치에서 바뀐 파일을 모두 봅니다.
+  백엔드는 고친 테스트와 바뀐 모듈을 불러오는 테스트를 가까운 순서로 30개 파일까지 돌립니다. 프론트엔드는
+  Vitest가 찾은 관련 테스트를 모두 돌리므로 공용 파일을 고치면 오래 걸립니다. 바뀐 프론트엔드 파일이 60개를
+  넘으면 Vitest를 건너뜁니다. PostgreSQL 통합 테스트, E2E, `office`와 `packages`의 테스트는 돌리지 않습니다.
 - `git push`를 하면 push하는 파일에 필요한 정적 검사와 관련 테스트가 먼저 돕니다. 실패하면 고치는
   방법도 함께 나옵니다. 검사와 고치는 방법은 [scripts/pre_push_checks.py](scripts/pre_push_checks.py)에
   모여 있습니다. 전체 테스트는 PR에서 실행합니다.

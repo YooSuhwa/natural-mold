@@ -15,7 +15,8 @@ from tests.script_modules import load_module
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/pre_push_checks.py"
-CHECKS = load_module("pre_push_checks").CHECKS
+HOOK = load_module("pre_push_checks")
+CHECKS = HOOK.CHECKS
 ZERO = "0" * 40
 
 EVERY_FILE = {"comments", "docs"}
@@ -56,41 +57,69 @@ class Clone:
         self.git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "change")
         return self.git("rev-parse", "HEAD")
 
-    def push(self, refs: str, main: str = "", failing: str = "") -> tuple[set[str], str]:
-        """Return the names of the checks and the other commands that ran, and the output."""
+    def commit_to_main(self, files: dict[str, str | None]) -> str:
+        main = self.commit(files)
+        self.git("update-ref", "refs/remotes/origin/main", main)
+        return main
+
+    def run(
+        self, *command: str, stdin: str = "", failing: str = "", status: int = 1, **env: str
+    ) -> tuple[int, list[str], str]:
+        """Return the exit status, the noted commands and the output."""
         calls = self.root.parent / "calls"
         calls.write_text("")
         result = subprocess.run(
-            ["/bin/sh", str(REPO / ".husky/pre-push"), "origin"],
+            command,
             cwd=self.root,
             env={
                 **os.environ,
                 "CAPTURE": str(calls),
                 "FAILING": failing or "nothing",
-                "GIT_DIR": str(self.root / ".git"),
-                "GIT_WORK_TREE": str(self.root),
+                "STATUS": str(status),
                 "PATH": f"{self.root.parent / 'bin'}:{os.environ['PATH']}",
                 "PYTHONDONTWRITEBYTECODE": "1",
+                "PYTHONHOME": sys.base_prefix,
+                "VIRTUAL_ENV": sys.prefix,
+                **env,
             },
-            input=refs,
+            input=stdin,
             text=True,
             capture_output=True,
         )
-        output = result.stdout + result.stderr
-        assert result.returncode == bool(failing), output
+        return result.returncode, calls.read_text().splitlines(), result.stdout + result.stderr
+
+    def push(self, refs: str, main: str = "", failing: str = "") -> tuple[set[str], str]:
+        """Return the names of the checks and the other commands that ran, and the output."""
+        status, calls, output = self.run(
+            "/bin/sh",
+            str(REPO / ".husky/pre-push"),
+            "origin",
+            stdin=refs,
+            failing=failing,
+            GIT_DIR=str(self.root / ".git"),
+            GIT_WORK_TREE=str(self.root),
+        )
+        assert status == bool(failing), output
         names = {check.command.replace("BASE", main): check.name for check in CHECKS}
-        return {names.get(call, call) for call in calls.read_text().splitlines()}, output
+        return {names.get(call, call) for call in calls}, output
+
+    def related(self, failing: str = "", status: int = 1) -> tuple[int, list[str], str]:
+        """Run the package script that the developers call between two commits."""
+        script = json.loads((REPO / "package.json").read_text())["scripts"]["test:related"]
+        return self.run("/bin/sh", "-c", script, failing=failing, status=status)
 
 
 @pytest.fixture
 def clone(tmp_path: Path) -> Clone:
     (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/python3").symlink_to(sys.executable)
     for tool in ("uv", "bun"):
         stub = tmp_path / "bin" / tool
         stub.write_text(
-            '#!/bin/sh\n[ -z "${GIT_DIR+x}${GIT_WORK_TREE+x}${PYTHONDONTWRITEBYTECODE+x}" ] '
-            f'|| exit 9\necho "{tool} $*" >> "$CAPTURE"\n'
-            'case "$*" in *"$FAILING"*) echo "sample.py:1: found a problem"; exit 1;; esac\n'
+            '#!/bin/sh\n[ -z "${GIT_DIR+x}${GIT_WORK_TREE+x}${PYTHONDONTWRITEBYTECODE+x}'
+            '${PYTHONHOME+x}${VIRTUAL_ENV+x}" ] || exit 9\n'
+            f'echo "{tool} $*" >> "$CAPTURE"\n'
+            'case "$*" in *"$FAILING"*) echo "sample.py:1: found a problem"; exit $STATUS;; esac\n'
         )
         stub.chmod(0o755)
     project = Clone(tmp_path / "clone")
@@ -103,6 +132,7 @@ def clone(tmp_path: Path) -> Clone:
             "scripts/pre_push_checks.py": SCRIPT.read_text(),
             "backend/app/sample.py": "answer = 1\n",
             "backend/tests/test_sample.py": "answer = 1\n",
+            "backend/tests/test_marketplace_publication_boundary.py": "answer = 1\n",
             "backend/tests/llm_contract/test_recordings.py": "answer = 1\n",
             "backend/tests/llm_contract/test_replay.py": "answer = 1\n",
             "backend/tests/llm_contract/test_skill_recordings.py": "answer = 1\n",
@@ -220,12 +250,118 @@ def test_changes_that_came_from_main_are_not_checked_again(clone: Clone) -> None
     assert ran == PYTHON | {SAMPLE_TEST}
 
 
-def test_many_related_tests_are_left_to_ci(clone: Clone) -> None:
-    main = clone.git("rev-parse", "main")
-    tip = clone.commit({f"backend/tests/test_{n}.py": "answer = 1\n" for n in range(61)})
+@pytest.mark.parametrize(
+    ("changed", "source"),
+    [
+        pytest.param("backend/app/price.py", "from app.price import total\n", id="module"),
+        pytest.param(
+            "backend/app/price.py", "from app import (\n    other,\n    price,\n)\n", id="package"
+        ),
+        pytest.param(
+            "backend/app/price.py",
+            "def test_total() -> None:\n    import app.price as renamed\n",
+            id="import inside a test",
+        ),
+        pytest.param("backend/app/price.py", 'patch("app.price.total")\n', id="patched name"),
+        pytest.param("backend/scripts/price.py", "from scripts.price import total\n", id="script"),
+        pytest.param("backend/tests/price.py", "from tests.price import total\n", id="helper"),
+        pytest.param("scripts/price.py", "import price\n", id="root script"),
+        pytest.param("scripts/price.py", 'load_module("price")\n', id="loaded root script"),
+    ],
+)
+@pytest.mark.parametrize("content", ["total = 2\n", None], ids=["edited", "deleted"])
+def test_push_runs_the_test_that_uses_a_changed_module(
+    clone: Clone, changed: str, source: str, content: str | None
+) -> None:
+    main = clone.commit_to_main(
+        {
+            changed: "total = 1\n",
+            changed.replace("price", "price_list"): "total = 1\n",
+            "backend/tests/test_screen.py": source,
+            "backend/tests/test_another.py": source.replace("price", "price_list"),
+            "backend/tests/integration/test_rows.py": source,
+        }
+    )
+    tip = clone.commit({changed: content})
+    ran, _ = clone.push(f"refs/heads/topic {tip} refs/heads/topic {ZERO}\n", main)
+    expected = SAMPLE_TEST.replace("test_sample.py", "test_screen.py")
+    assert {call for call in ran if "pytest" in call} == {expected}
+
+
+def test_the_closest_tests_run_and_ci_runs_the_others(clone: Clone) -> None:
+    common = "from app.common import total\n"
+    many = HOOK.MOST_RELATED_TESTS + 10
+    main = clone.commit_to_main(
+        {
+            **{f"backend/tests/test_{n}.py": common * 2 for n in range(many)},
+            "backend/tests/test_edited.py": "answer = 1\n",
+            "backend/tests/test_own.py": f"{common}from app.price import total\n",
+            "backend/tests/test_small.py": common,
+        }
+    )
+    tip = clone.commit(
+        {
+            "backend/app/common.py": "total = 1\n",
+            "backend/app/price.py": "total = 1\n",
+            "backend/tests/test_edited.py": "answer = 2\n",
+        }
+    )
     ran, output = clone.push(f"refs/heads/topic {tip} refs/heads/topic {ZERO}\n", main)
-    assert ran == PYTHON
-    assert "테스트는 CI가" in output
+    (command,) = ran - APP
+    options, *tests = command.split(" tests/")
+    assert options.endswith("pytest -q -n 4 --dist worksteal")
+    assert tests[:3] == ["test_edited.py", "test_own.py", "test_small.py"]
+    assert len(tests) == HOOK.MOST_RELATED_TESTS
+    assert f"{many + 3}개 파일 중" in output
+
+
+def test_vitest_is_left_to_ci_when_many_pages_change(clone: Clone) -> None:
+    main = clone.git("rev-parse", "main")
+    many = HOOK.MOST_FRONTEND_SOURCES + 1
+    tip = clone.commit({f"frontend/src/page_{n}.ts": "answer = 1\n" for n in range(many)})
+    ran, output = clone.push(f"refs/heads/topic {tip} refs/heads/topic {ZERO}\n", main)
+    assert not any("vitest" in call for call in ran)
+    assert "Vitest는 CI가" in output
+
+
+def test_related_command_follows_the_edits_and_then_the_branch(clone: Clone) -> None:
+    clone.commit({"backend/app/sample.py": "answer = 2\n"})
+    (clone.root / "backend/tests/test_new.py").write_text("answer = 1\n")
+    (clone.root / "frontend/src/example.ts").write_text("answer = 2\n")
+    page = "bun run vitest related --run --passWithNoTests src/example.ts"
+    new_test = SAMPLE_TEST.replace("test_sample.py", "test_new.py")
+    assert clone.related()[:2] == (0, [new_test, page])
+
+    clone.commit({})
+    assert clone.related()[:2] == (0, [f"{new_test} tests/test_sample.py", page])
+
+
+def test_related_command_leaves_out_a_deleted_test(clone: Clone) -> None:
+    clone.commit({"backend/tests/test_old.py": "from app.sample import answer\n"})
+    (clone.root / "backend/tests/test_old.py").unlink()
+    (clone.root / "backend/app/sample.py").write_text("answer = 2\n")
+    assert clone.related()[:2] == (0, [SAMPLE_TEST])
+
+
+@pytest.mark.parametrize(
+    ("status", "stopped"),
+    [pytest.param(1, True, id="failed"), pytest.param(5, False, id="only PostgreSQL tests")],
+)
+def test_related_command_fails_only_when_a_test_does(
+    clone: Clone, status: int, stopped: bool
+) -> None:
+    (clone.root / "backend/app/sample.py").write_text("answer = 2\n")
+    result, _, output = clone.related(failing="pytest", status=status)
+    assert result == stopped
+    assert ("cd backend && uv run pytest" in output) == stopped
+
+
+def test_related_command_says_when_no_test_uses_the_edits(clone: Clone) -> None:
+    (clone.root / "guide.md").write_text("text\n")
+    result, calls, output = clone.related()
+    assert (result, calls) == (0, [])
+    assert "관련 테스트가 없습니다" in output
+    assert "CI가 돌립니다" in output
 
 
 def test_every_failed_check_is_shown_with_its_fix(clone: Clone) -> None:
