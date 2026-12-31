@@ -69,12 +69,13 @@ from app.agent_runtime.document_tools import (
     branch_messages,
     images_to_leave,
     model_input_window,
+    newest_question,
     requested_page,
     verify_citations,
 )
 from app.agent_runtime.model_input_receipt import content_digest
 from app.config import settings
-from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+from app.schemas.conversation_graph_input import LEFT_OUT_FILES_CHANNEL, STEER_INPUT_MARKER
 from app.storage.document_formats import DOCUMENT_MIMES, PdfPages
 
 logger = logging.getLogger(__name__)
@@ -83,7 +84,6 @@ STEER_ATTACHMENT_PROJECTION = "moldy_steer_attachment_projection"
 FORK_APPEND_COUNT = "_moldy_attachment_append_count"
 MAX_DESCRIPTION_INPUT_CHARS = 8200
 """For one image. A description may have 8,000 characters, and its address goes in front."""
-LEFT_OUT = "moldy_left_out_files"
 
 AttachmentForm = Literal[
     "image", "image_no_vision", "image_description", "text", "pdf", "document", "unsupported"
@@ -216,7 +216,7 @@ def tag_input_with_attachments(
     return tagged
 
 
-_DESCRIPTION_LEFT = "이전 이미지 설명은 생략했습니다"
+_DESCRIPTION_LEFT = "이미지 설명은 생략했습니다"
 
 
 def _note(ref: Mapping[str, Any], reason: str) -> dict[str, str]:
@@ -379,7 +379,7 @@ def _pages_needed(
 
 
 class AttachmentState(AgentState[Any]):
-    moldy_left_out_files: NotRequired[Annotated[dict[str, str], PrivateStateAttr]]
+    moldy_left_out_files: NotRequired[Annotated[dict[str, str | list[int]], PrivateStateAttr]]
 
 
 class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
@@ -585,14 +585,8 @@ class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
         if not any(file.superseded for file in self._files.values()):
             return request
         messages = list(request.messages)
-        seen_question = False
-        for index in reversed(range(len(messages))):
+        for index in range(newest_question(messages)):
             message = messages[index]
-            if message.type != "human":
-                continue
-            if not seen_question:
-                seen_question = True
-                continue
             refs = _refs_of(message)
             kept = [
                 dict(ref)
@@ -639,8 +633,8 @@ class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
 
     async def _with_attachments(self, request: ModelRequest, handler: Any) -> Any:
         request = self._with_working_tools(request)
-        saved = (getattr(request, "state", None) or {}).get(LEFT_OUT) or {}
-        self._documents.left = {**saved, **self._documents.left}
+        saved = (getattr(request, "state", None) or {}).get(LEFT_OUT_FILES_CHANNEL) or {}
+        self._documents.recall(saved, model_input_window(self._window, request))
         self._documents.number(branch_messages(request))
         await self._load_new_files(request)
         request = self._project_history(request)
@@ -749,9 +743,11 @@ class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
         issues.update(self._pdf_gaps)
         self._documents.restricted.update(self._pdf_gaps)
         if not expanded or not self._receipt:
-            return await handler(
+            result = await handler(
                 request if expanded is None else request.override(messages=expanded)
             )
+            await self._record(result, [])
+            return result
         evidence = await self._documents.fit(
             request, expanded, self._files, self._window, described_places
         )
@@ -886,13 +882,19 @@ class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
                     content_digest(message.content),
                 )
         result = await handler(request.override(messages=expanded))
-        if evidence:
-            verify_citations(result, evidence)
-            if sources := answer_sources(evidence):
-                await self._receipt(sources)
+        await self._record(result, evidence)
         if self._documents.left == saved:
             return result
-        return ExtendedModelResponse(result, Command(update={LEFT_OUT: self._documents.left}))
+        return ExtendedModelResponse(
+            result, Command(update={LEFT_OUT_FILES_CHANNEL: self._documents.left})
+        )
+
+    async def _record(self, answer: Any, evidence: list[dict[str, Any]]) -> None:
+        if not self._receipt or not self._documents.aliases:
+            return
+        marks = verify_citations(answer, evidence)
+        if sources := answer_sources(evidence, marks):
+            await self._receipt(sources)
 
 
 def attachment_manifest(refs: Iterable[Mapping[str, str]], *, supports_vision: bool | None) -> dict:

@@ -263,6 +263,36 @@ async def test_message_evidence_is_not_overwritten_by_a_later_answer(monkeypatch
             assert response["items"][0]["omitted_reason"] == reason
 
 
+async def test_an_answer_that_only_cites_what_is_not_there_is_marked(monkeypatch):
+    from app.models.message_event import MessageEvent
+    from app.services.documents import message_evidence
+
+    jobs = await worker(monkeypatch)
+    wrong, right = uuid.uuid4(), uuid.uuid4()
+    async with TestSession() as db:
+        db.add(
+            MessageEvent(
+                conversation_id=jobs.conversation_id,
+                assistant_msg_id=str(jobs.run_id),
+                linked_message_ids=[str(wrong), str(right)],
+                events=[],
+            )
+        )
+        await db.commit()
+
+    async def seen(ident: uuid.UUID) -> tuple[int, bool]:
+        async with TestSession() as db:
+            found = await message_evidence(db, jobs.context, jobs.conversation_id, ident)
+        return len(found["items"]), found["unverified_citation"]
+
+    await jobs.receipt([{"response_id": str(wrong), "unverified_citation": True}])
+    assert await seen(jobs.run_id) == await seen(wrong) == (0, True)
+    source = {"ref": {"id": "key"}, "omitted_reason": "budget"}
+    await jobs.receipt([{**source, "response_id": str(right)}])
+    assert await seen(jobs.run_id) == await seen(right) == (1, False)
+    assert await seen(wrong) == (0, True)
+
+
 @pytest.mark.asyncio
 async def test_empty_pdf_cannot_be_ready(monkeypatch, tmp_path):
     jobs = await worker(monkeypatch)

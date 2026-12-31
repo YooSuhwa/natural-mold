@@ -250,5 +250,6 @@ async def message_evidence(
         return {"excerpt": await read_evidence_excerpt(db, context, run, records, citation_id)}
     return {
         "items": await evidence_for_run(db, context, run, records, message_id),
-        "unverified_citation": any(item.get("unverified_citation") for item in records),
+        "unverified_citation": str(message_id) in meta.get("document_unverified", [])
+        or any(item.get("unverified_citation") for item in records),
     }

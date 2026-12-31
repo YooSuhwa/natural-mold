@@ -451,6 +451,7 @@ class DocumentJobs:
         await self._persist([], keys, choices, missing)
 
     async def receipt(self, items: list[dict]) -> None:
+        """An entry without ``ref`` only marks an answer that has no source."""
         await self._persist(items, [], {})
 
     async def _persist(
@@ -501,17 +502,25 @@ class DocumentJobs:
                 await db.commit()
                 return
             snapshots = dict(meta.get("document_answers", {}))
+            sources = [item for item in items if "ref" in item]
+            unverified = [
+                ident for ident in meta.get("document_unverified", []) if ident != str(run.id)
+            ]
+            answered = [str(run.id)]
             if items and (response_id := items[0].get("response_id")):
                 from app.agent_runtime.message_utils import parse_msg_id
 
                 key_id = str(parse_msg_id(response_id, self.conversation_id, 0))
-                snapshots[key_id] = items[:100]
+                snapshots[key_id] = sources[:100]
+                answered.insert(0, key_id)
+            if items and not sources:
+                unverified += answered
             previous = [dict(item) for item in meta.get("document_evidence", [])]
             for item in previous:
                 item.pop("unverified_citation", None)
                 item.pop("cited", None)
             unique = {}
-            for item in [*items, *previous]:
+            for item in [*sources, *previous]:
                 key = (item["ref"]["id"], item.get("page"), item.get("selection"))
                 if key not in unique or (
                     unique[key].get("omitted_reason") and not item.get("omitted_reason")
@@ -521,6 +530,7 @@ class DocumentJobs:
                 **(run.metadata_json or {}),
                 "document_evidence": list(unique.values())[:100],
                 "document_answers": dict(list(snapshots.items())[-32:]),
+                "document_unverified": unverified[-32:],
             }
             await db.commit()
 
@@ -654,7 +664,7 @@ class DocumentJobs:
         raise ValueError("Document worker exhausted retries")
 
     async def render(self, data: bytes, page: int) -> str:
-        digest = hashlib.sha256(data).hexdigest()
+        digest = (await asyncio.to_thread(hashlib.sha256, data)).hexdigest()
         return await self._recent(digest, f"page {page}", lambda: render_pdf_page(data, page))
 
     async def figure(self, file: AttachmentFile, number: int, region: int = 0) -> str:

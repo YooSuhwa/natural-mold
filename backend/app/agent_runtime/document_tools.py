@@ -58,14 +58,24 @@ NO_WORKING_DOCUMENT = (
     "이번 질문에 고른 작업 문서가 없어 실행하지 않았습니다. 사용자에게 바꿀 문서를 열어 "
     "'이 대화에서 이어서 편집'을 누르고 다시 요청해 달라고 안내하세요."
 )
+NOT_ALONE = (
+    "작업 문서와 다른 자료를 함께 보낸 질문에서는 문서를 바꿀 수 없어 실행하지 않았습니다. "
+    "사용자에게 바꿀 문서 하나만 고르고 다른 파일 없이 다시 요청해 달라고 안내하세요."
+)
+CONTINUED_RUN = (
+    "승인을 받은 뒤처럼 중간부터 이어지거나 답변을 다시 생성하는 실행에서는 작업 문서를 바꿀 수 "
+    "없어 실행하지 않았습니다. 사용자에게 같은 요청을 새 질문으로 다시 보내 달라고 안내하세요."
+)
 NO_DOCUMENT = "Document unavailable. Use only the excerpts already supplied."
 _NOT_READ = {
     "read_sheet": "Range unavailable. Use an exact sheet name and a range like A1:C120.",
     "render_page": "Page unavailable. Request a page within this PDF.",
 }
-_NO_SPACE = "space"
 _UNREAD = "unread"
 _LOOKUPS_AT_ONCE = 4
+_LOOK_AGAIN_AFTER = 1.0
+"""Seconds. A document worker that restarts is back by then."""
+_SHORTEST_DESCRIPTION = 200
 _LETTERS = str.maketrans("0123456789", "ghijklmnop")
 _DIGITS = str.maketrans("ghijklmnop", "0123456789")
 _LOOKUPS = frozenset(
@@ -306,17 +316,19 @@ def citation(alias: str, page: int | None = None, selection: str | None = None) 
     return f"[{alias}:{location}]" if location else f"[{alias}]"
 
 
-def verify_citations(response: Any, evidence: list[dict]) -> None:
-    """Only match literal markers against the exact blocks in this model call."""
+def verify_citations(response: Any, evidence: list[dict]) -> dict[str, Any]:
+    """Only match literal markers against the exact blocks in this model call. Returns what the
+    answer is marked with. The first entry has it too."""
     response = getattr(response, "model_response", response)
     messages = getattr(response, "result", [response])
-    if not messages or not evidence:
-        return
+    marks: dict[str, Any] = {}
+    if not messages:
+        return marks
     answer = messages[-1]
     if getattr(answer, "type", None) != "ai" or getattr(answer, "tool_calls", None):
-        return
+        return marks
     if getattr(answer, "id", None):
-        evidence[0]["response_id"] = str(answer.id)
+        marks["response_id"] = str(answer.id)
     markers = set(re.findall(r"\[doc[0-9]+(?::[^\[\]\n]{1,100})?\]", answer.text))
     known = set()
     for item in evidence:
@@ -326,7 +338,10 @@ def verify_citations(response: Any, evidence: list[dict]) -> None:
         known.add(marker)
         item["cited"] = marker in markers
     if markers - known:
-        evidence[0]["unverified_citation"] = True
+        marks["unverified_citation"] = True
+    if evidence:
+        evidence[0].update(marks)
+    return marks
 
 
 def result_file(content: Any) -> str | None:
@@ -335,17 +350,17 @@ def result_file(content: Any) -> str | None:
     return str(uuid.UUID(named[1].translate(_DIGITS))) if named else None
 
 
-def answer_sources(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def answer_sources(
+    evidence: list[dict[str, Any]], marks: Mapping[str, Any]
+) -> list[dict[str, Any]]:
     """What the answer is listed with: whatever its question brought or looked up, one entry for
-    each older file, and the older excerpts and lookups that it cites."""
-    marks = {
-        name: evidence[0].pop(name)
-        for name in ("response_id", "unverified_citation")
-        if name in evidence[0]
-    }
+    each older file, and the older excerpts and lookups that it cites. The first entry has the
+    ``marks`` of the answer. A citation of nothing is told even when nothing is listed."""
     listed = [item for item in evidence if not item.pop("past", False) or item.get("cited")]
     if listed:
         listed[0].update(marks)
+    elif marks.get("unverified_citation"):
+        listed.append(dict(marks))
     return listed
 
 
@@ -353,6 +368,20 @@ def branch_messages(request: Any) -> list[Any]:
     """The whole branch, the messages that a summary replaced in the request included."""
     stored = (getattr(request, "state", None) or {}).get("messages") or ()
     return [*stored, *request.messages]
+
+
+def newest_question(messages: Sequence[Any]) -> int:
+    """Where the newest question is. An instruction added to its run is not a question."""
+    return next(
+        (
+            index
+            for index in reversed(range(len(messages)))
+            if messages[index].type == "human"
+            and not messages[index].response_metadata.get(STEER_INPUT_MARKER)
+            and messages[index].additional_kwargs.get("lc_source") != "summarization"
+        ),
+        -1,
+    )
 
 
 def asked_questions(request: Any) -> list[int]:
@@ -428,7 +457,7 @@ class Unit:
 
     place: tuple[int, str]
     cost: int
-    kind: Literal["file", "excerpt", "image", "read"]
+    kind: Literal["file", "excerpt", "image", "described", "read"]
 
 
 @dataclass
@@ -491,7 +520,12 @@ class Delivery:
     def remaining(self) -> int:
         return min(self.document_budget, self.headroom or 0)
 
-    def spend(self, cost: int, key: str, kind: Literal["file", "excerpt", "image", "read"]) -> None:
+    def spend(
+        self,
+        cost: int,
+        key: str,
+        kind: Literal["file", "excerpt", "image", "described", "read"],
+    ) -> None:
         self.units.append(Unit((self.index, key), cost, kind))
         if self.headroom is not None and (self.index, key) not in self.shares:
             self.headroom -= cost
@@ -578,6 +612,8 @@ class Places:
     calls: Mapping[str, tuple[str, Mapping[str, Any]]]
     images: Mapping[str, tuple[int, int]]
     described: Mapping[tuple[int, int], dict[str, Any]]
+    cuts: dict[tuple[int, str], int]
+    """The characters that stay of an image description."""
     verified: dict[str, AttachmentFile | None] = field(default_factory=dict)
 
 
@@ -586,10 +622,13 @@ class DocumentTools:
         self.inputs = inputs
         self.text_only = text_only
         self.restricted: set[str] = set(inputs.skipped)
+        self.asked: list[Mapping[str, Any]] = []
+        """The files of the newest question."""
         self.pinned: set[str] = set()
-        """The versions that the newest question names. It may name one that was replaced."""
-        self.left: dict[str, str] = {}
-        """The places that hold nothing for the rest of the chat, and why."""
+        """The versions that the newest question names, or an instruction added to its run. They
+        may be ones that were replaced."""
+        self.left: dict[str, str | list[int]] = {}
+        """What the chat keeps under ``LEFT_OUT_FILES_CHANNEL``."""
         self.aliases: dict[str, str] = {}
         self.handles: dict[str, tuple[str, str, int | None, str | None, bool]] = {}
         self.scans: dict[str, dict[int, str]] = {}
@@ -610,8 +649,17 @@ class DocumentTools:
         for message in messages:
             for ref in _refs_of(message):
                 self.alias(str(ref["id"]))
-        newest = next((m for m in reversed(messages) if m.type == "human"), None)
-        self.pinned = {str(ref["id"]) for ref in _refs_of(newest)} if newest else set()
+        at = newest_question(messages)
+        self.asked = _refs_of(messages[at]) if at >= 0 else []
+        self.pinned = {str(ref["id"]) for m in messages[max(at, 0) :] for ref in _refs_of(m)}
+
+    def recall(self, saved: Mapping[str, str | list[int]], limit: int | None) -> None:
+        """What earlier requests left out. A model with a larger input limit gets it again."""
+        self.left = {
+            place: why
+            for place, why in {**saved, **self.left}.items()
+            if isinstance(why, str) or limit is None or limit <= why[0]
+        }
 
     def forget(self, keys: Iterable[str]) -> None:
         gone = set(keys)
@@ -816,13 +864,22 @@ class DocumentTools:
         stands for each image description once it leaves.
         """
         limit = input_limit(window, request)
-        step = (model_input_window(window, request) or 0) // 10
+        whole = model_input_window(window, request) or 0
+        step = whole // 10
         questions = asked_questions(request)
+        at = {str(message.id or index): index for index, message in enumerate(request.messages)}
+        kept = {
+            (at[name], key): why[1]
+            for place, why in self.left.items()
+            for name, _, key in [place.rpartition(":")]
+            if not isinstance(why, str) and name in at
+        }
         places = Places(
             frozenset(questions),
             self._calls(request),
             self.shown_images(request, files),
             described or {},
+            {place: size for place, size in kept.items() if size},
         )
         attached = {str(r["id"]): r for message in request.messages for r in _refs_of(message)}
         sources = {**self.looked_up(request), **attached}
@@ -844,13 +901,11 @@ class DocumentTools:
             await self._walk(request, expanded, state, places)
             return state
 
-        at = {str(message.id or index): index for index, message in enumerate(request.messages)}
-        gone: frozenset[tuple[int, str]] = frozenset(
-            (at[name], key)
-            for place, why in self.left.items()
-            for name, _, key in [place.rpartition(":")]
-            if why == _NO_SPACE and name in at
-        )
+        def leave(place: tuple[int, str], size: int = 0) -> None:
+            index, key = place
+            self.left[_place(request.messages[index], index, key)] = [whole, size]
+
+        gone = frozenset(place for place, size in kept.items() if not size)
         state = await walk(None if limit is None else sys.maxsize, gone, {})
         newest = questions[-1] if questions else 0
         answered = max((i for i, m in enumerate(request.messages) if m.type == "ai"), default=-1)
@@ -859,14 +914,30 @@ class DocumentTools:
                 state.units, -(-over // step) * step if step else over, newest, answered
             )
             if not leaving:
-                sizes = {unit.place: unit.cost for unit in state.units if unit.kind == "file"}
+                sizes = {
+                    unit.place: unit.cost
+                    for unit in state.units
+                    if unit.kind == "file"
+                    or (unit.kind == "described" and unit.place[0] > answered)
+                }
+                told = {unit.place for unit in state.units if unit.kind == "described"}
                 others = sum(unit.cost for unit in state.units) - sum(sizes.values())
                 shares = _fair_shares(sizes, _steady(limit - others, step))
+                for place in told & shares.keys():
+                    if shares[place] >= sizes[place]:
+                        continue
+                    if shares[place] < _SHORTEST_DESCRIPTION:
+                        del shares[place]
+                        gone |= {place}
+                        leave(place)
+                    else:
+                        places.cuts[place] = shares[place]
+                        leave(place, shares[place])
                 state = await walk(limit - sum(shares.values()), gone, shares)
                 break
             gone |= leaving
-            for index, key in leaving:
-                self.left[_place(request.messages[index], index, key)] = _NO_SPACE
+            for place in leaving:
+                leave(place)
             state = await walk(sys.maxsize, gone, {})
         self.cut = state.cut
         evidence = state.evidence(newest)
@@ -874,7 +945,9 @@ class DocumentTools:
         return evidence
 
     def has_left(self, message: Any, index: int, key: str) -> bool:
-        return _place(message, index, key) in self.left
+        """Nothing stands at this place for the rest of the chat."""
+        why = self.left.get(_place(message, index, key))
+        return why is not None and (isinstance(why, str) or not why[1])
 
     async def _walk(
         self, request: Any, expanded: list[Any], state: Delivery, places: Places
@@ -912,10 +985,14 @@ class DocumentTools:
             if file is None or not isinstance(block, dict):
                 continue
             if left := places.described.get((state.index, position)):
+                text = block["text"]
                 if (state.index, key) in state.gone:
                     blocks[offset + position] = left
-                else:
-                    state.spend(len(block["text"]), key, "image")
+                    continue
+                if (size := places.cuts.get((state.index, key), len(text))) < len(text):
+                    text = text[: size - 2] + "…]"
+                    blocks[offset + position] = {"type": "text", "text": text}
+                state.spend(len(text), key, "described")
                 continue
             name = f"[{self.alias(key)}] {ref.get('filename') or '이름 없음'}"
             if ref.get("form") in {"image", "image_no_vision"}:
@@ -1185,7 +1262,7 @@ class DocumentTools:
         places: Places,
     ) -> None:
         """Repeat the lookups of earlier runs that this request shows. The chat keeps only their
-        names and arguments. One that fails is not tried again, so its place changes once."""
+        names and arguments. One that fails twice is left at that, so its place changes once."""
         repeated = []
         for index, message in enumerate(request.messages):
             key = result_file(message.content) if message.type == "tool" else None
@@ -1214,12 +1291,19 @@ class DocumentTools:
                     )
                     return ""
 
-        results = await asyncio.gather(*(look(*entry[2:]) for entry in repeated))
-        for (index, message, _, file, _), found in zip(repeated, results, strict=True):
-            if isinstance(found, str):
-                self.left[_place(message, index, "")] = _UNREAD
-            else:
-                self._keep(message.content, file, *found)
+        for again in (False, True):
+            if again and repeated:
+                await asyncio.sleep(_LOOK_AGAIN_AFTER)
+            results = await asyncio.gather(*(look(*entry[2:]) for entry in repeated))
+            failed = []
+            for entry, found in zip(repeated, results, strict=True):
+                if isinstance(found, str):
+                    failed.append(entry)
+                else:
+                    self._keep(entry[1].content, entry[3], *found)
+            repeated = failed
+        for index, message, *_ in repeated:
+            self.left[_place(message, index, "")] = _UNREAD
 
     async def _restored(self, state: Delivery, original: Any, places: Places) -> Any:
         """A lookup result with its content back in place."""
@@ -1241,6 +1325,9 @@ class DocumentTools:
                 update={"content": "[picture left out to make room for newer images]"}
             )
         if found is None:
+            if state.readable and self.has_left(original, state.index, ""):
+                again = "[document result unavailable. Look it up again if you need it]"
+                return original.model_copy(update={"content": again})
             return unavailable
         _, result, location, selection, image = found
         if not state.remaining:
@@ -1301,6 +1388,14 @@ class DocumentTools:
             raise ValueError("Not the working document")
         return await self.file(alias)
 
+    def _refused(self) -> str | None:
+        """Why this run may not change the working document."""
+        if self.inputs.working_id:
+            return None
+        if not any(ref.get("working_generation") for ref in self.asked):
+            return NO_WORKING_DOCUMENT
+        return NOT_ALONE if len(self.asked) > 1 else CONTINUED_RUN
+
     def working_tools(self) -> list[BaseTool]:
         """The tools that change or convert the document that a question named to work on."""
 
@@ -1309,8 +1404,8 @@ class DocumentTools:
             """Only when asked to convert the entire working Markdown document to DOCX.
             Stage a Word copy for review. The user must approve it before publication.
             """
-            if not self.inputs.working_id:
-                return NO_WORKING_DOCUMENT
+            if refused := self._refused():
+                return refused
             if self.inputs.propose_conversion and self.inputs.conversion_format == "docx":
                 try:
                     file = await self.working_file(alias)
@@ -1333,8 +1428,8 @@ class DocumentTools:
             For multiple sheets ask which sheet to export and pass its exact name as sheet_name.
             The user must approve the new file before publication.
             """
-            if not self.inputs.working_id:
-                return NO_WORKING_DOCUMENT
+            if refused := self._refused():
+                return refused
             if target_format == "docx" and self.inputs.conversion_format != "docx":
                 submit = self.inputs.propose_word_import
             elif target_format == "pdf":
@@ -1364,8 +1459,8 @@ class DocumentTools:
             excerpts from that version or user selection. Preserve unrelated facts and syntax.
             For questions or ambiguous changes, ask the user instead. Never claim a draft is saved.
             """
-            if not self.inputs.working_id:
-                return NO_WORKING_DOCUMENT
+            if refused := self._refused():
+                return refused
             if not self.inputs.propose_edit:
                 return "Only Markdown and HTML can be edited here. Keep the source unchanged."
             try:
@@ -1420,7 +1515,7 @@ class DocumentTools:
         if file.mime_type != "application/pdf" or not file.digest:
             raise ValueError("Expected a pinned PDF")
         data = await asyncio.to_thread(file.path.read_bytes)
-        if hashlib.sha256(data).hexdigest() != file.digest:
+        if (await asyncio.to_thread(hashlib.sha256, data)).hexdigest() != file.digest:
             raise ValueError("Document changed")
         return await self.inputs.render(data, page), page, None, True
 

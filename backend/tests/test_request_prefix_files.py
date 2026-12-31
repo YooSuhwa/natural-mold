@@ -371,7 +371,7 @@ async def test_a_file_that_is_read_once_another_tool_was_approved(chat: ClaudeCh
     assert any(TOPICS[140] in result for result in _results(chat.requests[-1]))
 
 
-async def test_a_file_that_left_stays_out_of_a_larger_window(chat: ClaudeChat) -> None:
+async def test_a_file_that_left_comes_back_for_a_model_that_takes_more(chat: ClaudeChat) -> None:
     await _set_model(context_window=130_000)
     files = [
         await _upload(chat, f"{name}.txt", f"{name} 시작\n" + "가나다라마바사\n" * 4_000)
@@ -379,12 +379,20 @@ async def test_a_file_that_left_stays_out_of_a_larger_window(chat: ClaudeChat) -
     ]
     for number, name in enumerate(("하나", "둘", "셋")):
         await chat.ask(f"{name} 파일이야", attachmentIds=files[number : number + 1])
+    await chat.regenerate("셋 파일이야")
+    assert "하나 시작" not in _whole(chat.requests[-1])
+    larger = len(chat.requests)
     await _set_model(context_window=1_000_000)
     await chat.ask("고마워")
+    await chat.ask("이어서 해 줘")
+    assert "하나 시작" in _whole(chat.requests[larger])
+    assert not rewritten(chat.requests[larger:])
+    smaller = len(chat.requests)
+    await _set_model(context_window=130_000)
+    await chat.ask("다시 작은 모델이야")
+    await chat.ask("고마워")
 
-    _unchanged(chat, besides=(4,))
-    assert "하나 시작" not in _whole(chat.requests[-1])
-    await chat.regenerate("고마워")
-    assert "하나 시작" not in _whole(chat.requests[-1])
+    assert "하나 시작" not in _whole(chat.requests[smaller])
+    assert not rewritten(chat.requests[smaller:]) and not misfit_thinking(chat.requests)
     await chat.edit("셋 파일이야", "셋은 됐어")
     assert "하나 시작" in _whole(chat.requests[-1])

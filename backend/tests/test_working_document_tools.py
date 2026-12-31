@@ -15,7 +15,12 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import runtime_agent_preparation
-from app.agent_runtime.document_tools import NO_WORKING_DOCUMENT
+from app.agent_runtime.document_tools import (
+    CONTINUED_RUN,
+    NO_WORKING_DOCUMENT,
+    NOT_ALONE,
+    DocumentTools,
+)
 from app.chat_recovery.identity import ATTACHMENT_LOADER
 from app.config import settings
 from app.guardrails.detectors import PACKS, detect
@@ -36,6 +41,11 @@ from tests.test_request_prefix_files import _results, _upload, _whole
 WORKING = {"propose_document_edit", "propose_word_conversion", "propose_document_conversion"}
 MARKDOWN, PAGE = ("note.md", "text/markdown"), ("page.html", "text/html")
 EDIT = {"alias": "doc1", "changes": [{"before": "초안", "value": "최종"}]}
+CALLS = {
+    "propose_document_edit": EDIT,
+    "propose_word_conversion": {"alias": "doc1"},
+    "propose_document_conversion": {"alias": "doc1", "target_format": "hwpx"},
+}
 
 
 @pytest.fixture
@@ -138,20 +148,68 @@ async def test_a_call_without_a_chosen_document_says_to_choose_one(
         await chat.protect(protection)
     note = await _document(chat, MARKDOWN, "# 초안\n")
     await chat.ask("읽어 줘", **await _choose(chat, note))
-    calls = {
-        "propose_document_edit": EDIT,
-        "propose_word_conversion": {"alias": "doc1"},
-        "propose_document_conversion": {"alias": "doc1", "target_format": "hwpx"},
-    }
-    for name, args in calls.items():
+    for name, args in CALLS.items():
         call = tool_use(name, args, f"toolu_{name}")
         chat.wire.script = [[THINKING, call], [THINKING, text("골라 주세요")]]
         await chat.ask(f"{name} 해 줘")
         assert NO_WORKING_DOCUMENT in _results(chat.requests[-1])[-1]
     _changed_once(chat, 0)
-    assert not detect(NO_WORKING_DOCUMENT, list(PACKS))
+    assert await _proposal(chat) is None
+
+
+async def _proposal(chat: ClaudeChat) -> object:
     place = f"/api/conversations/{chat.id}/working-document"
-    assert (await chat.client.get(place)).json()["document"]["proposal"] is None
+    document = (await chat.client.get(place)).json()["document"]
+    return document and document["proposal"]
+
+
+@pytest.mark.parametrize("said", [NO_WORKING_DOCUMENT, NOT_ALONE, CONTINUED_RUN])
+def test_what_a_refused_call_says_names_nobody(said: str) -> None:
+    assert not detect(said, list(PACKS))
+
+
+@pytest.mark.parametrize("other", ["upload", "document"])
+async def test_a_document_that_was_not_chosen_alone(chat: ClaudeChat, other: str) -> None:
+    note = await _document(chat, MARKDOWN, "# 초안\n임차료는 삼백만 원입니다\n")
+    more: dict[str, Any] = {}
+    chosen = await _choose(chat, note)
+    if other == "upload":
+        more["attachmentIds"] = [await _upload(chat, "plan.txt", "계획서")]
+    else:
+        page = await _document(chat, PAGE, "<p>참고</p>")
+        chosen["resourceContext"]["resources"].append(_named(page))
+    for name, args in CALLS.items():
+        call = tool_use(name, args, f"toolu_{name}")
+        chat.wire.script = [[THINKING, call], [THINKING, text("하나만 골라 주세요")]]
+        await chat.ask(f"{name} 해 줘", **chosen, **more)
+        assert NOT_ALONE in _results(chat.requests[-1])[-1]
+    assert await _proposal(chat) is None
+
+
+@pytest.mark.parametrize("way", ["approval", "regenerate"])
+async def test_a_run_that_goes_on_or_answers_again_changes_no_document(
+    chat: ClaudeChat, way: str
+) -> None:
+    note = await _document(chat, MARKDOWN, "# 초안\n임차료는 삼백만 원입니다\n")
+    await chat.ask_before("current_datetime")
+    edit = tool_use("propose_document_edit", EDIT, "toolu_edit")
+    if way == "approval":
+        time = tool_use("current_datetime", {}, "toolu_time")
+        chat.wire.script = [[THINKING, time, edit], [THINKING, text("다시 보내 주세요")]]
+        run = await chat.ask("초안을 최종으로 바꿔 줘", **await _choose(chat, note))
+        assert run.status == "interrupted"
+        await chat.resume({"type": "approve"})
+    else:
+        chat.wire.script = [[THINKING, text("무엇을 바꿀까요?")]]
+        await chat.ask("초안을 최종으로 바꿔 줘", **await _choose(chat, note))
+        chat.wire.script = [[THINKING, edit], [THINKING, text("다시 보내 주세요")]]
+        await chat.regenerate("초안을 최종으로 바꿔 줘")
+    assert CONTINUED_RUN in _results(chat.requests[-1])[-1]
+    assert await _proposal(chat) is None
+
+    chat.wire.script = [[THINKING, edit], [THINKING, text("제안했습니다")]]
+    await chat.ask("초안을 최종으로 바꿔 줘", **await _choose(chat, note))
+    assert "Draft staged for user review" in _results(chat.requests[-1])[-1]
 
 
 async def test_the_tools_stay_after_an_approval(chat: ClaudeChat) -> None:
@@ -171,8 +229,8 @@ async def test_the_tools_stay_when_another_worker_takes_the_run_over(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     note = await _document(chat, MARKDOWN, "# 초안\n")
-    await chat.ask("읽어 줘", **await _choose(chat, note))
-    lost = await chat.ask("고마워")
+    await chat.ask("안녕")
+    lost = await chat.ask("읽어 줘", **await _choose(chat, note))
     async with TestSession() as db:
         run = await db.get_one(ConversationRun, lost.id)
         run.status, run.is_active, run.owner_token = "running", True, uuid.uuid4()
@@ -192,7 +250,12 @@ async def test_the_tools_stay_when_another_worker_takes_the_run_over(
         run_id=lost.id,
     )
     assert start.await_args is not None
-    assert start.await_args.kwargs["cfg"].attachment_inputs.working_tools == WORKING
+    inputs = start.await_args.kwargs["cfg"].attachment_inputs
+    assert inputs.working_tools == WORKING
+    documents = DocumentTools(inputs)
+    documents.number(await chat.stored())
+    for tool in documents.working_tools():
+        assert await tool.ainvoke(CALLS[tool.name]) == CONTINUED_RUN
 
 
 async def test_a_branch_that_named_no_document_has_no_such_tools(chat: ClaudeChat) -> None:

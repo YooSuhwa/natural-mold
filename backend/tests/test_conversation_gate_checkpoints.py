@@ -15,6 +15,7 @@ from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
+from app.schemas.conversation_graph_input import LEFT_OUT_FILES_CHANNEL
 
 SENSITIVE = "checkpoint.fixture@example.invalid"
 
@@ -182,10 +183,14 @@ async def test_pending_legacy_tool_task_cannot_resume_on_a_text_turn() -> None:
 APPROVAL = "GuardedApprovalMiddleware.after_model"
 
 
-def _web_chat(run_id: Any) -> tuple[ProtectedCheckpointSaver, InMemorySaver, RunnableConfig]:
+def _web_chat(
+    run_id: Any, action: Any = "redact"
+) -> tuple[ProtectedCheckpointSaver, InMemorySaver, RunnableConfig]:
     """A run whose graph has neither the ``files`` channel nor an approval step."""
     store = InMemorySaver()
-    policy = GatePolicy(uuid4(), "enforce", prohibit_original=True, surface="web_chat")
+    policy = GatePolicy(
+        uuid4(), "enforce", action=action, prohibit_original=True, surface="web_chat"
+    )
     saver = ProtectedCheckpointSaver(store, policy, thread_id=str(uuid4()), run_id=run_id)
     saver.bind_graph(SimpleNamespace(nodes={"model"}, channels={"messages", "__start__"}))
     return saver, store, {"configurable": {"thread_id": saver.thread_id, "checkpoint_ns": ""}}
@@ -246,6 +251,84 @@ async def test_an_earlier_run_step_is_left_out_only_when_known_and_finished(
     assert read is not None
     assert node not in read.checkpoint["versions_seen"]
     assert trigger not in read.checkpoint["channel_versions"]
+
+
+MESSAGE, FILE = str(uuid4()), str(uuid4())
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+@pytest.mark.parametrize(
+    ("value", "accepted"),
+    [
+        ({}, True),
+        ({f"{MESSAGE}:{FILE}": [130_000, 0], f"{MESSAGE}:": "unread"}, True),
+        ({f"{MESSAGE}:": [130_000, 0], f"lc_run--{MESSAGE}:{FILE}": [8_000, 1_200]}, True),
+        ({f"{MESSAGE}:{FILE}": "unread"}, False),
+        ({f"{MESSAGE}:{FILE}": "space"}, False),
+        ({f"{MESSAGE}:": SENSITIVE}, False),
+        ({f"{MESSAGE}:{FILE}": [130_000]}, False),
+        ({f"{MESSAGE}:{FILE}": [130_000, SENSITIVE]}, False),
+        ({f"{MESSAGE}:{FILE}": [True, 0]}, False),
+        ({f"{MESSAGE}:{FILE}": [130_000, -1]}, False),
+        ({f"{MESSAGE}:{FILE}": [2**31, 0]}, False),
+        ({f"{MESSAGE}:{FILE}": {"why": "unread"}}, False),
+        ({f"{MESSAGE}:report.txt": [130_000, 0]}, False),
+        ({f"{SENSITIVE}:{FILE}": [130_000, 0]}, False),
+        ({f":{FILE}": [130_000, 0]}, False),
+        ({MESSAGE: "unread"}, False),
+        ({7: "unread"}, False),
+        ([f"{MESSAGE}:{FILE}"], False),
+        ({f"{MESSAGE}:{uuid4()}": [130_000, 0] for _ in range(513)}, False),
+    ],
+)
+async def test_only_the_places_of_files_are_kept_of_what_a_chat_leaves_out(
+    action: Any, value: Any, accepted: bool
+) -> None:
+    saver, store, config = _web_chat(str(uuid4()), action)
+    saver.bind_graph(SimpleNamespace(nodes={"model"}, channels={LEFT_OUT_FILES_CHANNEL}))
+    checkpoint = empty_checkpoint()
+    versions: ChannelVersions = {LEFT_OUT_FILES_CHANNEL: store.get_next_version(None, None)}
+    checkpoint["channel_versions"] = versions
+    checkpoint["channel_values"] = {LEFT_OUT_FILES_CHANNEL: value}
+    if not accepted:
+        with pytest.raises(GateRejected):
+            await saver.aput(config, checkpoint, {}, versions)
+        assert not store.storage and not store.blobs
+        return
+    stored = await saver.aput(config, checkpoint, {}, versions)
+    await saver.aput_writes(stored, [(LEFT_OUT_FILES_CHANNEL, value)], str(uuid4()))
+    read = await saver.aget_tuple(stored)
+    assert read and read.checkpoint["channel_values"] == {LEFT_OUT_FILES_CHANNEL: value}
+    assert [row[1:] for row in read.pending_writes or []] == [(LEFT_OUT_FILES_CHANNEL, value)]
+
+
+@pytest.mark.parametrize(
+    ("bound", "same_run", "kept"), [(True, False, True), (False, False, False), (False, True, None)]
+)
+async def test_places_of_files_are_dropped_with_the_step_that_reads_them(
+    bound: bool, same_run: bool, kept: bool | None
+) -> None:
+    run_id = str(uuid4())
+    saver, store, config = _web_chat(run_id)
+    if bound:
+        saver.bind_graph(SimpleNamespace(nodes={"model"}, channels={LEFT_OUT_FILES_CHANNEL}))
+    checkpoint = empty_checkpoint()
+    versions: ChannelVersions = {LEFT_OUT_FILES_CHANNEL: store.get_next_version(None, None)}
+    checkpoint["channel_versions"] = versions
+    checkpoint["channel_values"] = {LEFT_OUT_FILES_CHANNEL: {f"{MESSAGE}:{FILE}": [130_000, 0]}}
+    checkpoint["versions_seen"] = {"model": dict(versions)}
+    checkpoint["updated_channels"] = [LEFT_OUT_FILES_CHANNEL]
+    saved = cast(CheckpointMetadata, {"moldy_run_id": run_id if same_run else str(uuid4())})
+    exact = await store.aput(config, checkpoint, saved, versions)
+    await store.aput_writes(exact, [(LEFT_OUT_FILES_CHANNEL, {})], str(uuid4()))
+    if kept is None:
+        with pytest.raises(GateRejected):
+            await saver.aget_tuple(exact)
+        return
+    read = await saver.aget_tuple(exact)
+    assert read
+    assert (LEFT_OUT_FILES_CHANNEL in str(read.checkpoint)) is kept
+    assert bool(read.pending_writes) is kept
 
 
 async def test_sensitive_model_message_id_blocks_pending_write_even_in_redact_mode() -> None:
