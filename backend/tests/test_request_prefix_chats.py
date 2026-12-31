@@ -64,6 +64,11 @@ MEMORIES = {
 }
 
 
+def _working_runs() -> list[asyncio.Task[Any]]:
+    """A run looks for the next one after it has ended, and still reads the database then."""
+    return [task for task in asyncio.all_tasks() if task.get_name().startswith("conversation-run-")]
+
+
 @pytest.fixture
 async def chat(
     client: AsyncClient,
@@ -79,6 +84,9 @@ async def chat(
             await _save(db, memory)
         await db.commit()
         yield opened
+        async with asyncio.timeout(30):
+            while tasks := _working_runs():
+                await asyncio.wait(tasks)
 
 
 def _recalls(request: Request) -> list[str]:
