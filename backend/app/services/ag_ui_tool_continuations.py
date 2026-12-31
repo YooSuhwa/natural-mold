@@ -36,6 +36,7 @@ from app.services.ag_ui_tool_continuation_cache import (
     redaction_digest,
 )
 from app.services.chat.secrets import collect_conversation_secret_values
+from app.services.returned_turns import TeamCheck
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 
@@ -152,6 +153,7 @@ async def _predecessors(
     checkpoint_id: str | None,
     saver: BaseCheckpointSaver[Any],
     prefixes: dict[tuple[object, ...], tuple[ToolContinuation, ...]] | None,
+    team: TeamCheck,
 ) -> tuple[list[_Predecessor], tuple[ToolContinuation, ...]]:
     chain: list[_Predecessor] = []
     seen = {run.id}
@@ -159,7 +161,11 @@ async def _predecessors(
     thread = str(conversation.id)
     while current.source == "resume" and current.parent_run_id and current.interrupt_id:
         parent = await require_read_run(
-            db, conversation=conversation, context=context, run_id=current.parent_run_id
+            db,
+            conversation=conversation,
+            context=context,
+            run_id=current.parent_run_id,
+            team=team,
         )
         if (
             parent.id in seen
@@ -332,7 +338,10 @@ async def read_tool_continuations(
         return ()
     with db.no_autoflush:
         conversation = await require_private_conversation(db, conversation.id, context)
-        run = await require_read_run(db, conversation=conversation, context=context, run_id=run.id)
+        team = cache.team if cache else TeamCheck()
+        run = await require_read_run(
+            db, conversation=conversation, context=context, run_id=run.id, team=team
+        )
         if conversation.agent_lifecycle_state == "purged":
             return ()
         prefixes = cache.snapshot_prefixes if cache else None
@@ -344,7 +353,7 @@ async def read_tool_continuations(
                 conversation, context, db=db, without=withdrawn_by(run.metadata_json)
             )
             chain, pending = await _predecessors(
-                db, conversation, context, run, checkpoint_id, saver, prefixes
+                db, conversation, context, run, checkpoint_id, saver, prefixes, team
             )
         except AppError as error:
             if error.status not in (403, 404):
@@ -365,7 +374,7 @@ async def read_tool_continuations(
         if pending:
             for origin in chain:
                 await require_read_run(
-                    db, conversation=conversation, context=context, run_id=origin.run.id
+                    db, conversation=conversation, context=context, run_id=origin.run.id, team=team
                 )
                 if (
                     await load_child_visibility(db, conversation, context, origin.run.id)

@@ -361,10 +361,11 @@ async def load_snapshot_history(
     secret_values: Collection[str] = (),
     after_checkpoint: str | None = None,
     fork_point: str | None = None,
-    without: frozenset[UUID] = frozenset(),
+    without: frozenset[UUID] | None = None,
 ) -> SnapshotHistory:
     """The selected branch, or the one that a running fork writes from ``fork_point``.
-    ``without``: what the run that reads it leaves out (``app.team.withdrawn``)."""
+    ``without``: what the run that reads it leaves out (``app.team.withdrawn``) or the screen does
+    not show."""
     conversation = await require_private_conversation(db, conversation.id, context)
     if conversation.agent_lifecycle_state == "purged":
         from app.services.ag_ui_snapshot_retained import read_retained_snapshot_history

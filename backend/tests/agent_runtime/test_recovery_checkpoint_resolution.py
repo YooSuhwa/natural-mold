@@ -92,7 +92,7 @@ async def test_completed_effect_proof_requires_matching_call_in_committed_curren
         expected_fence = fence_for_run(run).with_config(cfg)
     head = await recovery.resolve_recovery_checkpoint(db, run, cfg)
     assert head == saver.aget_tuple.return_value.checkpoint["id"]
-    gate.assert_awaited_once_with(cfg.thread_id, cfg.org_context, db=db)
+    gate.assert_awaited_once_with(cfg.thread_id, cfg.org_context, db=db, goes_on=True)
     receipts.assert_awaited_once_with(
         db,
         run.id,

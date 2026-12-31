@@ -404,13 +404,13 @@ async def can_read_thread(
     public: bool = False,
     child: bool = False,
     active: RunFence | None = None,
-    without: frozenset[UUID] = frozenset(),
+    without: frozenset[UUID] | None = None,
 ) -> bool:
     """A public reader cannot establish a private participant's grants. ``without``: what the
     reader leaves out (``withdrawn``)."""
     teams = await context_teams(db, ctx, conversation_id)
-    if teams and (active or without):
-        teams = await _in_use(db, conversation_id, teams, without)
+    if teams and (active or without is not None):
+        teams = await _in_use(db, conversation_id, teams, without or frozenset())
     from app.team.sources import authorized
 
     if (public and teams) or not await authorized(
@@ -434,18 +434,26 @@ async def can_read_thread(
                 )
                 if not member:
                     return False
-            await check_context(db, ctx, team, consumer=member, active=active, without=without)
+            await check_context(
+                db, ctx, team, consumer=member, active=active, without=without or frozenset()
+            )
         return True
     except (ContractError, GateRejected, ExecutionProofError):
         return False
 
 
-async def require_derived_read(db: AsyncSession, row: Conversation) -> None:
+async def require_derived_read(
+    db: AsyncSession, row: Conversation, *, without: frozenset[UUID] | None = None
+) -> None:
+    """``without``: what the reader does not show (``returned_turns.shown_turns``)."""
     if row.memory_external_content_at is None:
         return
     from app.error_codes import conversation_not_found
 
     if not row.org_id or not await can_read_thread(
-        db, OrgContext(org_id=row.org_id, tenant_id=row.tenant_id, user_id=row.user_id), row.id
+        db,
+        OrgContext(org_id=row.org_id, tenant_id=row.tenant_id, user_id=row.user_id),
+        row.id,
+        without=without,
     ):
         raise conversation_not_found()

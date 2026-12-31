@@ -157,12 +157,14 @@ async def require_conversation_thread(
     ctx: TenantScoped,
     *,
     goes_on: bool = False,
-    without: frozenset[uuid.UUID] = frozenset(),
+    without: frozenset[uuid.UUID] | None = None,
 ) -> None:
-    """``goes_on``: the chat is taken further and none of it is shown or told here. What its agent
-    may still be told is settled when the run starts (``app.team.withdrawn``).
+    """``goes_on``: the chat is taken further, or its places are compared, and none of it is shown
+    or told here. What its agent may still be told is settled when the run starts
+    (``app.team.withdrawn``).
 
-    ``without``: what the run that is read left out, so nothing of it rests on that."""
+    ``without``: what the run that is read left out or the screen does not show, so nothing of
+    it rests on that."""
     row = await _owned_thread(db, thread_id, ctx)
     conversation_id = _thread_uuid(thread_id)
     if row is not None and row.org_id and row.user_id and conversation_id:
@@ -199,7 +201,7 @@ async def conversation_checkpointer[S](
     db: AsyncSession,
     saver: Callable[[], S] = default_saver,
     goes_on: bool = False,
-    without: frozenset[uuid.UUID] = frozenset(),
+    without: frozenset[uuid.UUID] | None = None,
 ) -> S:
     """The checkpointer for one conversation thread, after the company gate.
 
@@ -222,12 +224,13 @@ async def loaded_conversation_checkpointer[S](
     *,
     db: AsyncSession | None,
     saver: Callable[[], S] = default_saver,
-    without: frozenset[uuid.UUID] = frozenset(),
+    goes_on: bool = False,
+    without: frozenset[uuid.UUID] | None = None,
 ) -> S:
     """The same gate for callers holding the row; without a session the row is checked."""
     if db is not None:
         return await conversation_checkpointer(
-            str(conversation.id), ctx, db=db, saver=saver, without=without
+            str(conversation.id), ctx, db=db, saver=saver, goes_on=goes_on, without=without
         )
     require_row_scope((conversation.tenant_id, conversation.org_id, conversation.user_id), ctx)
     if conversation.memory_external_content_at is not None:

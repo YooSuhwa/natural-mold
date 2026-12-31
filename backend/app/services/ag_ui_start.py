@@ -59,6 +59,7 @@ from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_queue_payload import input_preview, string_content
 from app.services.conversation_run_queue_promotion import interrupt_active_for_input
+from app.services.returned_turns import end_unshown_wait
 from app.services.tool_connection_wait_open import connection_wait_requested, open_input_wait
 from app.services.tool_connection_wait_queue import is_held, supersede_retry_waits
 from app.tenancy.limits import Subject, UsageLimits
@@ -171,9 +172,10 @@ async def accept_start(
                 raise HTTPException(409, "The first message must match the recorded handoff")
         elif await load_run_binding(db, context, conversation.id, initial) is None:
             raise HTTPException(409, "The recorded first message must start this conversation")
-    if await conversation_run_service.get_latest_interrupted_run(
+    waiting = await conversation_run_service.get_latest_interrupted_run(
         db, conversation_id=conversation.id, context=context
-    ):
+    )
+    if waiting is not None and not await end_unshown_wait(db, context, waiting):
         raise HTTPException(409, "Resolve the pending approval before sending another input")
     agent_id = await chat_service.prepare_executable_conversation(
         db, conversation.id, context, commit_policy_snapshot=False

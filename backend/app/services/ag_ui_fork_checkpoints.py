@@ -235,6 +235,26 @@ async def regeneration_reference(
     return answer
 
 
+async def rests_on_left_out(
+    saver: Any,
+    *,
+    thread_id: str,
+    tenant_id: UUID,
+    checkpoint_id: str,
+    answer_id: str,
+    withdrawn: Marks,
+) -> bool:
+    """Whether the answer that a checkpoint keeps under ``answer_id`` may rest on what the chat
+    leaves out. One that is not there any more may."""
+    try:
+        messages = await _load_checkpoint_messages(saver, thread_id, tenant_id, checkpoint_id)
+    except HTTPException:
+        return True
+    at = next((n for n, message in enumerate(messages) if message.id == answer_id), 0)
+    closed, unclosed = left_out(messages, withdrawn)
+    return any(at in stretch for stretch in closed) or any(at >= start for start in unclosed)
+
+
 async def saved_answer(
     saver: Any, *, thread_id: str, tenant_id: UUID, checkpoint_id: str, answer_id: str
 ) -> AIMessage | None:

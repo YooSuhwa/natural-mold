@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Awaitable, Callable
 from itertools import pairwise
+from typing import Any
 from uuid import UUID, uuid5
 
 import pytest
@@ -64,6 +65,14 @@ async def _ask(chat: ClaudeChat, *questions: str) -> None:
     for question in questions:
         chat.wire.script = [_says(f"{question} 답")]
         assert (await chat.ask(question)).status == "completed"
+
+
+async def _stops(chat: ClaudeChat, run: Awaitable[Any], code: str, *, shown: str) -> None:
+    """The run ends with ``code``. The page is told ``shown``, which has it read the chat again."""
+    with pytest.raises(AssertionError, match=shown):
+        await run
+    with pytest.raises(AssertionError, match=code):
+        await chat.last_run()
 
 
 def _told(requests: list[Request], *words: str) -> list[int]:
@@ -232,8 +241,8 @@ async def test_an_approval_that_waited_when_the_team_was_turned_off_ends_only_it
     team.told([THINKING, tool_use("current_datetime", {}, "toolu_when")])
     assert (await chat.ask("시장 조사")).status == "interrupted"
     await _switch(False)
-    with pytest.raises(AssertionError, match="authority_revoked"):
-        await chat.resume({"type": "approve"})
+    approval = chat.resume({"type": "approve"})
+    await _stops(chat, approval, "authority_revoked", shown="SNAPSHOT_REQUIRED")
     await _ask(chat, "하나", "둘")
 
     assert team.times() == [0, 1, 0, 0]
@@ -269,9 +278,9 @@ async def test_an_approval_of_a_later_question_is_shown_and_answered(
     assert not rewritten(later) and not misfit_thinking(chat.requests)
 
 
-@pytest.mark.parametrize("step", [4, 5])
+@pytest.mark.parametrize(("step", "shown"), [(4, "authority_revoked"), (5, "SNAPSHOT_REQUIRED")])
 async def test_a_run_that_reads_when_the_team_is_turned_off_stops_and_the_next_goes_on(
-    team: TeamChat, step: int
+    team: TeamChat, step: int, shown: str
 ) -> None:
     chat = team.chat
     looks = [THINKING, tool_use("list_teammates", {}, "toolu_who")]
@@ -281,8 +290,7 @@ async def test_a_run_that_reads_when_the_team_is_turned_off_stops_and_the_next_g
         await _switch(False)
 
     chat.wire.meanwhile[step] = turned_off
-    with pytest.raises(AssertionError, match="authority_revoked"):
-        await chat.ask("시장 조사")
+    await _stops(chat, chat.ask("시장 조사"), "authority_revoked", shown=shown)
     await _ask(chat, "하나", "둘")
 
     later = team.asked[-2:]

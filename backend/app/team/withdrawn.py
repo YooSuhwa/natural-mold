@@ -9,7 +9,7 @@ starting alike and nothing comes back when the right does.
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import UUID, uuid5
@@ -21,7 +21,7 @@ from deepagents.middleware.summarization import (
 from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.config import get_config
-from sqlalchemy import select
+from sqlalchemy import Row, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.placed_context import branch, latest_question
@@ -35,6 +35,7 @@ from app.chat_recovery.fence import (
     current_run_fence,
     lock_run_fence,
     open_run_session,
+    withdrawn_by,
 )
 from app.models.conversation_run import ConversationRun
 from app.models.team import Message, Split, Task, Team
@@ -126,6 +127,44 @@ async def leave_out(fence: RunFence, run: ConversationRun, *, again: bool) -> Ru
     return fence
 
 
+async def unshown(
+    db: AsyncSession, ctx: OrgContext, team_ids: Collection[UUID]
+) -> dict[UUID, UUID | None]:
+    """What these teams of one chat said and the person may not read now, with the run that first
+    read it. ``None`` if that is unknown, so no answer of the chat is sure."""
+    from app.authz.execution_lock_cursor import ExecutionProofError
+    from app.conversation_gate.decisions import GateReason, GateRejected
+    from app.services.execution_contract.identity import ContractError
+    from app.team.context import authorize_conversations, unreadable
+
+    teams = list(await db.scalars(select(Team).where(Team.id.in_(team_ids)).order_by(Team.id)))
+    try:
+        await authorize_conversations(db, ctx, teams)
+        return {
+            one.id: await _first_reader(db, team, one)
+            for team in teams
+            for one in await unreadable(db, ctx, team)
+        }
+    except (ContractError, ExecutionProofError) as exc:
+        raise GateRejected(GateReason.STALE_POLICY) from exc
+
+
+async def _first_reader(db: AsyncSession, team: Team, found: Team | Message | Split) -> UUID | None:
+    """The run that first went on from ``found``, or from the work that did."""
+    from app.models.execution_contract import ExecutionRequest
+    from app.models.independent_chat_job import IndependentChatJob
+
+    if isinstance(found, Split):
+        return found.run_id
+    if isinstance(found, Message):
+        reader = await db.get_one(Task, found.recipient_id)
+        if reader.mode != "independent":
+            return found.consuming_run_id
+        if job := await db.get(IndependentChatJob, reader.delegation_id):
+            return job.parent_run_id
+    return (await db.get_one(ExecutionRequest, team.request_id)).root_run_id
+
+
 async def _shown_in(
     db: AsyncSession, ctx: OrgContext, team: Team, found: Team | Message | Split
 ) -> str | None:
@@ -168,6 +207,24 @@ async def _shown_in(
                 if uuid5(place, child.tool_call_id) == reader.delegation_id:
                     return child.tool_call_id
     return await run_first_answer(db, ctx, team.conversation_id, run_id) if run_id else None
+
+
+def told(runs: Collection[Row[Any]], item: UUID, first: UUID | None) -> set[UUID]:
+    """The runs of a chat that may rest on ``item``: the one that read it ``first`` and all later
+    ones that did not leave it out.
+
+    One that has shown nothing so far may still settle what it leaves out.
+    """
+    since = next((run.created_at for run in runs if run.id == first), None)
+    found = set()
+    for run in runs:
+        meta = run.metadata_json or {}
+        starts = run.is_active and not run.last_event_id and WITHDRAWN_KEY not in meta
+        if run.id != first and (starts or item in withdrawn_by(meta)):
+            continue
+        if since is None or since <= run.created_at:
+            found.add(run.id)
+    return found
 
 
 async def tainted_jobs(db: AsyncSession, withdrawn: frozenset[UUID]) -> set[UUID]:

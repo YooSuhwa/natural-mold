@@ -27,6 +27,7 @@ from app.conversation_gate.approval_ids import ApprovalIssuance
 from app.conversation_gate.snapshot import protect_snapshot, verified_display_run_ids
 from app.credentials import connection_requirements as requirements
 from app.error_codes import resume_not_found
+from app.exceptions import NotFoundError
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
 from app.models.tool_connection_wait import ACTIVE as ACTIVE_WAITS
@@ -38,6 +39,7 @@ from app.schemas.ag_ui_snapshot import (
     SnapshotQuotaStop,
     SnapshotTodo,
 )
+from app.schemas.conversation_graph_input import STEER_AUTHOR
 from app.services.ag_ui_history_pages import HistoryWindow
 from app.services.ag_ui_journal import read_completed_journal_pages
 from app.services.ag_ui_prepared_display import load_prepared_run_displays
@@ -71,6 +73,7 @@ from app.services.partial_model_output import (
     PARTIAL_STREAM_ERROR,
     read_partial_output,
 )
+from app.services.returned_turns import shown_turns
 from app.services.tool_connection_waits import snapshot_item, snapshot_waits
 from app.team.context import require_derived_read
 
@@ -408,9 +411,11 @@ async def load_ag_ui_snapshot(
         raise snapshot_required()
     with db.no_autoflush, projection_memo():
         conversation = await require_private_conversation(db, conversation.id, context)
-        await require_derived_read(db, conversation)
-        policy = await conversation_output_policy(db, conversation, context)
         continuations = ContinuationCache(snapshot_prefixes={})
+        access = await shown_turns(db, context, conversation.id, continuations.team)
+        without = None if conversation.agent_lifecycle_state == "purged" else access.unshown
+        await require_derived_read(db, conversation, without=without)
+        policy = await conversation_output_policy(db, conversation, context)
         target = (
             await resolve_read_target(
                 db, conversation, context, public_run_id, continuation_cache=continuations
@@ -444,6 +449,7 @@ async def load_ag_ui_snapshot(
             context,
             secret_values=secrets,
             after_checkpoint=after_checkpoint,
+            without=without,
         )
         entries = [
             (ref, message)
@@ -459,9 +465,6 @@ async def load_ag_ui_snapshot(
             [message["id"] for _, message in entries],
             run_id=requested,
         )
-        from app.services.returned_turns import returned_turns
-
-        access = await returned_turns(db, context, conversation.id)
         denied = access.denied
         retained_question_runs: set[UUID] = set()
         if denied:
@@ -476,7 +479,7 @@ async def load_ag_ui_snapshot(
                 or (
                     runs.message_runs[row["id"]] in access.questions
                     and row["role"] == "user"
-                    and not row.get("name")
+                    and row.get("name") in (None, STEER_AUTHOR)
                 )
             ]
             retained_question_runs = (
@@ -691,7 +694,7 @@ async def load_ag_ui_snapshot(
             key for key, owner in history.checkpoint_run_ids.items() if owner in accepted
         }
         leaf_allowed = (
-            not runs.independent and not denied
+            not runs.independent and not access.returned
         ) or history.checkpoint_id in known_checkpoints
         if active and not evidence[active.id].has_root_todos:
             owner = history.checkpoint_run_ids.get(history.checkpoint_id or "")
@@ -703,9 +706,9 @@ async def load_ag_ui_snapshot(
                 if same_run and history.source != "legacy" and leaf_allowed
                 else []
             )
-        elif not active and history.source != "legacy" and leaf_allowed:
+        elif not active and history.source != "legacy" and leaf_allowed and not denied:
             root_todos = list(history.todos)
-        if runs.independent or denied:
+        if runs.independent or access.returned:
             for link in merged.message_links:
                 if link.checkpoint_id not in known_checkpoints:
                     link.checkpoint_id = None
@@ -794,7 +797,10 @@ async def load_ag_ui_snapshot(
         async def verify_read_scope() -> dict[UUID, frozenset[tuple[str, str]]]:
             continuations.snapshot_prefixes = {}
             current = await require_private_conversation(db, conversation.id, context)
-            await require_derived_read(db, current)
+            try:
+                await require_derived_read(db, current, without=without)
+            except NotFoundError:
+                raise snapshot_required() from None
             if await collect_conversation_secret_values(db, current, context) != secrets:
                 raise snapshot_required()
             if current.active_branch_checkpoint_id != selection:
@@ -1033,6 +1039,6 @@ async def load_ag_ui_snapshot(
                     protected=protected,
                 )
             await restore_labels(db, context, conversation, snapshot, proven, secrets)
-        if access != await returned_turns(db, context, conversation.id):
+        if access != await shown_turns(db, context, conversation.id, continuations.team):
             raise snapshot_required()
         return snapshot

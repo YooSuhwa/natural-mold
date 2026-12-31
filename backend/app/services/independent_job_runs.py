@@ -256,20 +256,40 @@ async def describe_jobs(
     db: AsyncSession,
     jobs: Sequence[IndependentChatJob],
     context: OrgContext,
+    *,
+    screen: bool = False,
+    locked: bool = False,
 ) -> list[IndependentJobOut]:
+    """``screen``: without the title that an answer gave which the screen of the chat does not
+    show (``returned_turns.shown_turns``). ``locked``: the caller holds locks, so that cannot be
+    checked, and no title that an answer gave is told of a chat with a team."""
+    from app.services.returned_turns import has_team, shown_turns
+
     if not jobs:
         return []
     ranked = _ranked_job_runs(context, [job.id for job in jobs])
     rows = await db.execute(
         select(
-            ranked.c.job_id, ConversationRun, Conversation.agent_name_snapshot, Conversation.title
+            ranked.c.job_id,
+            ConversationRun,
+            Conversation.agent_name_snapshot,
+            Conversation.title,
+            has_team(IndependentChatJob.parent_conversation_id),
         )
+        .join(IndependentChatJob, IndependentChatJob.id == ranked.c.job_id)
         .join(ConversationRun, ConversationRun.id == ranked.c.run_id)
         .join(Conversation, Conversation.id == ConversationRun.conversation_id)
         .where(ranked.c.rank == 1)
         .execution_options(populate_existing=True, autoflush=False)
     )
-    by_job = {ident: (run, name, title) for ident, run, name, title in rows}
+    by_job, teams = {}, set()
+    for ident, run, name, title, in_team in rows:
+        by_job[ident] = (run, name, title)
+        if in_team:
+            teams.add(ident)
+    denied: set[UUID] = set()
+    for chat in {job.parent_conversation_id for job in jobs if screen and job.id in teams}:
+        denied |= (await shown_turns(db, context, chat)).denied
     from app.conversation_gate.metadata import VisibleTitles
 
     titles = await VisibleTitles.for_list(db, context)
@@ -287,7 +307,10 @@ async def describe_jobs(
         run, name, title = by_job[job.id]
         view = _job_view(job, run, name)
         view.model_name = models.get(job.child_agent_id)
-        if readable.get(job.id) == job.child_conversation_id:
+        told = job.parent_run_id not in denied and not (
+            locked and job.id in teams and job.origin == "agent"
+        )
+        if told and readable.get(job.id) == job.child_conversation_id:
             view.task_title = await titles.title(title)
         views.append(view)
     await titles.confirm(db, context)
@@ -298,15 +321,19 @@ async def describe_readable_jobs(
     db: AsyncSession,
     jobs: Sequence[IndependentChatJob],
     context: OrgContext,
+    *,
+    screen: bool = False,
 ) -> list[IndependentJobOut]:
     visible = await readable_job_conversations(db, context, job_ids=[job.id for job in jobs])
-    return await describe_jobs(db, [job for job in jobs if job.id in visible], context)
+    return await describe_jobs(
+        db, [job for job in jobs if job.id in visible], context, screen=screen
+    )
 
 
 async def describe_job(
-    db: AsyncSession, job: IndependentChatJob, context: OrgContext
+    db: AsyncSession, job: IndependentChatJob, context: OrgContext, *, locked: bool = False
 ) -> IndependentJobOut | None:
-    result = await describe_jobs(db, [job], context)
+    result = await describe_jobs(db, [job], context, screen=not locked, locked=locked)
     return result[0] if result else None
 
 

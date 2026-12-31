@@ -26,7 +26,9 @@ async def accepts_fork_handoff(
             )
             if owned.source not in {"edit", "regenerate"} or owned.status != "completed":
                 return False
-            saver = await loaded_conversation_checkpointer(conversation, context, db=db)
+            saver = await loaded_conversation_checkpointer(
+                conversation, context, db=db, goes_on=True
+            )
             saved = await run_checkpoint_for_steers(
                 conversation.id, owned.id, saver=saver, tenant_id=context.tenant_id
             )
