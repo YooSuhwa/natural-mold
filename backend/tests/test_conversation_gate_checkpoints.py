@@ -11,6 +11,7 @@ from langgraph.checkpoint.base import ChannelVersions, CheckpointMetadata, empty
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.types import TASKS, _DeltaSnapshot
 
+from app.agent_runtime.attachment_contract import MAX_DESCRIPTION_INPUT_CHARS
 from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -263,11 +264,14 @@ MESSAGE, FILE = str(uuid4()), str(uuid4())
         ({}, True),
         ({f"{MESSAGE}:{FILE}": [130_000, 0], f"{MESSAGE}:": "unread"}, True),
         ({f"{MESSAGE}:": [130_000, 0], f"lc_run--{MESSAGE}:{FILE}": [8_000, 1_200]}, True),
+        ({f"{MESSAGE}:{FILE}": [130_000, MAX_DESCRIPTION_INPUT_CHARS - 1]}, True),
+        ({f"{MESSAGE}:{FILE}": [130_000, MAX_DESCRIPTION_INPUT_CHARS]}, False),
         ({f"{MESSAGE}:{FILE}": "unread"}, False),
         ({f"{MESSAGE}:{FILE}": "space"}, False),
         ({f"{MESSAGE}:": SENSITIVE}, False),
         ({f"{MESSAGE}:{FILE}": [130_000]}, False),
         ({f"{MESSAGE}:{FILE}": [130_000, SENSITIVE]}, False),
+        ({f"{MESSAGE}:{FILE}": [130_000, 0, 0]}, False),
         ({f"{MESSAGE}:{FILE}": [True, 0]}, False),
         ({f"{MESSAGE}:{FILE}": [130_000, -1]}, False),
         ({f"{MESSAGE}:{FILE}": [2**31, 0]}, False),

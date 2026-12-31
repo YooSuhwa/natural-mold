@@ -23,7 +23,7 @@ LEFT_OUT_FILES_CHANNEL: Final = "moldy_left_out_files"
 no file ID for a lookup result. A lookup that failed is ``unread``. A place without room has the
 input limit of the model then and how many characters stay."""
 PRIVATE_STEER_CHANNELS: Final[frozenset[str]] = frozenset(
-    (STEER_RECEIPTS_CHANNEL, CHILD_RECEIPTS_CHANNEL)
+    (STEER_RECEIPTS_CHANNEL, CHILD_RECEIPTS_CHANNEL, LEFT_OUT_FILES_CHANNEL)
 )
 THINKING_PREFIX: Final = "moldy_thinking_prefix"
 

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.tools import BaseTool, tool
 from langgraph.errors import GraphBubbleUp
 
@@ -70,6 +71,7 @@ NO_DOCUMENT = "Document unavailable. Use only the excerpts already supplied."
 _NOT_READ = {
     "read_sheet": "Range unavailable. Use an exact sheet name and a range like A1:C120.",
     "render_page": "Page unavailable. Request a page within this PDF.",
+    "render_figure": "Figure unavailable.",
 }
 _UNREAD = "unread"
 _LOOKUPS_AT_ONCE = 4
@@ -289,8 +291,6 @@ def model_input_window(window: int | None, request: Any) -> int | None:
 
 def input_limit(window: int | None, request: Any) -> int | None:
     """Return remaining model capacity. Unknown capacity differs from an exhausted window."""
-    from langchain_core.messages.utils import count_tokens_approximately
-
     window = model_input_window(window, request)
     if window is None:
         return None
@@ -440,6 +440,13 @@ def _steady(room: int, step: int) -> int:
     while step > room > 0:
         step //= 2
     return max(room - room % step, 0) if step else max(room, 0)
+
+
+def _reserved(room: int, since: int, step: int) -> int:
+    """What files share of ``room``. They leave half a step for the messages that come after
+    them, and are cut again only when those of now, which take ``since``, have filled it."""
+    share = _steady(room + since - step // 2, step)
+    return share if step <= share <= room else _steady(room, step)
 
 
 def _fair_shares(sizes: Mapping[tuple[int, str], int], room: int) -> dict[tuple[int, str], int]:
@@ -868,11 +875,14 @@ class DocumentTools:
         step = whole // 10
         questions = asked_questions(request)
         at = {str(message.id or index): index for index, message in enumerate(request.messages)}
+        self.left = {
+            place: why for place, why in self.left.items() if place.rpartition(":")[0] in at
+        }
         kept = {
             (at[name], key): why[1]
             for place, why in self.left.items()
             for name, _, key in [place.rpartition(":")]
-            if not isinstance(why, str) and name in at
+            if not isinstance(why, str)
         }
         places = Places(
             frozenset(questions),
@@ -914,17 +924,17 @@ class DocumentTools:
                 state.units, -(-over // step) * step if step else over, newest, answered
             )
             if not leaving:
-                sizes = {
+                sizes = {unit.place: unit.cost for unit in state.units if unit.kind == "file"}
+                told = {
                     unit.place: unit.cost
                     for unit in state.units
-                    if unit.kind == "file"
-                    or (unit.kind == "described" and unit.place[0] > answered)
+                    if unit.kind == "described" and unit.place[0] > answered
                 }
-                told = {unit.place for unit in state.units if unit.kind == "described"}
-                others = sum(unit.cost for unit in state.units) - sum(sizes.values())
-                shares = _fair_shares(sizes, _steady(limit - others, step))
-                for place in told & shares.keys():
-                    if shares[place] >= sizes[place]:
+                shared = {**sizes, **told}
+                room = sum(shared.values()) - over
+                shares = _fair_shares(shared, _steady(room, step))
+                for place, size in told.items():
+                    if shares[place] >= size:
                         continue
                     if shares[place] < _SHORTEST_DESCRIPTION:
                         del shares[place]
@@ -933,6 +943,14 @@ class DocumentTools:
                     else:
                         places.cuts[place] = shares[place]
                         leave(place, shares[place])
+                room -= sum(shares[place] for place in told.keys() & shares.keys())
+                came = min((index for index, _ in sizes), default=0)
+                since = count_tokens_approximately(request.messages[came + 1 :]) + sum(
+                    unit.cost
+                    for unit in state.units
+                    if unit.place[0] > came and unit.place not in shared
+                )
+                shares |= _fair_shares(sizes, _reserved(room, since, step))
                 state = await walk(limit - sum(shares.values()), gone, shares)
                 break
             gone |= leaving
@@ -1262,7 +1280,8 @@ class DocumentTools:
         places: Places,
     ) -> None:
         """Repeat the lookups of earlier runs that this request shows. The chat keeps only their
-        names and arguments. One that fails twice is left at that, so its place changes once."""
+        names and arguments. One that fails twice is left at that, so its place changes once.
+        A worker that does not answer in time is not asked again."""
         repeated = []
         for index, message in enumerate(request.messages):
             key = result_file(message.content) if message.type == "tool" else None
@@ -1289,7 +1308,7 @@ class DocumentTools:
                     logger.warning(
                         "document lookup not repeated tool=%s error=%s", name, type(error).__name__
                     )
-                    return ""
+                    return error
 
         for again in (False, True):
             if again and repeated:
@@ -1297,13 +1316,13 @@ class DocumentTools:
             results = await asyncio.gather(*(look(*entry[2:]) for entry in repeated))
             failed = []
             for entry, found in zip(repeated, results, strict=True):
-                if isinstance(found, str):
-                    failed.append(entry)
-                else:
+                if isinstance(found, tuple):
                     self._keep(entry[1].content, entry[3], *found)
+                elif again or isinstance(found, TimeoutError | subprocess.TimeoutExpired):
+                    self.left[_place(entry[1], entry[0], "")] = _UNREAD
+                else:
+                    failed.append(entry)
             repeated = failed
-        for index, message, *_ in repeated:
-            self.left[_place(message, index, "")] = _UNREAD
 
     async def _restored(self, state: Delivery, original: Any, places: Places) -> Any:
         """A lookup result with its content back in place."""
@@ -1501,10 +1520,7 @@ class DocumentTools:
                 or self.inputs.supports_vision is not True
             ):
                 return "Figure unavailable."
-            try:
-                shown = await self.inputs.figure(file, number, list(_REGIONS).index(region))
-            except (ValueError, OSError, TimeoutError):
-                return "Figure unavailable."
+            shown = await self.inputs.figure(file, number, list(_REGIONS).index(region))
             return shown, None, label, True
         if (
             self.inputs.render is None

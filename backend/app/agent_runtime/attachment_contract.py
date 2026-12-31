@@ -13,6 +13,8 @@ ATTACHMENT_REFS_KEY = "moldy_attachments"
 
 MAX_IMAGES_PER_CALL = 8
 MAX_TEXT_CHARS = 50_000
+MAX_DESCRIPTION_INPUT_CHARS = 8200
+"""For one image. A description may have 8,000 characters, and its address goes in front."""
 
 
 _held: ContextVar[list[str] | None] = ContextVar("document_hold", default=None)

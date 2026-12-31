@@ -31,6 +31,7 @@ from langgraph.checkpoint.base import (
 from langgraph.checkpoint.serde.types import ERROR, INTERRUPT, RESUME, TASKS, _DeltaSnapshot
 from langgraph.types import Overwrite
 
+from app.agent_runtime.attachment_contract import MAX_DESCRIPTION_INPUT_CHARS
 from app.approvals.file_changes import ASKS, FILES, FileApprovalStep
 from app.approvals.step_names import APPROVAL_NODE, APPROVAL_NODES, HITL_SLOT
 from app.chat_recovery.fence import current_run_fence
@@ -160,6 +161,10 @@ def _checked_steer_receipt(value: Any, run_id: str | None) -> dict[str, Any]:
     }
 
 
+def _count(value: Any, end: int) -> bool:
+    return type(value) is int and 0 <= value < end
+
+
 async def _checked_left_out(policy: GatePolicy, value: Any) -> dict[str, str | list[int]]:
     if type(value) is not dict:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
@@ -172,7 +177,8 @@ async def _checked_left_out(policy: GatePolicy, value: Any) -> dict[str, str | l
         _require(
             (why == "unread" and not file)
             or (type(why) is list and len(why) == 2)
-            and all(type(number) is int and 0 <= number < 2**31 for number in why)
+            and _count(why[0], 2**31)
+            and _count(why[1], MAX_DESCRIPTION_INPUT_CHARS)
         )
         _require(await checked_saved_reference(policy, message, direction="ingress") == message)
         checked[place] = why

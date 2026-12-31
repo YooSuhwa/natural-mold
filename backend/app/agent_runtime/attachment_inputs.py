@@ -44,6 +44,9 @@ from app.agent_runtime.attachment_contract import (
     ATTACHMENT_REFS_KEY as ATTACHMENT_REFS_KEY,
 )
 from app.agent_runtime.attachment_contract import (
+    MAX_DESCRIPTION_INPUT_CHARS as MAX_DESCRIPTION_INPUT_CHARS,
+)
+from app.agent_runtime.attachment_contract import (
     MAX_IMAGES_PER_CALL as MAX_IMAGES_PER_CALL,
 )
 from app.agent_runtime.attachment_contract import (
@@ -82,8 +85,6 @@ logger = logging.getLogger(__name__)
 
 STEER_ATTACHMENT_PROJECTION = "moldy_steer_attachment_projection"
 FORK_APPEND_COUNT = "_moldy_attachment_append_count"
-MAX_DESCRIPTION_INPUT_CHARS = 8200
-"""For one image. A description may have 8,000 characters, and its address goes in front."""
 
 AttachmentForm = Literal[
     "image", "image_no_vision", "image_description", "text", "pdf", "document", "unsupported"

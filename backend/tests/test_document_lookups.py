@@ -208,7 +208,7 @@ async def test_a_picture_that_could_not_be_drawn_again_changes_its_place_once(tm
     assert PIXELS in (await chat.send(again=True))[2]
     chat.messages.append(AIMessage("답"))
     chat.ask("하나")
-    render.side_effect = TimeoutError()
+    render.side_effect = OSError("Document worker stopped")
     render.reset_mock()
     failed = await chat.send()
     assert failed[2] == LOOK_AGAIN and render.await_count == 2
@@ -232,7 +232,7 @@ async def test_lookups_that_fail_while_a_worker_restarts_are_repeated_once_more(
         looks.append(address)
         if address in failing:
             failing.remove(address)
-            raise TimeoutError
+            raise OSError("Document worker stopped")
         return f"CELL {address}"
 
     book = _pinned(tmp_path, "book.xlsx", SHEET, b"xlsx")
@@ -248,6 +248,30 @@ async def test_lookups_that_fail_while_a_worker_restarts_are_repeated_once_more(
     failing.extend(f"A{row}:B{row}" for row in range(3, 11))
     assert (await chat.send())[: len(before)] == before
     assert len(looks) == 18 and not chat.saved
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), subprocess.TimeoutExpired("node", 15)])
+async def test_a_worker_that_does_not_answer_in_time_is_not_asked_twice(
+    tmp_path, monkeypatch, error
+):
+    monkeypatch.setattr("app.config.settings.document_parse_formats", "xlsx")
+    book = _pinned(tmp_path, "book.xlsx", SHEET, b"xlsx")
+    sheet, figure = AsyncMock(return_value="CELL"), AsyncMock(return_value=PIXELS)
+    parse = AsyncMock(return_value="표")
+    chat = Chat(book, vision=True, parse=parse, sheet=sheet, figure=figure)
+    chat.ask("표를 봐 줘", _ref(book, "document"))
+    await chat.send()
+    await chat.look("read_sheet", sheet="1월", address="A1:B2")
+    await chat.look("render_figure", number=1)
+    chat.messages.append(AIMessage("답"))
+    chat.ask("고마워")
+    for worker in (sheet, figure):
+        worker.reset_mock()
+        worker.side_effect = error
+    sent = await chat.send()
+    assert sent[2] == sent[4] == LOOK_AGAIN
+    assert sheet.await_count == figure.await_count == 1
+    assert await chat.call("render_figure", number=1) == "Figure unavailable."
 
 
 async def test_pictures_are_not_drawn_again_once_the_chat_may_not_send_them(tmp_path, monkeypatch):
@@ -326,6 +350,27 @@ async def test_a_file_that_a_larger_model_does_not_take_either_is_tried_once(tmp
     assert (await chat.send(window=80_000))[: len(larger)] == larger
 
 
+async def test_the_places_of_summarized_messages_are_not_kept(tmp_path):
+    notes = [
+        _pinned(tmp_path, f"{n}.txt", "text/plain", f"NOTE-{n}\n{_lines(680)}".encode())
+        for n in range(4)
+    ]
+    chat = Chat(*notes)
+    for number, note in enumerate(notes):
+        chat.ask(f"{number}번째", _ref(note, "text"))
+        chat.messages[-1].id = f"question-{number}"
+        await chat.send(window=40_000)
+        chat.messages.append(AIMessage("답", id=f"answer-{number}"))
+    left = chat.saved[LEFT_OUT_FILES_CHANNEL]
+    assert set(left) == {f"question-{n}:{notes[n].id}" for n in range(3)}
+    chat.ask("고마워")
+    sent = await chat.send(window=40_000, request=[_summary(), *chat.messages[4:]])
+    assert "left out" in sent[1] and "NOTE-3" in sent[3]
+    assert chat.saved[LEFT_OUT_FILES_CHANNEL] == {
+        place: why for place, why in left.items() if place.startswith("question-2:")
+    }
+
+
 async def test_the_last_files_stay_through_questions_without_files(tmp_path):
     note = _pinned(tmp_path, "note.txt", "text/plain", b"NOTE\n" + _lines(4_000).encode())
     chat = Chat(note)
@@ -396,6 +441,47 @@ async def test_a_long_result_does_not_shorten_the_image_descriptions_that_were_s
         ToolMessage("가" * 60_000, tool_call_id="call"),
     ]
     assert (await chat.send(again=True))[:1] == first
+
+
+@pytest.mark.parametrize("window", [32_000, 64_000])
+@pytest.mark.parametrize("length", [500, 1_500, 8_000])
+@pytest.mark.parametrize("count", [1, 3])
+async def test_files_next_to_image_descriptions_are_cut_at_the_same_place_in_every_call(
+    tmp_path, window, length, count
+):
+    images = [_pinned(tmp_path, f"{n}.png", "image/png", _png((n + 1, 1))) for n in range(count)]
+    texts = [
+        _pinned(tmp_path, f"{n}.txt", "text/plain", f"{n}\n{_lines(1_000)}".encode())
+        for n in range(2)
+    ]
+    chat = Chat(*images, *texts, describe_image=AsyncMock(return_value="■" * length))
+    refs = [_ref(image, "image_description") for image in images]
+    chat.ask("비교해 줘", *refs, *[_ref(file, "text") for file in texts])
+
+    def answer(result: str) -> None:
+        ident = f"call-{len(chat.messages)}"
+        call = {"id": ident, "name": "search", "args": {}}
+        chat.messages.append(AIMessage("", tool_calls=[call]))
+        chat.messages.append(ToolMessage(result, tool_call_id=ident))
+
+    first = await chat.send(window=window)
+    assert first[0].count("가") > window * 0.1 and first[0].count("(partial)") == 2
+    for number in range(1, 5):
+        answer("결과 " * 60)
+        await chat.look("read_document", alias=f"doc{count + 1}", first=900, last=900 + number)
+        assert (await chat.send(again=True))[:1] == first
+    answer("결과 " * (window // 4))
+    later = await chat.send(again=True)
+    assert 0 < later[0].count("가") < first[0].count("가")
+    assert later[0].count("■") == first[0].count("■")
+
+
+async def test_a_file_gets_the_little_room_that_a_long_chat_leaves(tmp_path):
+    note = _pinned(tmp_path, "note.txt", "text/plain", _lines(1_000).encode())
+    chat = Chat(note)
+    chat.messages.append(AIMessage("답" * 33_000))
+    chat.ask("읽어 줘", _ref(note, "text"))
+    assert (await chat.send(window=16_000))[1].count("가") > 500
 
 
 async def test_image_descriptions_without_any_room_are_left_out(tmp_path):
