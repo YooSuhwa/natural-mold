@@ -270,6 +270,21 @@ async def test_a_question_refused_after_the_report_was_read_is_left_out(
     assert not any("시장 조사" in said for said in texts(team.asked[-1]))
 
 
+async def test_a_report_stays_when_the_model_refuses_a_later_question(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = team.chat
+    _refuses(monkeypatch)
+    team.told(_says("정리했습니다."))
+    await chat.ask("시장 조사")
+    chat.wire.script = [[text(REFUSED)], _says("셋입니다.")]
+    await chat.ask("다른 질문")
+    await chat.ask("다음 질문")
+
+    assert team.times() == [0, 1, 1, 1]
+    assert not misfit_thinking(chat.requests)
+
+
 async def test_the_chat_goes_on_after_the_request_with_a_report_failed(
     team: TeamChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:

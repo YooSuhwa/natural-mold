@@ -14,6 +14,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from app.agent_runtime.checkpoint_seed import CheckpointSeed
 from app.agent_runtime.delegated_child_checkpoint import (
     child_instruction_message_id,
+    saved_answers,
     saved_child_step,
 )
 from app.agent_runtime.lease_checkpoint_namespace import LeaseNamespaceAuthority
@@ -104,6 +105,13 @@ async def test_proof_uses_active_child_saver_and_answered_message(
             context, thread, run, "lookup-1", namespace, child_id=uuid4(), messages_by_id=ids
         )
         assert wrong_child == (proof[0], set())
+        tenant, mine = context.tenant_id, (namespace, "lookup-1")
+        assert await saved_answers(saver, thread, run, tenant, mine) == (
+            proof[0],
+            {"actual-model-output", "synthetic-guardrail"},
+        )
+        assert not await saved_answers(saver, thread, run, tenant, (namespace, "lookup-2"))
+        assert not await saved_answers(saver, thread, run, uuid4(), mine)
         mismatched = await saved_child_step(
             context,
             thread,

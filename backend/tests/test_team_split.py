@@ -6,6 +6,7 @@ from functools import wraps
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from sqlalchemy import select
 
 from app.agent_runtime.e2e_scripted_model import plain_tool_results
 from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
@@ -16,6 +17,8 @@ from app.models.agent import Agent
 from app.models.conversation_run import ConversationRun
 from app.models.model import Model
 from app.models.organization import Organization
+from app.models.team import Delivery, Message
+from app.services.conversation_run_state import transition_run
 from app.team.settings import TeamPolicy, save_policy
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
@@ -323,6 +326,33 @@ async def test_checkpoint_reader_never_waits_holding_the_run_lock(
     monkeypatch.setattr(saving, "checkpoint_messages", observe)
     await required_roundtrip(db, tmp_path, monkeypatch, False, None, "personal")
     assert observations == [False, False]
+
+
+@pytest.mark.parametrize("dynamic", [False, True], ids=["registered", "temporary"])
+@pytest.mark.parametrize("answer", ["kept", "thrown away"])
+async def test_a_run_that_ends_records_what_the_split_helper_read(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, answer, dynamic
+):
+    """The worker died between the answer of the helper and the record of what it had read."""
+    await required_roundtrip(db, tmp_path, monkeypatch, dynamic, None, "personal")
+    reply = (await db.scalars(select(Message).filter_by(kind="reply"))).one()
+    receipt = (await db.scalars(select(Delivery).filter_by(message_id=reply.id))).one()
+    run_id = reply.consuming_run_id
+    reply.state, reply.read_at, reply.consuming_checkpoint = "inflight", None, None
+    if answer == "thrown away":
+        reply.model_output_id = "another"
+    receipt.state, receipt.active = "dispatched", True
+    await db.commit()
+
+    run = await db.get_one(ConversationRun, run_id, populate_existing=True)
+    await transition_run(db, run, "completed")
+    await db.commit()
+
+    await db.refresh(reply)
+    if answer == "kept":
+        assert reply.state == "consumed" and reply.read_at and reply.consuming_checkpoint
+    else:
+        assert (reply.state, reply.consuming_run_id) == ("review", None)
 
 
 async def test_directory_and_glob_before_required_question(

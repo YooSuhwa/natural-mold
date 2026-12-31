@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
@@ -13,12 +14,14 @@ import pytest
 from langchain.agents import create_agent
 from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.tools import BaseTool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.model_provider_builders import create_chat_model
+from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool
 from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
@@ -67,6 +70,7 @@ class ParentChat:
     wire: ChatWire
     fence: RunFence
     saver: InMemorySaver = field(default_factory=InMemorySaver)
+    tools: list[BaseTool] = field(default_factory=lambda: tools(child=False))
 
     @property
     def requests(self) -> list[Request]:
@@ -87,7 +91,7 @@ class ParentChat:
         model = create_chat_model("anthropic", "claude-sonnet-5-5", "sk-ant-fixture", None)
         graph = create_agent(
             model,
-            tools=tools(child=False),
+            tools=self.tools,
             system_prompt="팀의 결과를 모아 답하세요.",
             middleware=[
                 EmptyContentRetryMiddleware(max_retries=1),
@@ -284,6 +288,26 @@ async def test_a_message_that_cannot_be_delivered_leaves_the_request_as_it_was(
     assert [_times(one, "둘째 보고") for one in chat.requests] == [0, 0]
 
 
+def _look() -> BaseTool:
+    async def look() -> str:
+        return "자료"
+
+    return RecoverySafeReadTool.from_function(coroutine=look, name="look", description="자료 보기")
+
+
+async def test_an_agent_that_lost_its_team_tools_gets_nothing_new(chat: ParentChat) -> None:
+    await chat.tell("report", "첫째 보고")
+    await chat.ask("시장 조사", [text("조사를 마쳤습니다.")])
+    waiting = await chat.tell("report", "둘째 보고")
+    chat.tools = [_look()]
+    await chat.ask("요약해 줘", [text("요약입니다.")])
+
+    assert [_times(one, "첫째 보고") for one in chat.requests] == [1, 1]
+    assert [_times(one, "둘째 보고") for one in chat.requests] == [0, 0]
+    await chat.db.refresh(waiting)
+    assert waiting.state == "next"
+
+
 @pytest.mark.parametrize("died", ["with the answer", "before it was saved", "after it was saved"])
 async def test_the_chat_goes_on_after_a_worker_died_with_a_message(
     chat: ParentChat, monkeypatch: pytest.MonkeyPatch, died: str
@@ -296,15 +320,16 @@ async def test_the_chat_goes_on_after_a_worker_died_with_a_message(
             await observe(*seen, **more)
         raise RuntimeError("the worker died")
 
+    chat.tools.append(_look())
     step = "confirm_saved" if died == "after it was saved" else "observe_output"
     monkeypatch.setattr(live, step, dies)
     with pytest.raises(RuntimeError, match="the worker died"):
-        await chat.ask("시장 조사", [text("조사를 마쳤습니다.")])
+        await chat.ask("시장 조사", [tool_use("look", {}, "toolu_look")])
     monkeypatch.setattr(live, "observe_output", observe)
     monkeypatch.setattr(live, "confirm_saved", confirm)
     await chat.taken_over()
     kept = died == "after it was saved"
-    chat.wire.script = [] if kept else [[THINKING, text("조사를 마쳤습니다.")]]
+    chat.wire.script = [[THINKING, text("조사를 마쳤습니다.")]]
     await chat.run(None)
     await chat.next_turn()
     await chat.ask("요약해 줘", [text("요약입니다.")])
@@ -312,23 +337,29 @@ async def test_the_chat_goes_on_after_a_worker_died_with_a_message(
     if kept:
         _kept(chat.requests)
     assert not misfit_thinking(chat.requests)
-    assert [_times(one, "첫째 보고") for one in chat.requests] == ([1, 1] if kept else [1, 0, 0])
+    assert [_times(one, "첫째 보고") for one in chat.requests] == ([1, 1, 1] if kept else [1, 0, 0])
     row = await chat.db.get_one(Message, report.id, populate_existing=True)
     assert row.state == ("consumed" if kept else "review") and bool(row.read_at) is kept
 
 
 async def test_a_chat_that_read_many_messages_asks_the_database_no_more(chat: ParentChat) -> None:
-    async def queries(reports: int) -> int:
+    async def queries(reports: int) -> Counter[str]:
         for at in range(reports):
             await chat.tell("report", f"보고 {at}", at % 2)
         await chat.ask("받아 줘", [text("받았습니다.")])
         with queue_resource_sql(chat.db) as asked:
             await chat.ask("요약해 줘", [text("요약입니다.")])
-        return len(asked)
+        return Counter(asked)
 
     few = await queries(2)
-    assert await queries(10) == few
+    many = await queries(10)
+    assert many.total() == few.total()
     assert sum(said.count('"report"') for said in texts(chat.requests[-1])) == 12
+
+    await chat.resumed()
+    more = await queries(0) - many
+    assert sum(said.count('"report"') for said in texts(chat.requests[-1])) == 12
+    assert max(more.values()) < 12, "the run that read them is looked up for every message"
 
 
 async def test_an_earlier_message_that_cannot_be_checked_now_stops_the_request(
