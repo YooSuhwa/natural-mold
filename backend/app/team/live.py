@@ -380,7 +380,6 @@ async def confirm_saved(fence: RunFence) -> None:
         if (
             not receipt
             or receipt.message_id not in {row.id for row in rows}
-            or {row.consuming_generation for row in rows} != {receipt.generation}
             or len({(row.model_output_id, row.model_event_id) for row in rows}) != 1
             or not rows[0].model_event_id
         ):

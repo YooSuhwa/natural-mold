@@ -85,9 +85,7 @@ def offer_tools(cfg: AgentConfig, existing: list[BaseTool], *, background: bool 
     """Whether the agent needs ``TeamModelMiddleware``: with the tools, which are added here, or
     only to keep what it read in an earlier run of its chat."""
     child = _offered.get() is cfg
-    earlier = cfg.run_path == "subagent" or (
-        cfg.run_path == "chat" and bool(cfg.subagents_config or cfg.async_subagents)
-    )
+    earlier = cfg.run_path == "chat" and bool(cfg.subagents_config or cfg.async_subagents)
     if not child:
         specs = cfg.subagents_config or ()
         if not background and not any(
