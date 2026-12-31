@@ -5,7 +5,6 @@ An instruction left over when a run ended starts one, and so does a goal that is
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 from unittest.mock import AsyncMock
@@ -23,6 +22,7 @@ from app.agent_runtime.moldy_refused_calls import (
     NOT_ASKED,
 )
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.model import Model
 from app.services import returned_turns
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
@@ -68,27 +68,21 @@ CALLS = {
 type Unasked = Callable[..., Awaitable[list[dict[str, Any]]]]
 
 
-async def settled(talk: Talk) -> ConversationRun:
-    """The newest run, once none works."""
-    query = select(ConversationRun).where(ConversationRun.conversation_id == talk.chat)
-    async with asyncio.timeout(30):
-        while True:
-            async with TestSession() as own:
-                runs = (await own.scalars(query.order_by(ConversationRun.created_at))).all()
-            if not any(run.is_active for run in runs):
-                return runs[-1]
-            await asyncio.sleep(0.02)
-
-
-async def left_over(talk: Talk, *answers: Blocks) -> list[dict[str, Any]]:
+async def left_over(
+    talk: Talk, *answers: Blocks, written_to: ConversationRun | None = None
+) -> list[dict[str, Any]]:
     """What the run of an instruction sends that was written too late for the last run."""
     sent = len(talk.wire.requests)
     talk.wire.answers += answers or (SAID,)
     before = await talk.last()
     async with TestSession() as own:
-        await _rollover(own, before, 1)
+        written = select(ConversationRunSteer.id).where(
+            ConversationRunSteer.conversation_id == talk.chat
+        )
+        number = len((await own.scalars(written)).all()) + 1
+        await _rollover(own, written_to or before, number)
     await dispatch_next_for_conversation(talk.chat)
-    run = await settled(talk)
+    run = await talk.settled()
     assert run.id != before.id and run.execution_contract_version is None
     assert run.status in ("completed", "interrupted"), run.error_code
     return talk.wire.requests[sent:]
@@ -108,7 +102,7 @@ async def goal(talk: Talk, *answers: Blocks) -> list[dict[str, Any]]:
     posted = await talk.client.post(f"/api/conversations/{talk.chat}/ag-ui/runs", json=body)
     assert posted.status_code == 200, posted.text
     await _goal_given_up()
-    run = await settled(talk)
+    run = await talk.settled()
     assert run.status == "completed", run.error_code
     talk.wire.answers = talk.wire.answers[: len(talk.wire.requests)]
     return talk.wire.requests[sent:]

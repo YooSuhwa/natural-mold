@@ -15,14 +15,17 @@ from app.chat_recovery.fence import RunFence
 from app.conversation_gate.policy import read_private_text_policy
 from app.database import tenant_session
 from app.exceptions import AppError, ConflictError
-from app.models import Agent, Conversation, ConversationRun
+from app.models import Agent, Conversation, ConversationRun, ConversationRunInput
 from app.models.audit_event import AuditEvent
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.login_session import LoginSession
 from app.models.moldy import MoldyContext, MoldyRequest, MoldySummary
 from app.models.moldy_access import AccessPreference, AccessSession, PrivateDraft
 from app.models.organization import Tenant
 from app.schemas.moldy import AccessPreviewRequest, AccessUpdate
 from app.services import moldy_access, moldy_drafts, moldy_sessions
+from app.services.moldy_access_run import KEY, live
+from app.services.moldy_context import pin_unasked_run
 from app.services.moldy_history import boundary_summary, reconcile, recorded
 from app.services.moldy_turn_skills import TURN_KEYS, earlier_turns
 from tests.authz.i06_rls_lab import RlsLab
@@ -309,3 +312,96 @@ async def test_a_recorded_excerpt_is_found_again_by_its_owner_only(
                 .values(payload={"version": version, "topic_refs": [], "cutoff": 4})
             )
         assert not await found(latest)
+
+
+async def test_a_run_that_nobody_asked_for_keeps_the_access_it_goes_on_under(
+    lab: RlsLab, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    ctx, peer = (actor(lab, lab.tenant_a).context for _ in range(2))
+    await _seed_task(lab, sessions, ctx)
+    moments = count(1)
+    async with tenant_session(ctx, maker=sessions) as db:
+        chat = (await db.scalars(sa.select(MoldyContext).where(MoldyContext.active))).one()
+        chat = chat.execution_conversation_id
+        asked = (
+            await db.scalars(
+                sa.select(ConversationRun).where(ConversationRun.conversation_id == chat)
+            )
+        ).one()
+        pref = (await db.scalars(sa.select(AccessPreference))).one()
+
+    def pinned(mode: str) -> dict:
+        return {KEY: {"preference": str(pref.id), "epoch": pref.read_epoch, "mode": mode}}
+
+    def ran(meta: dict | None = None) -> UUID:
+        run = uuid4()
+        with lab.admin.begin() as db:
+            db.execute(
+                sa.insert(ConversationRun).values(
+                    id=run,
+                    tenant_id=ctx.tenant_id,
+                    org_id=ctx.org_id,
+                    user_id=ctx.user_id,
+                    conversation_id=chat,
+                    agent_id=asked.agent_id,
+                    source="chat",
+                    run_source="CHAT",
+                    status="completed",
+                    created_at=asked.created_at + timedelta(minutes=next(moments)),
+                    execution_contract_version=1 if meta else None,
+                    metadata_json=meta,
+                )
+            )
+        return run
+
+    def written_to(run: UUID) -> UUID:
+        left = ran()
+        queued, number = uuid4(), next(moments)
+        with lab.admin.begin() as db:
+            db.execute(
+                sa.insert(ConversationRunInput).values(
+                    id=queued,
+                    conversation_id=chat,
+                    user_id=ctx.user_id,
+                    agent_id=asked.agent_id,
+                    client_request_id=str(uuid4()),
+                    source="steer",
+                    run_id=left,
+                    status="claimed",
+                    position=number,
+                    input_payload={},
+                )
+            )
+            db.execute(
+                sa.insert(ConversationRunSteer).values(
+                    id=uuid4(),
+                    tenant_id=ctx.tenant_id,
+                    org_id=ctx.org_id,
+                    user_id=ctx.user_id,
+                    conversation_id=chat,
+                    run_id=run,
+                    client_request_id=uuid4(),
+                    sequence=number,
+                    text="추가 조사",
+                    status="queued",
+                    queued_input_id=queued,
+                )
+            )
+        return left
+
+    async def mode_of(run: UUID, reader=ctx) -> str | None:
+        async with tenant_session(reader, maker=sessions) as db:
+            await pin_unasked_run(db, reader, run)
+            await db.commit()
+        async with tenant_session(ctx, maker=sessions) as db:
+            row = await db.get_one(ConversationRun, run)
+            return (await live(db, ctx, row)).mode if row.metadata_json else None
+
+    question = ran(pinned("read_only"))
+    newer = ran(pinned("standard"))
+    assert await mode_of(written_to(question)) == "read_only"
+    assert await mode_of(written_to(newer)) == await mode_of(ran()) == "standard"
+    ran(pinned("read_only"))
+    ran({**pinned("standard"), "moldy_result_notice": str(uuid4())})
+    assert await mode_of(ran()) == "read_only"
+    assert await mode_of(ran(), peer) is None

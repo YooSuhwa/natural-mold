@@ -12,16 +12,17 @@ from dataclasses import replace
 from typing import Any, Final
 
 from langchain.agents.middleware import AgentMiddleware
-from langchain.agents.middleware.types import ModelRequest, ModelResponse
+from langchain.agents.middleware.types import ModelRequest, ModelResponse, ToolCallRequest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
 from langchain_core.runnables.config import ensure_config, get_async_callback_manager_for_config
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
+from langgraph.types import Command
 
-from app.agent_runtime.moldy_access import READ_ONLY, read_only
+from app.agent_runtime.moldy_access import READ_ONLY, denial, read_only
 from app.agent_runtime.moldy_proposals import NAME as PROPOSE
 from app.agent_runtime.write_failure import NOT_STARTED_NOTICE, WriteFailureText
-from app.approvals.moldy_access import DRAFT
+from app.approvals.moldy_access import DRAFT, reviewed_read
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.runtime_ids import new_model_call_id
 
@@ -153,6 +154,22 @@ async def refused(
     return refusal(call, content)
 
 
+def beyond_reads() -> Callable[[ToolCall, BaseTool | None], Awaitable[ToolMessage | None]]:
+    """What answers the calls of one reply that a read-only main chat does not make. The access
+    is looked up once, when the reply has such a call."""
+    limited: bool | None = None
+
+    async def answer(call: ToolCall, tool: BaseTool | None) -> ToolMessage | None:
+        nonlocal limited
+        if tool is not None and reviewed_read(tool):
+            return None
+        if limited is None:
+            limited = await read_only()
+        return refusal(call, READ_ONLY) if limited else None
+
+    return answer
+
+
 class _NotStarted(Exception):
     def __str__(self) -> str:
         return WriteFailureText.from_error(NOT_STARTED_NOTICE, "not_started")
@@ -201,8 +218,21 @@ class RefusedCalls(AgentMiddleware):
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelResponse:
         tools = {tool.name: tool for tool in request.tools if isinstance(tool, BaseTool)}
+        limited = beyond_reads()
 
         async def refuse(call: ToolCall) -> ToolMessage | None:
-            return await refused(call, tools.get(call["name"]), saves=self.saves)
+            tool = tools.get(call["name"])
+            return await limited(call, tool) or await refused(call, tool, saves=self.saves)
 
         return await answer_refused(await handler(request), refuse)
+
+    async def awrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
+    ) -> ToolMessage | Command[Any]:
+        """The access may have changed since the reply. A run with an owner is checked again by
+        what records its calls."""
+        if current_run_fence() is None and (denied := await denial(request)):
+            return denied
+        return await handler(request)

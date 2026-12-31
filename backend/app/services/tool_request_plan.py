@@ -22,7 +22,7 @@ UNPLANNED: Final = "unplanned"
 CONTINUES: Final = "continues_a_request"
 MAIN_VIEW: Final = "moldy_main_view_v1"
 """A run of the main chat that is told of the main chat's tools and may use none of them."""
-RESUMED: Final = ("basic_tools_v2", CONTINUES, "skill_policy_mode", MAIN_VIEW)
+RESUMED: Final = ("basic_tools_v2", CONTINUES, "skill_policy_mode")
 """What a run that carries the person's answer keeps of the run that asked."""
 
 
@@ -90,10 +90,6 @@ async def continue_request(
     else:
         zone = _zone(last)
     metadata = {**(run.metadata_json or {}), CONTINUES: True}
-    if metadata.get("moldy_platform_read") and any(
-        (last or {}).get(key) is True for key in ("moldy_main_tools_v1", MAIN_VIEW)
-    ):
-        metadata[MAIN_VIEW] = True
     if "enforce" in (today, (last or {}).get("skill_policy_mode")):
         metadata["skill_policy_mode"] = UNPLANNED
     if zone and settings.basic_tools_v2:

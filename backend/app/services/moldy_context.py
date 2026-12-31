@@ -276,6 +276,30 @@ async def _notice_access(db: AsyncSession, context: OrgContext) -> dict[str, dic
     return {moldy_access_run.KEY: bound.model_dump(mode="json")}
 
 
+async def pin_unasked_run(db: AsyncSession, context: OrgContext, run_id: UUID) -> None:
+    """Hold a run of the main chat that no question started to the access it goes on under.
+
+    It is told of the main chat's tools like the runs before it. This is decided when the run
+    starts, so one that was made before the update is held too.
+    """
+    from app.authz.conversation_run_scope import private_run_predicate
+    from app.services.moldy_access_run import KEY, ceiling, continued
+    from app.services.tool_request_plan import MAIN_VIEW
+
+    run = await db.scalar(
+        select(ConversationRun).where(private_run_predicate(context), ConversationRun.id == run_id)
+    )
+    if run is None or not await is_main_execution(db, context, run.conversation_id):
+        return
+    access = {}
+    if ceiling(run).preference is None:
+        if bound := await continued(db, run):
+            access = {KEY: bound.model_dump(mode="json")}
+        else:
+            access = await _notice_access(db, context)
+    run.metadata_json = {**(run.metadata_json or {}), **access, MAIN_VIEW: True}
+
+
 async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
     from app.agent_runtime.moldy_platform import NAME
     from app.services.returned_turns import returned_turns

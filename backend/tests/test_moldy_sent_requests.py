@@ -121,13 +121,20 @@ class Talk:
         names = ("main_conversation_id", "main_generation", "context_revision", "checkpoint_id")
         return {name: home.get(name, self.address.get(name)) for name in names}
 
-    async def last(self) -> ConversationRun:
+    async def settled(self) -> ConversationRun:
+        """The newest run, once none works. One that ends may still start the next."""
         registry = conversation_run_worker.get_run_task_registry()
-        tasks = [registry.get(run_id) for run_id in registry.active_run_ids()]
-        await asyncio.gather(*(task for task in tasks if task is not None))
         query = select(ConversationRun).where(ConversationRun.conversation_id == self.chat)
-        async with TestSession() as own:
-            run = (await own.scalars(query.order_by(ConversationRun.created_at))).all()[-1]
+        async with asyncio.timeout(30):
+            while True:
+                async with TestSession() as own:
+                    runs = (await own.scalars(query.order_by(ConversationRun.created_at))).all()
+                if not any(run.is_active for run in runs) and not registry.active_run_ids():
+                    return runs[-1]
+                await asyncio.sleep(0.02)
+
+    async def last(self) -> ConversationRun:
+        run = await self.settled()
         assert run.status in self.ends, (run.status, run.error_code)
         assert run.llm_path == ("lease" if self.path == "prepared" else "ordinary")
         return run
@@ -223,8 +230,8 @@ class Talk:
         self.address = {**self.address, **opened.json()}
         self.chat = UUID(self.address["execution_conversation_id"])
 
-    async def result(self, *answers: Blocks) -> list[dict[str, Any]]:
-        """Give away a task, and deliver its result to this chat."""
+    async def give_away(self) -> None:
+        """Start a task that works outside of this chat."""
         async with TestSession() as own:
             query = select(ConversationRun).where(ConversationRun.conversation_id == self.chat)
             asked = (await own.scalars(query.order_by(ConversationRun.created_at))).all()[-1]
@@ -237,6 +244,13 @@ class Talk:
         }
         started = await self.client.post(WORK, json=work)
         assert started.is_success, started.text
+
+    async def result(self, *answers: Blocks) -> list[dict[str, Any]]:
+        """Deliver the result of a task to this chat, and give one away first if none was."""
+        async with TestSession() as own:
+            given = await own.scalar(select(IndependentChatJob.id))
+        if given is None:
+            await self.give_away()
         async with TestSession() as own:
             job = (await own.scalars(select(IndependentChatJob))).one()
             child = await own.get_one(ConversationRun, job.child_run_id)

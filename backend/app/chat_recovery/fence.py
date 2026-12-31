@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
-from app.authz.conversation_run_scope import owned_run_predicate
+from app.authz.conversation_run_scope import owned_run_predicate, private_run_predicate
 from app.authz.execution_pins import CredentialPin
 from app.authz.org_context import OrgContext
 from app.database import async_session, tenant_session
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from app.agent_runtime.moldy_platform import Boundary
     from app.agent_runtime.runtime_config import AgentConfig
 
+logger = logging.getLogger(__name__)
 
 APPROVAL_STEP_KEY = "approval_step_v1"
 """Run metadata: a run split with team members asked on the ``GuardedApprovalMiddleware``
@@ -193,6 +195,7 @@ def _view_without_owner(run: ConversationRun) -> RunFence | None:
         OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id),
         run.conversation_id,
         main_view=run.agent_id,
+        main_access=True,
         return_sources=None if sources is None else tuple(sources),
     )
 
@@ -614,6 +617,21 @@ async def main_read_only(
     if run.id != fence.run_id or run.conversation_id != fence.conversation_id:
         raise ExecutionPermissionChanged("Conversation changed during execution")
     return (await live(db, fence.tenant, run, lock=lock)).mode == "read_only"
+
+
+async def view_read_only(view: RunFence) -> bool:
+    """``main_read_only`` for a run without an owner. What cannot be told is read-only."""
+    try:
+        async with open_run_session(view) as db:
+            run = await db.scalar(
+                select(ConversationRun).where(
+                    private_run_predicate(view.tenant), ConversationRun.id == view.run_id
+                )
+            )
+            return run is None or await main_read_only(db, view, run)
+    except Exception:
+        logger.warning("main chat access cannot be told run_id=%s", view.run_id, exc_info=True)
+        return True
 
 
 async def current_instructions(fence: RunFence) -> list[str]:

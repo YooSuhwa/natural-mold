@@ -18,6 +18,7 @@ from app.agent_runtime.moldy_refused_calls import (
     GOAL_TURN,
     GOAL_TURN_OFFLINE,
     answer_refused,
+    beyond_reads,
     refusal,
     shown_reason,
 )
@@ -118,12 +119,13 @@ class GoalRunMiddleware(RootContextMiddleware):
         if not self.automatic:
             return response
         tools = {tool.name: tool for tool in request.tools if isinstance(tool, BaseTool)}
+        limited = beyond_reads()
 
         async def refuse(call: ToolCall) -> ToolMessage | None:
             tool = tools.get(call["name"])
             if self._allowed(tool, call):
                 return None
-            return refusal(call, shown_reason(tool) or self._denied)
+            return await limited(call, tool) or refusal(call, shown_reason(tool) or self._denied)
 
         return await answer_refused(response, refuse)
 
