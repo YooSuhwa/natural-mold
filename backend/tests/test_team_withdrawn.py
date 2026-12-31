@@ -28,6 +28,8 @@ from app.chat_recovery.fence import (
     run_fence_scope,
     visible_main_messages,
 )
+from app.config import settings
+from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs.sources import SUBAGENT_RESULT
 from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
@@ -35,7 +37,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.organization import Organization
-from app.models.team import Split, Task
+from app.models.team import Split, Task, Team
 from app.services.ag_ui_queue_branch import pin_selected_queue_head
 from app.services.conversation_goal_interrupts import waiting_goal_input_reason
 from app.services.conversation_pending_interrupts import _checkpoint_interrupts
@@ -56,7 +58,7 @@ from app.team.independent import join_job
 from app.team.live import restore_chat_inputs
 from app.team.messages import TeamSession, send
 from app.team.settings import TeamPolicy, save_policy
-from app.team.withdrawn import Mark, leave_out, left_out
+from app.team.withdrawn import Mark, leave_out, left_out, unshown
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
 from tests.test_async_tasks import OWNER, _parent_run, _run, _start, messaging_parent
@@ -138,6 +140,44 @@ async def _answered_job(db, monkeypatch):
     answer.consuming_checkpoint = "worker-confirmed"
     await db.commit()
     return run, parent_fence, job, answer
+
+
+async def _reports(db, run, answer):
+    """The background job then writes to the agent, which reads it."""
+    team = await db.get_one(Team, answer.team_id)
+    root = (await db.scalars(select(Task).filter_by(team_id=team.id, mode="root"))).one()
+    member = answer.recipient_id
+    fence = fence_for_run(await _run(db, answer.consuming_run_id))
+    session = TeamSession(team.id, member, fence, {member: Pins(OWNER), root.id: Pins(OWNER)})
+    report = await send(db, session, "report", "report", "중간 보고", to=root.id)
+    report.read_at, report.state = await clock(db), "consumed"
+    report.consuming_run_id, report.consuming_checkpoint = run.id, "root-confirmed"
+    report.model_output_id = "read-the-report"
+    await db.commit()
+    return report
+
+
+async def test_a_report_stays_when_a_question_comes_while_its_sender_reads_an_answer(
+    db, monkeypatch
+) -> None:
+    run, fence, _, answer = await _answered_job(db, monkeypatch)
+    report = await _reports(db, run, answer)
+    read = answer.read_at, answer.consuming_checkpoint
+    answer.state, answer.read_at, answer.consuming_checkpoint = "inflight", None, None
+    await db.commit()
+    with pytest.raises(ExecutionAuthorityUnavailable):
+        await leave_out(fence, run, again=False)
+    with pytest.raises(GateRejected) as unknown:
+        await unshown(db, OWNER, [answer.team_id])
+    assert unknown.value.status == 503
+    answer.state, (answer.read_at, answer.consuming_checkpoint) = "consumed", read
+    await db.commit()
+    assert await leave_out(fence, run, again=False) == fence
+    assert "team_withdrawn_v1" not in ((await _run(db, run.id)).metadata_json or {})
+    assert await unshown(db, OWNER, [answer.team_id]) == {}
+
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
+    assert report.id in (await leave_out(fence, run, again=False)).withdrawn
 
 
 async def test_the_result_of_a_background_job_that_read_it_is_left_out(db, monkeypatch) -> None:

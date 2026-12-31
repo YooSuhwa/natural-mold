@@ -37,7 +37,7 @@ def dependencies(
         if row.recipient_id != sender or not row.consuming_run_id:
             continue
         if (row.read_at is None or not row.consuming_checkpoint) and row.id not in batch:
-            raise deny()
+            raise deny(held=row.state == "inflight")
         wanted.add(row.id)
     return wanted
 
