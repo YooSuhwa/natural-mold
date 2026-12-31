@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, Final
 from uuid import UUID
 
@@ -19,8 +20,28 @@ from app.conversation_gate.publication_children import CHILD_ID
 from app.conversation_gate.stream_text import checked_message_text
 from app.schemas.chat_resource_context import FrozenChatResourceContext
 
-type ServerIds = Mapping[str, ServerIds | Callable[[object], bool]]
-"""Where only the server writes an id: a rule for its form, or a mapping that leads to it."""
+
+@dataclass(frozen=True, slots=True)
+class Informs:
+    """A part that only informs the person. What cannot be shown of it is left out, and the
+    rest goes on. ``read`` gives the text to check, or ``None`` for a value of another form."""
+
+    read: Callable[[str], str | None] = str
+
+    async def shown(self, policy: GatePolicy, value: object, direction: Direction) -> bool:
+        text = self.read(value) if isinstance(value, str) else None
+        if text is None:
+            return value is None
+        try:
+            return await checked_message_text(policy, text, direction=direction) == text
+        except GateRejected as refused:
+            if refused.reason is not GateReason.POLICY_BLOCKED:
+                raise
+            return False
+
+
+type ServerIds = Mapping[str, ServerIds | Informs | Callable[[object], bool]]
+"""Where only the server writes a value: a rule for its form, or a mapping that leads to it."""
 
 NO_IDS: Final[ServerIds] = {}
 
@@ -52,6 +73,10 @@ async def checked_json(
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             await inspect_text(policy, key, identifier="runtime", direction=direction)
             slot = ids.get(key, NO_IDS)
+            if isinstance(slot, Informs):
+                if await slot.shown(policy, item, direction):
+                    result[key] = item
+                continue
             if callable(slot):
                 if slot(item):
                     result[key] = item
@@ -180,11 +205,10 @@ async def checked_web_channel(policy: GatePolicy, key: str, value: Any, names: s
                 or not re.fullmatch("[0-9a-f]{32}", item.id)
             ):
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-            items.append(
-                Interrupt(
-                    value=await checked_json(policy, item.value, direction="egress"), id=item.id
-                )
+            shown = await checked_json(
+                policy, item.value, direction="egress", ids=card_values(item.value)
             )
+            items.append(Interrupt(value=shown, id=item.id))
         return items
     if key == RESUME and isinstance(value, list):
         return await checked_json(policy, value, direction="ingress")
@@ -212,15 +236,38 @@ def _shown(value: str) -> bool:
     return True
 
 
+_SCOPES: Final = re.compile(r"[A-Za-z0-9._:/-]{1,256}(?: [A-Za-z0-9._:/-]{1,256}){0,63}")
+
+
+def _is_origin(value: object) -> bool:
+    """Where an approved call goes. A path, a query or an account is no part of it."""
+    from app.tool_gateway.approval_targets import public_destination
+
+    return isinstance(value, str) and public_destination(value) == value and _shown(value)
+
+
+def _scope_text(value: str) -> str | None:
+    """A permission can be named by an address, which is no address of the person's."""
+    return re.sub("https?://", "", value) if _SCOPES.fullmatch(value) else None
+
+
+_SCOPE: Final = Informs(_scope_text)
+_APPROVAL: Final[ServerIds] = {
+    "action_requests": {"destination": _is_origin, "account_label": Informs()}
+}
 _CONNECTION_IDS: Final[ServerIds] = {
     "auth_request_id": is_graph_interrupt_id,
     "items": {
         "resource_id": _is_record_id,
         "credential_id": _is_record_id,
-        "connect": {"profile_id": _is_record_id},
+        "connect": {"profile_id": _is_record_id, "scope": _SCOPE},
         "connection": {
             "resource": {"id": _is_record_id},
-            "connect": {"credential_id": _is_record_id, "profile_id": _is_record_id},
+            "connect": {
+                "credential_id": _is_record_id,
+                "profile_id": _is_record_id,
+                "scope": _SCOPE,
+            },
         },
     },
 }
@@ -235,10 +282,11 @@ _CONNECTION_PROBLEM: Final[ServerIds] = {
 }
 
 
-def connection_ids(request: object) -> ServerIds:
-    """A hash or random id can look like a phone number, and a card cannot act on a masked one."""
+def card_values(request: object) -> ServerIds:
+    """What the server wrote on a card. A hash or random id can look like a phone number, and a
+    card cannot act on a masked one."""
     asks = isinstance(request, Mapping) and request.get("type") == "auth_required"
-    return _CONNECTION_IDS if asks else NO_IDS
+    return _CONNECTION_IDS if asks else _APPROVAL
 
 
 async def checked_connection_problem(policy: GatePolicy, artifact: object) -> Any:
@@ -278,7 +326,7 @@ async def checked_interrupt(policy: GatePolicy, raw: Any) -> dict[str, Any]:
     asked = (data.get("metadata") or {}).get("moldy")
     ids: ServerIds = {
         "subagentRunId": _is_child_id,
-        "metadata": {"moldy": connection_ids(asked)},
+        "metadata": {"moldy": card_values(asked)},
     }
     checked = await checked_json(policy, data, direction="egress", ids=ids)
     if fixed_dialect:
