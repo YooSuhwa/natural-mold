@@ -18,6 +18,7 @@ from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.authz.org_context import OrgContext
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.chat_recovery import fence
+from app.conversation_reference.lineage import KEY as REFERENCES
 from app.database import tenant_session
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import Conversation
@@ -28,11 +29,12 @@ from app.services.ag_ui_fork_branch import FORK_SELECTION_KEY
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_state import transition_run
 from app.services.conversation_run_transitions import _transition
+from app.services.returned_turns import shown_turns
 from app.team.context import can_read_thread, require_current_context
 from app.team.live import TeamModelMiddleware
 from app.team.messages import send
 from app.team.settings import TeamPolicy, read_policy, save_policy
-from app.team.withdrawn import ask_without, leave_out
+from app.team.withdrawn import ask_without, leave_out, tainted_work
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.integration.test_execution_contract import engines as engines
 from tests.integration.test_execution_contract import isolated_urls as isolated_urls
@@ -193,7 +195,20 @@ async def test_the_chat_goes_on_without_it_after_the_team_was_turned_off_and_on_
         async with tenant_session(chat.ctx, maker=chat.sessions) as db:
             assert not await can_read_thread(db, chat.ctx, chat.id)
             await require_current_context(db, token)
+            turns = await shown_turns(db, chat.ctx, chat.id)
+            assert first.run_id in turns.denied and token.run_id not in turns.denied
+            assert turns.unshown == token.withdrawn
+            assert not await tainted_work(db, turns.unshown)
         await chat.ask(token, [HumanMessage(question, id=question)])
         assert await chat.finish(token) == ("completed", "completed")
     assert [REPORT in " ".join(said) for said in chat.model.seen] == [True, False, False]
     assert chat.model.seen[1:] == [["시장 조사", "하나"], ["시장 조사", "하나", "둘"]]
+
+    async with tenant_session(chat.ctx, maker=chat.sessions) as db:
+        run = await db.get_one(ConversationRun, token.run_id)
+        run.metadata_json = {**(run.metadata_json or {}), REFERENCES: {f"chat/{uuid4()}": "seen"}}
+        await db.commit()
+    later = await chat.start("chat")
+    assert later.withdrawn == token.withdrawn | {token.run_id}
+    async with tenant_session(chat.ctx, maker=chat.sessions) as db:
+        assert token.run_id in (await shown_turns(db, chat.ctx, chat.id)).denied
