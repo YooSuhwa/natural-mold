@@ -66,7 +66,7 @@ node scripts/ds.mjs check "$(git rev-parse HEAD)"
 bun run lint:all
 bun run lint:frontend-architecture:strict
 bun x tsc --noEmit
-bun run test --run
+bun run --cwd .. test:related
 node scripts/check-design-contrast.mjs
 bun run test:e2e:scripted --project=scripted-full --workers=1 e2e/design-baseline.spec.ts
 bun run build
