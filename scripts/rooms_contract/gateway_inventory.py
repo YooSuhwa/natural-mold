@@ -328,6 +328,8 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_timeline_audience:TimelineViewer.__post_init__",
         "services/room_timeline_scope:timeline_scope",
         "services/room_work_resume:room_parent_admission_policy",
+        "conversation_gate/room_model_materials:_other_rules",
+        "conversation_gate/room_supplements:read_answered_room_supplements",
     },
     "read_room_text_policy": {
         "services/room_automations:create",
@@ -413,6 +415,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/rooms_participants:agent_candidates",
         "services/rooms_participants:participants",
         "services/rooms_participants:prepare_agent_label",
+        "conversation_gate/room_supplements:read_answered_room_supplements",
     },
     "RoomFileScope": {
         "conversation_gate/room_run_files:read_room_run_file",
@@ -589,6 +592,7 @@ EXPECTED: dict[str, set[str]] = {
     "_verify_source": {
         "conversation_gate/room_supplements:read_room_supplement",
         "conversation_gate/room_supplements:read_queued_room_supplements",
+        "conversation_gate/room_supplements:read_answered_room_supplements",
     },
     "read_queued_room_supplements": {"services/room_followup_input:delivery_supplements"},
     "read_room_supplement": {
