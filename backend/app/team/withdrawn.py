@@ -11,6 +11,7 @@ from __future__ import annotations
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid5
 
@@ -21,7 +22,7 @@ from deepagents.middleware.summarization import (
 from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.config import get_config
-from sqlalchemy import Row, select
+from sqlalchemy import DateTime, Row, Select, cast, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.placed_context import branch, latest_question
@@ -230,30 +231,87 @@ def told(runs: Collection[Row[Any]], item: UUID, first: UUID | None) -> set[UUID
     return found
 
 
-async def tainted_jobs(db: AsyncSession, withdrawn: frozenset[UUID]) -> set[UUID]:
-    """The background jobs that read what is left out, so their results may rest on it."""
+async def tainted_work(db: AsyncSession, withdrawn: Collection[UUID]) -> set[UUID]:
+    """The background jobs and the other chats whose answers may rest on what is left out: a job
+    that read it, and all that a run which may rest on it started, instructed or wrote to."""
+    from app.authz.execution_access import utc
+
     if not withdrawn:
         return set()
-    return set(
+    found: list[tuple[Team, Team | Message | Split]] = [
+        (team, team) for team in await db.scalars(select(Team).where(Team.id.in_(withdrawn)))
+    ]
+    for model in (Message, Split):
+        rows = await db.execute(
+            select(Team, model).join(model, model.team_id == Team.id).where(model.id.in_(withdrawn))
+        )
+        found += rows.tuples()
+    read = {one.recipient_id for _, one in found if isinstance(one, Message)}
+    work = set(
         await db.scalars(
-            select(Task.delegation_id)
-            .join(Message, Message.recipient_id == Task.id)
-            .where(Task.mode == "independent", Message.id.in_(withdrawn))
+            select(Task.delegation_id).where(Task.mode == "independent", Task.id.in_(read))
         )
     )
+    first: list[tuple[UUID, UUID, UUID | None, datetime | None]] = []
+    for team, one in found:
+        since = None if isinstance(one, Team) else utc(one.created_at)
+        first.append((team.conversation_id, one.id, await _first_reader(db, team, one), since))
+    runs = await _runs(db, {chat for chat, *_ in first})
+    rests = [(told(runs[chat], item, reader), since) for chat, item, reader, since in first]
+    given = await _given_away(db, {run for readers, _ in rests for run in readers})
+    for readers, since in rests:
+        work |= {
+            key
+            for key, run, started in given
+            if run in readers and (since is None or started is None or utc(started) >= since)
+        }
+    return work
+
+
+async def _runs(db: AsyncSession, chats: Collection[UUID]) -> dict[UUID, list[Row[Any]]]:
+    run = ConversationRun
+    columns = (run.id, run.created_at, run.metadata_json, run.is_active, run.last_event_id)
+    found: dict[UUID, list[Row[Any]]] = {chat: [] for chat in chats}
+    for row in await db.execute(
+        select(*columns, run.conversation_id).where(run.conversation_id.in_(chats))
+    ):
+        found[row.conversation_id].append(row)
+    return found
+
+
+async def _given_away(
+    db: AsyncSession, runs: Collection[UUID]
+) -> Sequence[tuple[UUID, UUID, datetime | None]]:
+    """The jobs and the other chats that these runs handed something to, by which run and when.
+    No time for what another clock than that of the messages told."""
+    from app.conversation_runs.sources import CONVERSATION_MESSAGE, PARENT_INSTRUCTION
+    from app.models.conversation_run_input import ConversationRunInput
+    from app.models.conversation_run_steer import ConversationRunSteer
+    from app.models.independent_chat_job import IndependentChatJob as Job
+
+    parts: list[Select[Any]] = [
+        select(Job.id, Job.parent_run_id, Job.created_at).where(Job.parent_run_id.in_(runs))
+    ]
+    unknown = cast(null(), DateTime(timezone=True))
+    for model in (ConversationRunInput, ConversationRunSteer):
+        mine = model.sender_run_id.in_(runs)
+        for source, key in (
+            (PARENT_INSTRUCTION, model.sender_task_id),
+            (CONVERSATION_MESSAGE, model.conversation_id),
+        ):
+            parts.append(
+                select(key, model.sender_run_id, unknown).where(mine, model.source == source)
+            )
+    return (await db.execute(union_all(*parts))).tuples().all()
 
 
 async def _require_own_result(db: AsyncSession, fence: RunFence) -> None:
-    """A run that a background job started with its result may not hand on what is left out."""
-    from app.conversation_runs.sources import SUBAGENT_RESULT
+    """A run that another chat started with an answer may not hand on what is left out."""
     from app.models.conversation_run_input import ConversationRunInput
+    from app.services.queue_result_access import result_origins, tainted_results
 
-    job = await db.scalar(
-        select(ConversationRunInput.sender_task_id).filter_by(
-            run_id=fence.run_id, source=SUBAGENT_RESULT
-        )
-    )
-    if job and job in await tainted_jobs(db, fence.withdrawn):
+    brought = await db.scalars(select(ConversationRunInput).filter_by(run_id=fence.run_id))
+    if await tainted_results(db, result_origins(brought), fence.withdrawn):
         raise ExecutionPermissionChanged("Task result permission changed")
 
 

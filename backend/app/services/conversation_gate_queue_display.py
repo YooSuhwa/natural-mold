@@ -25,7 +25,12 @@ from app.schemas.conversation_run_steer import ConversationRunSteerResponse
 from app.services.ag_ui_read_target import conversation_output_policy
 from app.services.chat_resource_context_payload import frozen_resource_context_from_payload
 from app.services.conversation_run_queue_payload import input_preview
-from app.services.queue_result_access import hidden_results, queued_skills_readable, result_origins
+from app.services.queue_result_access import (
+    hidden_results,
+    queued_skills_readable,
+    result_origins,
+    unshown_results,
+)
 from app.services.tool_connection_wait_queue import queue_connection_waits
 
 
@@ -219,7 +224,8 @@ async def visible_queue_inputs(
         latest = await _read_policy(db, context, conversation_id)
         if latest is not None and latest.mode != "off":
             raise GateRejected(GateReason.STALE_POLICY)
-        return rows
+        denied |= await unshown_results(db, context, conversation_id, origins)
+        return [row for row in rows if row.id not in denied]
     await db.rollback()
     for row in rows:
         original = row.input_payload
@@ -246,6 +252,7 @@ async def visible_queue_inputs(
     await _project_queue_choices(db, context, conversation_id, rows)
     await _recheck_policy(db, context, conversation_id, policy)
     denied = await hidden_results(db, context, origins)
+    denied |= await unshown_results(db, context, conversation_id, origins)
     return [row for row in rows if row.id not in denied]
 
 
@@ -290,6 +297,7 @@ async def visible_inbox(
     else:
         await _recheck_policy(db, context, conversation_id, policy)
     denied = await hidden_results(db, context, origins)
+    denied |= await unshown_results(db, context, conversation_id, origins)
     return [row for row in rows if row.id not in denied]
 
 
@@ -353,7 +361,8 @@ async def visible_steers(
         ConversationRunSteerResponse.model_validate(item) for item in items if item.id not in denied
     ]
     if not policy or policy.mode == "off":
-        return rows
+        denied |= await unshown_results(db, context, conversation_id, origins)
+        return [row for row in rows if row.id not in denied]
     await db.rollback()
     for row in rows:
         row.text = await _visible_text(policy, row.text) or ""
@@ -361,4 +370,5 @@ async def visible_steers(
         row.attachment_ids = []
     await _recheck_policy(db, context, conversation_id, policy)
     denied = await hidden_results(db, context, origins)
+    denied |= await unshown_results(db, context, conversation_id, origins)
     return [row for row in rows if row.id not in denied]

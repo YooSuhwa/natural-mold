@@ -18,7 +18,7 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.schemas.independent_chat_job import IndependentJobProgressOut
 from app.services.independent_job_runs import describe_job
 from app.services.returned_turns import has_team, shown_turns
-from app.team.withdrawn import tainted_jobs
+from app.team.withdrawn import tainted_work
 
 LATEST_STEPS = 5
 
@@ -43,7 +43,7 @@ async def job_progress(
     job, in_team = row
     if in_team:
         turns = await shown_turns(db, context, conversation_id)
-        if job.parent_run_id in turns.denied or job.id in await tainted_jobs(db, turns.unshown):
+        if job.parent_run_id in turns.denied or job.id in await tainted_work(db, turns.unshown):
             raise resume_not_found()
     view = await describe_job(db, job, context)
     if view is None:

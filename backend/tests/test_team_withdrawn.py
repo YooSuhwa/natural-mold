@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -18,7 +19,10 @@ from sqlalchemy import select, update
 
 from app.agent_runtime.conversation_checkpointer import require_conversation_thread
 from app.agent_runtime.e2e_scripted_model import plain_tool_results
+from app.agent_runtime.runtime_config import AsyncSubagentTarget
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
+from app.async_tasks import service
+from app.async_tasks.service import TaskRefused, TaskScope
 from app.authz.execution_access import Pins
 from app.chat_recovery.fence import (
     ExecutionAuthorityUnavailable,
@@ -30,7 +34,11 @@ from app.chat_recovery.fence import (
 )
 from app.config import settings
 from app.conversation_gate.decisions import GateRejected
-from app.conversation_runs.sources import SUBAGENT_RESULT
+from app.conversation_runs.sources import (
+    CONVERSATION_MESSAGE,
+    CONVERSATION_REPLY,
+    SUBAGENT_RESULT,
+)
 from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import Conversation
@@ -50,7 +58,7 @@ from app.services.conversation_run_state import transition_run
 from app.services.conversation_run_steer_branch import _pin
 from app.services.conversation_run_steer_rollover import _confirmed_deliveries
 from app.services.execution_contract.identity import ContractError
-from app.services.queue_result_access import ResultOrigins, hidden_results
+from app.services.queue_result_access import ResultOrigins, hidden_results, result_origins
 from app.team import context
 from app.team.access import clock
 from app.team.context import can_read_thread
@@ -61,7 +69,7 @@ from app.team.settings import TeamPolicy, save_policy
 from app.team.withdrawn import Mark, leave_out, left_out, unshown
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
-from tests.test_async_tasks import OWNER, _parent_run, _run, _start, messaging_parent
+from tests.test_async_tasks import OWNER, Parent, _parent_run, _run, _start, messaging_parent
 from tests.test_async_tasks import background_work_on as background_work_on
 from tests.test_team_messages import setup
 from tests.test_team_split import call, prepare_team
@@ -195,6 +203,56 @@ async def test_the_result_of_a_background_job_that_read_it_is_left_out(db, monke
     assert answer.id in settled.withdrawn and fence_for_run(run).withdrawn == settled.withdrawn
     with run_fence_scope(settled):
         assert await hidden_results(db, OWNER, result) == set(result)
+
+
+async def test_only_what_was_handed_on_after_it_was_read_is_left_out(db, monkeypatch) -> None:
+    run, fence, read_by, answer = await _answered_job(db, monkeypatch)
+    scope = TaskScope(OWNER, run.conversation_id, run.id)
+    parent = Parent(
+        scope, AsyncSubagentTarget(str(read_by.child_agent_id), "child", "비교"), run.id
+    )
+    with run_fence_scope(fence):
+        before, after = [await _start(db, parent, f"launch-{n}") for n in (2, 3)]
+    answer.created_at = before.created_at + timedelta(minutes=1)
+    after.created_at = before.created_at + timedelta(minutes=2)
+    other = uuid4()
+    asked = ConversationRunInput(
+        conversation_id=run.conversation_id,
+        user_id=run.user_id,
+        client_request_id="asked",
+        source=CONVERSATION_MESSAGE,
+        status="pending",
+        position=1,
+        input_payload={},
+        sender_run_id=run.id,
+    )
+    db.add(asked)
+    await db.commit()
+    replied = ConversationRunInput(
+        id=uuid4(), source=CONVERSATION_REPLY, sender_conversation_id=run.conversation_id
+    )
+    unasked = ConversationRunInput(
+        id=uuid4(), source=CONVERSATION_REPLY, sender_conversation_id=other
+    )
+    origins: ResultOrigins = {
+        job.id: (job.id, job.child_conversation_id) for job in (before, after)
+    }
+    origins |= result_origins([replied, unasked])
+    with run_fence_scope(fence):
+        assert not await hidden_results(db, OWNER, origins)
+    await _turn_off(db)
+
+    settled = await leave_out(fence, run, again=False)
+    with run_fence_scope(settled):
+        assert await hidden_results(db, OWNER, origins) == {after.id, replied.id}
+        assert [view.job.id for view in await service.list_tasks(db, scope)] == [before.id]
+        with pytest.raises(TaskRefused):
+            await service.get_task(db, scope, after.id)
+    await service.update_task(db, scope, before.id, "이것도 봐", "call-9")
+    await db.commit()
+    with run_fence_scope(settled):
+        assert before.id in await hidden_results(db, OWNER, origins)
+    assert {view.job.id for view in await service.list_tasks(db, scope)} >= {before.id, after.id}
 
 
 async def test_a_run_that_starts_with_such_a_result_does_not_answer_it(db, monkeypatch) -> None:
