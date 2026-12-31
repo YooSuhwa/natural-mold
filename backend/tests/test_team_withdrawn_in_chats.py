@@ -1,0 +1,406 @@
+"""A web chat goes on when its agent may no longer be told what its team said."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Awaitable, Callable
+from itertools import pairwise
+from uuid import UUID, uuid5
+
+import pytest
+from sqlalchemy import select
+
+from app.agent_runtime import (
+    private_chat_summarization,
+    runtime_agent_builder,
+    summarization_defaults,
+)
+from app.config import settings
+from app.models.agent import Agent
+from app.models.organization import Organization
+from app.schemas.conversation_gate import ConversationGateConfig, DetectionAction
+from app.team import messages
+from app.team.contract import new_reference
+from app.team.settings import TeamPolicy, read_policy, save_policy
+from tests.anthropic_wire import THINKING, tool_use
+from tests.authz.unit_scope_fixture import unit_context
+from tests.claude_chat import ClaudeChat, summarize_at
+from tests.claude_requests import Request, misfit_thinking, rewritten, spoken
+from tests.conftest import TEST_USER_ID, TestSession
+from tests.test_conversation_gate_web_input_shapes import _publish_policy
+from tests.test_request_prefix_files import _upload
+from tests.test_request_prefix_shared_files import _from_other_chats, _next_chat, _remove
+from tests.test_team_in_chats import REPORT, TELLS, WAITS, TeamChat, _helpers_talk, _says
+from tests.test_team_in_chats import chat as chat
+from tests.test_team_in_chats import completed_local_run as completed_local_run
+from tests.test_team_in_chats import team as team
+
+SUMS_UP = "보고를 정리했습니다."
+"""The answer that read the report, so it may tell what the report said."""
+
+prepared = pytest.mark.parametrize("team", ["prepared"], indirect=True)
+
+
+async def _switch(on: bool, *, peer: bool | None = None) -> None:
+    owner = unit_context(TEST_USER_ID)
+    async with TestSession() as db:
+        for agent in await db.scalars(select(Agent.id)):
+            revision = (await read_policy(db, owner, agent)).revision
+            policy = TeamPolicy(
+                revision=revision, team_parent=on, team_peer=on if peer is None else peer
+            )
+            await save_policy(db, owner, agent, policy)
+        await db.commit()
+
+
+async def _organization(on: bool) -> None:
+    async with TestSession() as db:
+        for org in await db.scalars(select(Organization)):
+            org.settings = {"features": {"agents.team_parent": on, "agents.team_peer": on}}
+        await db.commit()
+
+
+async def _ask(chat: ClaudeChat, *questions: str) -> None:
+    for question in questions:
+        chat.wire.script = [_says(f"{question} 답")]
+        assert (await chat.ask(question)).status == "completed"
+
+
+def _told(requests: list[Request], *words: str) -> list[int]:
+    return [n for n, one in enumerate(requests) if any(word in str(one) for word in words)]
+
+
+def _starts_alike(requests: list[Request]) -> bool:
+    said = [[words for _, words in spoken(request)] for request in requests]
+    return all(after[: len(before)] == before for before, after in pairwise(said))
+
+
+@pytest.fixture
+def plain_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ids of team messages without digits that a protected chat takes for a number."""
+
+    def reference() -> UUID:
+        while re.search("[0-9]-|[0-9]{5}", str(uuid5(found := new_reference(), "team.input"))):
+            pass
+        return found
+
+    monkeypatch.setattr(messages, "new_reference", reference)
+
+
+@pytest.mark.parametrize(
+    ("change", "guarded"), [(_switch, True), (_switch, False), (_organization, True)]
+)
+async def test_the_chat_goes_on_after_the_team_was_turned_off_and_on_again(
+    team: TeamChat,
+    monkeypatch: pytest.MonkeyPatch,
+    change: Callable[[bool], Awaitable[None]],
+    guarded: bool,
+) -> None:
+    chat = team.chat
+    if not guarded:
+        monkeypatch.setattr(settings, "guardrail_default_template", "")
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+    await change(False)
+    await _ask(chat, "하나", "둘")
+    await change(True)
+    await _ask(chat, "셋", "넷")
+
+    later = team.asked[2:]
+    assert not _told(later, REPORT, SUMS_UP)
+    assert all("찾았습니다." in str(request["messages"]) for request in later)
+    answered = [("user", "하나"), ("assistant", "하나 답"), ("user", "둘"), ("assistant", "둘 답")]
+    answered += [("user", "셋"), ("assistant", "셋 답"), ("user", "넷")]
+    assert spoken(later[-1]) == [("user", "시장 조사"), *answered]
+    assert _starts_alike(later)
+    assert not rewritten(later[:2]) and not rewritten(later[2:])
+    assert not misfit_thinking(chat.requests)
+
+
+@pytest.mark.parametrize("read", [True, False])
+async def test_the_chat_goes_on_after_a_file_of_another_chat_was_deleted(
+    team: TeamChat, read: bool
+) -> None:
+    chat = team.chat
+    other = await _next_chat(chat)
+    file = await _upload(other, "plan.txt", "계획서 내용")
+    other.wire.script = [_says("봤습니다.")]
+    await other.ask("이거 봐", attachmentIds=[file])
+    team.told(_says(SUMS_UP))
+    if not read:
+        chat.wire.meanwhile[len(chat.requests) + 3] = lambda: _switch(False)
+    await chat.ask("시장 조사")
+    assert await team.states() == ["consumed" if read else "history"]
+    chat.wire.script = [_says("파일 답")]
+    await chat.ask("파일 봐", **_from_other_chats(file))
+    first = len(team.asked)
+    await _remove(file)
+    await _ask(chat, "하나", "둘", "셋")
+
+    later = team.asked[first:]
+    assert not _told(later, REPORT, "계획서 내용")
+    assert _told(later, SUMS_UP) == ([] if read else [0, 1, 2])
+    assert not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+@prepared
+@pytest.mark.parametrize("before", [None, "redact"], ids=["first rules", "stricter rules"])
+async def test_the_chat_goes_on_after_the_rules_of_the_company_changed(
+    team: TeamChat, plain_ids: None, before: DetectionAction | None
+) -> None:
+    chat = team.chat
+    if before:
+        await chat.protect(before)
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+    await chat.protect("block" if before else "redact")
+    await _ask(chat, "하나", "둘")
+
+    later = team.asked[2:]
+    assert not _told(later, REPORT, SUMS_UP)
+    assert not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+@prepared
+@pytest.mark.parametrize("on_detection", ["redact", "block"])
+async def test_a_chat_that_may_not_keep_the_original_text_goes_on(
+    team: TeamChat, plain_ids: None, on_detection: DetectionAction
+) -> None:
+    chat = team.chat
+    async with TestSession() as db:
+        rules = ConversationGateConfig(
+            web_mode="enforce", prohibit_original=True, on_detection=on_detection
+        )
+        await _publish_policy(db, rules)
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+    await _switch(False)
+    await _ask(chat, "하나", "둘")
+    await _switch(True)
+    await _ask(chat, "셋", "넷")
+
+    later = team.asked[2:]
+    assert not _told(later, REPORT, SUMS_UP)
+    assert _starts_alike(later)
+    assert not rewritten(later[:2]) and not rewritten(later[2:])
+    assert not misfit_thinking(chat.requests)
+
+
+@prepared
+async def test_a_later_answer_is_made_again_without_the_report(team: TeamChat) -> None:
+    chat = team.chat
+    await chat.ask_before("current_datetime")
+    team.told(_says(SUMS_UP))
+    await chat.ask("시장 조사")
+    chat.wire.script = [_says("보고대로라면 늘었습니다.")]
+    await chat.ask("요약해 줘")
+    await _switch(False)
+    chat.wire.script = [_says("새 요약입니다.")]
+    assert (await chat.regenerate("요약해 줘")).status == "completed"
+    await _ask(chat, "하나")
+    chat.wire.script = [[THINKING, tool_use("current_datetime", {}, "toolu_when")]]
+    assert (await chat.regenerate("하나")).status == "interrupted"
+    chat.wire.script = [_says("하나 새 답")]
+    assert (await chat.resume({"type": "approve"})).status == "completed"
+    chat.wire.script = [_says("둘 답")]
+    assert (await chat.edit("하나", "둘")).status == "completed"
+
+    later = team.asked[3:]
+    assert not _told(later, REPORT, SUMS_UP, "보고대로라면")
+    assert "하나 답" in str(later[2]["messages"])
+    assert [words for _, words in spoken(later[-1])] == [
+        "시장 조사",
+        "요약해 줘",
+        "새 요약입니다.",
+        "둘",
+    ]
+    assert not misfit_thinking(chat.requests)
+
+
+async def test_an_approval_that_waited_when_the_team_was_turned_off_ends_only_its_run(
+    team: TeamChat,
+) -> None:
+    chat = team.chat
+    await chat.ask_before("current_datetime")
+    team.told([THINKING, tool_use("current_datetime", {}, "toolu_when")])
+    assert (await chat.ask("시장 조사")).status == "interrupted"
+    await _switch(False)
+    with pytest.raises(AssertionError, match="authority_revoked"):
+        await chat.resume({"type": "approve"})
+    await _ask(chat, "하나", "둘")
+
+    assert team.times() == [0, 1, 0, 0]
+    assert not _told(team.asked[2:], "toolu_when")
+    assert not misfit_thinking(chat.requests)
+
+
+async def test_an_approval_of_a_later_question_is_shown_and_answered(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = team.chat
+    await chat.ask_before("current_datetime")
+    team.told(_says(SUMS_UP))
+    await chat.ask("시장 조사")
+    await _switch(False)
+    post, shown = chat.post, []
+
+    async def kept(**body: object) -> object:
+        shown.append(await post(**body))
+        return shown[-1]
+
+    monkeypatch.setattr(chat, "post", kept)
+    chat.wire.script = [[THINKING, tool_use("current_datetime", {}, "toolu_when")]]
+    assert (await chat.ask("지금 몇 시야?")).status == "interrupted"
+    chat.wire.script = [_says("알려 드렸습니다.")]
+    assert (await chat.resume({"type": "approve"})).status == "completed"
+    await _ask(chat, "하나")
+
+    asked, resumed = (response.text for response in shown[:2])
+    assert '"interrupts":[{' in asked and "TOOL_CALL_RESULT" in resumed
+    later = team.asked[2:]
+    assert not _told(later, REPORT, SUMS_UP)
+    assert not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+@pytest.mark.parametrize("step", [4, 5])
+async def test_a_run_that_reads_when_the_team_is_turned_off_stops_and_the_next_goes_on(
+    team: TeamChat, step: int
+) -> None:
+    chat = team.chat
+    looks = [THINKING, tool_use("list_teammates", {}, "toolu_who")]
+    team.told(looks, _says(SUMS_UP))
+
+    async def turned_off() -> None:
+        await _switch(False)
+
+    chat.wire.meanwhile[step] = turned_off
+    with pytest.raises(AssertionError, match="authority_revoked"):
+        await chat.ask("시장 조사")
+    await _ask(chat, "하나", "둘")
+
+    later = team.asked[-2:]
+    assert not _told(later, REPORT, SUMS_UP, "toolu_who")
+    assert not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+def _summarize(monkeypatch: pytest.MonkeyPatch, at: int = 8) -> None:
+    summarize_at(monkeypatch, at, keep=3)
+    limits = runtime_agent_builder.compute_summarization_defaults
+    for module in (summarization_defaults, private_chat_summarization):
+        monkeypatch.setattr(module, "compute_summarization_defaults", limits)
+
+
+@prepared
+async def test_a_summary_from_before_the_report_is_still_used(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = team.chat
+    _summarize(monkeypatch)
+    await _ask(chat, "처음", "다음", "그다음")
+    team.told(_says("첫 요약입니다."), _says(SUMS_UP))
+    await chat.ask("시장 조사")
+    await _switch(False)
+    first = len(chat.requests)
+    await _ask(chat, "하나", "둘")
+
+    later = chat.requests[first:]
+    assert not _told(later, REPORT, SUMS_UP)
+    assert _told(later, "첫 요약입니다.") == [0, 1]
+    assert not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+@prepared
+async def test_a_summary_that_may_tell_the_report_is_written_again(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = team.chat
+    _summarize(monkeypatch)
+    team.told(_says(SUMS_UP))
+    await chat.ask("시장 조사")
+    await _ask(chat, "하나", "둘")
+    chat.wire.script = [_says("물든 요약입니다."), _says("셋 답")]
+    await chat.ask("셋")
+    await _switch(False)
+    first = len(chat.requests)
+    await _ask(chat, "넷")
+    chat.wire.script = [_says("새 요약입니다."), _says("다섯 답")]
+    await chat.ask("다섯")
+    await _switch(True)
+    await _ask(chat, "여섯")
+
+    later = chat.requests[first:]
+    assert _told(chat.requests, "물든 요약입니다.") == [first - 1]
+    assert not _told(later, REPORT, SUMS_UP, "하나 답", "셋 답")
+    assert [words for _, words in spoken(later[0])] == ["시장 조사", "하나", "둘", "셋", "넷"]
+    assert _told(later, "새 요약입니다.") == [2, 3] and _starts_alike(later[2:])
+    assert not misfit_thinking(chat.requests)
+
+
+@prepared
+async def test_a_summary_written_without_the_report_is_written_only_once(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = team.chat
+    await _ask(chat, "처음")
+    team.told(_says(SUMS_UP))
+    await chat.ask("시장 조사")
+    await _ask(chat, "하나", "둘", "셋")
+    await _switch(False)
+    _summarize(monkeypatch, 7)
+    first = len(chat.requests)
+    chat.wire.script = [_says("새 요약입니다."), _says("넷 답")]
+    await chat.ask("넷")
+    await _ask(chat, "다섯")
+
+    later = chat.requests[first:]
+    assert len(later) == 3 and _told(later, "새 요약입니다.") == [1, 2]
+    assert not _told(later, REPORT, SUMS_UP, "하나 답")
+    assert _starts_alike(later[1:]) and not misfit_thinking(chat.requests)
+
+
+@prepared
+@pytest.mark.parametrize("peer", [False, True])
+async def test_only_what_may_not_be_read_is_left_out(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch, peer: bool
+) -> None:
+    """Helpers may no longer write to each other, but may still write to the agent."""
+    chat = team.chat
+    await _ask(chat, "처음")
+    if peer:
+        _helpers_talk(monkeypatch)
+        work = [{"subagent_type": team.helper, "description": words} for words in (TELLS, WAITS)]
+        tasks = [tool_use("task", one, f"toolu_task{at}") for at, one in enumerate(work)]
+        chat.wire.script = [[THINKING, *tasks]]
+    else:
+        team.told(_says(SUMS_UP))
+    await chat.ask("시장 조사")
+    assert await team.states() == ["consumed"]
+    await _switch(True, peer=False)
+    await _ask(chat, "하나", "둘")
+
+    later = team.asked[-2:]
+    told = "받았습니다." if peer else REPORT
+    assert _told(team.asked, told) == ([2] if peer else [2, 3, 4])
+    assert "처음 답" in str(later[0]["messages"])
+    assert not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+@prepared
+async def test_a_new_report_is_read_until_that_is_not_allowed_either(team: TeamChat) -> None:
+    chat = team.chat
+    team.told(_says("첫 정리입니다."))
+    await chat.ask("조사")
+    await _switch(False)
+    await _ask(chat, "하나")
+    await _switch(True)
+    team.told(_says("둘째 정리입니다."))
+    await chat.ask("더 조사")
+    await _ask(chat, "둘")
+    assert team.times() == [0, 1, 0, 0, 1, 1]
+    await _switch(False)
+    await _ask(chat, "셋", "넷")
+
+    later = team.asked[-2:]
+    assert not _told(later, REPORT, "첫 정리입니다.", "둘째 정리입니다.", "둘 답")
+    assert "하나 답" in str(later[0]["messages"])
+    assert not rewritten(later) and not misfit_thinking(chat.requests)

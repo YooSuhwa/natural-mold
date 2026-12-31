@@ -372,7 +372,7 @@ async def open_checkpoint_wait(
     except (GateRejected, ConflictError):
         return None
     pending = await read_pending_checkpoint(
-        db, conversation=conversation, context=context, parent_run=run
+        db, conversation=conversation, context=context, parent_run=run, goes_on=True
     )
     if pending is None:
         return None
@@ -487,7 +487,7 @@ async def record_checkpoint_wait(run_id: uuid.UUID, context: OrgContext) -> uuid
                 AGENT_BUILDER_SOURCE,
             ):
                 return None
-            await require_conversation_thread(db, str(target.id), context)
+            await require_conversation_thread(db, str(target.id), context, goes_on=True)
             conversation = await lock_query(
                 db,
                 LockClass.CONVERSATION,

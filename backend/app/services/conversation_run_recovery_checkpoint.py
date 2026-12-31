@@ -63,7 +63,7 @@ async def _recovery_head_and_cursor(
         or cfg.runtime_profile != "standard"
     ):
         raise RecoveryCheckpointBlocked()
-    saver = await conversation_checkpointer(cfg.thread_id, scope, db=db)
+    saver = await conversation_checkpointer(cfg.thread_id, scope, db=db, goes_on=True)
     saved = await saver.aget_tuple(
         {"configurable": {"thread_id": cfg.thread_id, "checkpoint_ns": ""}}
     )

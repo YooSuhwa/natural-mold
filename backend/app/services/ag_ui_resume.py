@@ -207,7 +207,7 @@ async def verify_ag_ui_resume(
     else:
         await require_unprotected_resume(db, conversation, context, parent)
     checkpoint = await read_pending_checkpoint(
-        db, conversation=conversation, context=context, parent_run=parent
+        db, conversation=conversation, context=context, parent_run=parent, goes_on=True
     )
     if checkpoint is None or not checkpoint.interrupts:
         raise _stale()

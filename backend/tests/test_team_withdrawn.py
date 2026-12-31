@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -14,6 +16,7 @@ from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select, update
 
+from app.agent_runtime.conversation_checkpointer import require_conversation_thread
 from app.agent_runtime.e2e_scripted_model import plain_tool_results
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.authz.execution_access import Pins
@@ -26,13 +29,24 @@ from app.chat_recovery.fence import (
     visible_main_messages,
 )
 from app.conversation_runs.sources import SUBAGENT_RESULT
+from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.organization import Organization
 from app.models.team import Split, Task
+from app.services.ag_ui_queue_branch import pin_selected_queue_head
+from app.services.conversation_goal_interrupts import waiting_goal_input_reason
+from app.services.conversation_pending_interrupts import _checkpoint_interrupts
+from app.services.conversation_resume_checkpoint_args import _raw_pending_actions_by_interrupt
+from app.services.conversation_run_recovery_checkpoint import (
+    RecoveryCheckpointBlocked,
+    resolve_recovery_checkpoint,
+)
 from app.services.conversation_run_state import transition_run
+from app.services.conversation_run_steer_branch import _pin
+from app.services.conversation_run_steer_rollover import _confirmed_deliveries
 from app.services.execution_contract.identity import ContractError
 from app.services.queue_result_access import ResultOrigins, hidden_results
 from app.team import context
@@ -241,6 +255,86 @@ async def test_the_main_chat_goes_on_after_a_helper_with_results_in_it_was_disco
     settled = await leave_out(fence, asked, again=False)
     assert answer.id in settled.withdrawn
     assert await visible_main_messages(settled) == {"q2"}
+
+
+async def _pins_the_queue(db, conversation, run) -> None:
+    queued = ConversationRunInput(source="chat", checkpoint_id=None)
+    assert await pin_selected_queue_head(db, conversation, queued, OWNER)
+    assert queued.checkpoint_id == conversation.active_branch_checkpoint_id
+
+
+async def _pins_what_a_steer_left(db, conversation, run) -> None:
+    queued, head = ConversationRunInput(source="steer"), conversation.active_branch_checkpoint_id
+    steer: Any = SimpleNamespace(run_id=run.id, source_branch_checkpoint_id=head)
+    assert await _pin(db, conversation, queued, steer, OWNER)
+    assert queued.checkpoint_id == head
+
+
+async def _looks_where_a_lost_run_stopped(db, conversation, run) -> None:
+    cfg: Any = SimpleNamespace(
+        thread_id=str(conversation.id),
+        org_context=OWNER,
+        agent_id=str(run.agent_id),
+        runtime_profile="standard",
+    )
+    with pytest.raises(RecoveryCheckpointBlocked):
+        await resolve_recovery_checkpoint(db, run, cfg)
+
+
+async def _names_what_the_goal_waits_for(db, conversation, run) -> None:
+    run.status, run.interrupt_id = "interrupted", "ask"
+    await db.commit()
+    reason = await waiting_goal_input_reason(db, conversation_id=conversation.id, context=OWNER)
+    assert reason == "approval_pending"
+
+
+async def _knows_the_delivered_steers(db, conversation, run) -> None:
+    steer: Any = SimpleNamespace(id=uuid4(), delivery_started_at=await clock(db))
+    assert await _confirmed_deliveries(db, OWNER, run, [steer]) == frozenset()
+
+
+async def _finds_the_waiting_approvals(db, conversation, run) -> None:
+    assert await _checkpoint_interrupts(conversation, db, OWNER) == []
+    actions = await _raw_pending_actions_by_interrupt(conversation, [], db=db, context=OWNER)
+    assert actions == {}
+
+
+@pytest.mark.parametrize(
+    "goes_on",
+    [
+        _pins_the_queue,
+        _pins_what_a_steer_left,
+        _looks_where_a_lost_run_stopped,
+        _names_what_the_goal_waits_for,
+        _knows_the_delivered_steers,
+        _finds_the_waiting_approvals,
+    ],
+)
+async def test_a_chat_that_may_not_be_shown_is_still_taken_further(
+    db, monkeypatch, goes_on
+) -> None:
+    run, *_ = await _answered_job(db, monkeypatch)
+    conversation = await db.get_one(Conversation, run.conversation_id)
+    saved = empty_checkpoint()
+    saved["channel_values"] = {"messages": [HumanMessage("조사해 줘", id="q1")]}
+    saved["channel_versions"] = {"messages": 1}
+    source: Any = {"moldy_run_id": str(run.id), "moldy_tenant_id": str(OWNER.tenant_id)}
+    thread = str(conversation.id)
+    saver = InMemorySaver()
+    await saver.aput(
+        {"configurable": {"thread_id": thread, "checkpoint_ns": ""}}, saved, source, {"messages": 1}
+    )
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
+    conversation.active_branch_checkpoint_id = saved["id"]
+    await db.commit()
+    await _turn_off(db)
+
+    with pytest.raises(AppError):
+        await require_conversation_thread(db, thread, OWNER)
+    someone_else = replace(OWNER, user_id=uuid4())
+    with pytest.raises(AppError):
+        await require_conversation_thread(db, thread, someone_else, goes_on=True)
+    await goes_on(db, conversation, run)
 
 
 async def test_nothing_is_left_out_while_the_right_cannot_be_checked(db, monkeypatch) -> None:

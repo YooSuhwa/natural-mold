@@ -158,7 +158,9 @@ async def _confirmed_deliveries(
     if not attempted:
         return frozenset()
     try:
-        saver = await conversation_checkpointer(str(run.conversation_id), context, db=db)
+        saver = await conversation_checkpointer(
+            str(run.conversation_id), context, db=db, goes_on=True
+        )
     except RuntimeError:
         logger.warning("checkpoint saver unavailable for terminal instructions run_id=%s", run.id)
         return frozenset()

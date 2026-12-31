@@ -57,7 +57,9 @@ async def goal_interrupt_reason(
         return reason
 
     thread_id = str(conversation_id)
-    saver = await conversation_checkpointer(thread_id, context, db=db, saver=deferred_saver)
+    saver = await conversation_checkpointer(
+        thread_id, context, db=db, saver=deferred_saver, goes_on=True
+    )
     inputs = await interrupt_payloads_from_checkpointer(
         {"configurable": {"thread_id": thread_id}}, saver
     )

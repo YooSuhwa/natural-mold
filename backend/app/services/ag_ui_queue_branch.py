@@ -66,7 +66,7 @@ async def pin_selected_queue_head(
     continues = queued.source == "chat" or queued.source in AGENT_SOURCES
     if selected is None or not continues or queued.checkpoint_id is not None:
         return True
-    saver = await conversation_checkpointer(str(conversation.id), context, db=db)
+    saver = await conversation_checkpointer(str(conversation.id), context, db=db, goes_on=True)
     try:
         queued.checkpoint_id = await selected_branch_head(
             saver, str(conversation.id), selected, selected, None, tenant_id=context.tenant_id
