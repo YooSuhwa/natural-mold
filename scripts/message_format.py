@@ -20,7 +20,8 @@ BELOW_THE_MESSAGE = "\n# ------------------------ >8 ---"
 SUBJECT = re.compile(r"[a-z]+(?:\([\w./-]+\))?!?: \S.*")
 KOREAN = re.compile("[ㄱ-ㆎ가-힣]")
 CODE_BLOCK = re.compile(r"```.*?```", re.DOTALL)
-QUOTED = re.compile(r"`[^`]*`|\"[^\"]*\"|“[^”]*”|https?://\S+")
+QUOTED = re.compile(r"`[^`]*`|\"[^\"]*\"|“[^”]*”|\]\([^)]*\)|https?://\S+")
+BLOCK_START = re.compile(r"\n(?=\n|\s*(?:[-*|]|\d+\.) )")
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 HEADING = re.compile(r"^## +(.+?) *$", re.MULTILINE)
 SECTIONS = ("Why", "What changed", "Scope", "Tradeoffs", "Blast radius", "Verification")
@@ -37,8 +38,8 @@ def text_problems(subject: str, text: str) -> list[str]:
     problems = []
     if not SUBJECT.fullmatch(subject):
         problems.append(f"제목은 fix(chat): keep the draft 형식으로 씁니다: {subject}")
-    paragraphs = CODE_BLOCK.sub("", text).split("\n\n")
-    prose = "\n".join(QUOTED.sub("", paragraph) for paragraph in paragraphs)
+    blocks = BLOCK_START.split(CODE_BLOCK.sub("", text))
+    prose = "\n".join(QUOTED.sub("", block) for block in blocks)
     if korean := [line.strip() for line in prose.splitlines() if KOREAN.search(line)]:
         problems.append(
             '영어로 씁니다. 화면 문구는 "저장"처럼 따옴표나 백틱으로 감쌉니다: ' + korean[0]
