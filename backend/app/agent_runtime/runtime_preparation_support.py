@@ -182,7 +182,6 @@ class RuntimePreparationBindings:
     state_backend: Callable[[], BackendProtocol]
     perf_counter: Callable[[], float]
     system_prompt_with_temporal_context: Callable[[str], str]
-    artifact_file_instruction_prompt: Callable[[str], str]
     interactive_tool_instruction_prompt: Callable[[], str]
     build_model_candidates: Callable[[AgentConfig], list[BaseChatModel]]
     single_send_candidate: Callable[[AgentConfig, BaseChatModel], BaseChatModel]
@@ -205,8 +204,6 @@ class RuntimePreparationBindings:
     resolve_runtime_credentials: ResolveRuntimeCredentials
     add_skill_secrets_to_run: Callable[[SkillToolContext, AgentConfig], None]
     create_skill_execute_tool: Callable[[SkillToolContext], BaseTool]
-    build_skills_prompt: Callable[[list[dict[str, Any]]], str]
-    memory_tool_instruction_prompt: Callable[..., str]
     load_memory_context: Callable[[AgentConfig], Awaitable[tuple[str, list[dict[str, Any]]]]]
     build_filesystem_permissions: BuildFilesystemPermissions
     build_stored_filesystem_permissions: BuildStoredFilesystemPermissions
@@ -224,14 +221,6 @@ def runtime_db_session_factory(scope: TenantScoped) -> AbstractAsyncContextManag
     from app.database import async_session, tenant_session
 
     return tenant_session(scope, maker=async_session)
-
-
-def build_runtime_skills_prompt(agent_skills: list[dict[str, Any]]) -> str:
-    """Resolve the owning skill prompt builder at operation time."""
-
-    from app.skills.prompt import build_skills_prompt
-
-    return build_skills_prompt(agent_skills)
 
 
 def scoped_runtime_backend_impl(

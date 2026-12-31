@@ -6,8 +6,9 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import attributes, joinedload
 
-from app.agent_runtime.basic_tools import basic_tools_scope, calendar_prompt
+from app.agent_runtime.basic_tools import basic_tools_scope
 from app.agent_runtime.identity import make_agent_runtime_name
+from app.agent_runtime.runtime.instructions import chat_section
 from app.authz.agent_access import is_owner
 from app.authz.execution_mode import available, enroll_new_chat
 from app.authz.org_context import OrgContext
@@ -171,12 +172,7 @@ async def preview(
                 not settings.calculator_disabled,
             ]
         }
-        blocks.append(
-            {
-                "origin": "calendar",
-                "text": calendar_prompt(zone, not settings.calculator_disabled, scheduled=trigger),
-            }
-        )
+        blocks.append({"origin": "calendar", "text": chat_section(zone=zone)})
     projected: list[dict[str, str]] = []
     with basic_tools_scope(calendar):
         block = await tool_manifest_preview(

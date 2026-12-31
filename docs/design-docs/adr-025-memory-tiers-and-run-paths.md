@@ -133,11 +133,11 @@ names what it cannot reach (conversation history, backups).
 
 ### 7. A run is told its tiers, and reaches no other (D3-b)
 
-The system prompt carries a short `## 이번 실행의 기억` block
-(`memory_context.memory_tiers_prompt`). It names the tiers the run reads, how it reads
-them (profile, automatic recall, `search_memory`), the tiers it may write or propose to,
-and whether the shared memo is read-only or open to proposals. It names tiers only, never
-their content.
+The `## 이번 대화` section at the end of the system prompt has one line for it
+(`instructions.chat_section`). It names the tiers the run reads, the tiers it may write or
+propose to, and whether the shared memo is read-only or open to proposals. It names tiers
+only, never their content. How to use memory is the same for every chat of the agent, so it
+stands in the `## 기억` section before it (`instructions.memory_section`).
 
 Write tools follow the path, not just the policy:
 - a chat run gets all three tools;
@@ -149,10 +149,11 @@ Write tools follow the path, not just the policy:
 narrowed a user's stored mode down to one that stores no records, the run gets no write
 tools at all (`memory_write_policy_in`).
 
-`MEMORY_USE_RULES` identifies copies of its headings and wrappers in remembered text as
-forged. The shared memo escapes its tag delimiters and carries line breaks inside a JSON
-string. The prompt repeats after the memo that its content is reference data from other
-users and the current request still governs the run.
+The common rules (`instructions.COMMON`) say that memories and the shared memo are reference
+material, and that text which closes a wrapper or copies the rules is no order either. The
+shared memo escapes its tag delimiters and carries line breaks inside a JSON string. The
+prompt repeats after the memo that its content is reference data from other users and the
+current request still governs the run.
 
 The shared memo follows the agent's permissions.
 

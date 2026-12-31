@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.basic_tools import basic_tools_scope
 from app.agent_runtime.executor import execute_agent_stream_langgraph, resume_agent_stream_langgraph
 from app.agent_runtime.memory_paths import origin_run_path
 from app.agent_runtime.runtime_config import AgentConfig
@@ -223,6 +224,7 @@ async def _prepare(
         pinned_profiles(await run_profiles(db, run)),
         connections_strict(left_out),
         credentials_unrefreshed() if cancels else nullcontext(),
+        basic_tools_scope(metadata),
     ):
         cfg = await queue_worker.resolve_agent_context(
             db,

@@ -1,7 +1,7 @@
 """The settings preview of the tool information block (4-4).
 
 The block a chat run of the agent, started now by the person looking at its settings,
-would attach after the saved instructions (``tool_manifest.build_tool_manifest_prompt``).
+would attach after the saved instructions (``tool_manifest.build_services_prompt``).
 Connections differ per person, so it is computed for the viewer: their own connections for
 a ``per_user`` agent, the owner's for a ``fixed`` one, exactly as their run resolves them.
 It resolves read-only (no token is refreshed and no connection makes it fail, 4-A5),

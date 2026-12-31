@@ -358,11 +358,8 @@ async def test_a_legacy_chat_run_proposes_instead_of_writing(
     kwargs = build.call_args[1]
     tools = {tool.name for tool in build.call_args[0][1]}
     assert ("propose_agent_memo" in tools) is proposes
-    assert (
-        "AGENTS.md는 이 에이전트를 쓰는 모든 사람이 함께 보는 메모이며 읽기 전용"
-        in (build.call_args[0][2])
-    )
-    assert ("propose_agent_memo로 제안" in build.call_args[0][2]) is proposes
+    access = "읽기, 변경은 제안만" if proposes else "읽기만"
+    assert build.call_args[0][2].endswith(f". 공유 메모: {access}")
     memo = f"/agents/{agent_id}/AGENTS.md"
     assert calculate_filesystem_access(kwargs["permissions"], "write", memo)[0] == "deny"
     assert calculate_filesystem_access(kwargs["permissions"], "read", memo)[0] == "allow"

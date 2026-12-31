@@ -327,29 +327,28 @@ async def test_lease_search_keeps_the_real_external_permit_and_local_catalog_sep
 
 
 def test_manifest_lists_pins_without_repeating_the_searchable_catalog(monkeypatch):
-    from app.agent_runtime.tool_manifest import build_services_prompt, build_tool_manifest_prompt
+    from app.agent_runtime.tool_manifest import build_services_prompt
+    from app.tools.keys import ref_of
 
     names = ["show_me", *(f"searchable_{n}" for n in range(399))]
     tools = [_entry(name, [], pinned=name == "show_me") for name in names]
     configs = [
         {
-            "name": name,
-            "call_name": name,
-            "definition_key": "http_request",
-            "tool_id": str(uuid4()),
+            "mcp_server_url": "https://github.example.test/mcp",
+            "mcp_server_id": str(ref_of(tool).server).removeprefix("mcp_server:"),
+            "mcp_server_name": "github",
         }
-        for name in names
+        for tool in tools
     ]
-    manifest = build_tool_manifest_prompt(configs, tools)
-    assert "show_me" in manifest and "searchable_0" not in manifest
-    assert "tool_search" in manifest
     assert build_services_prompt(configs, tools) == (
         "## 연결한 서비스\n"
+        "- show_me: github\n"
         "- 목록에 없는 기능은 tool_search에 영문으로 검색하고, 찾은 뒤 call_tool로 실행합니다."
     )
     monkeypatch.setattr(settings, "tool_search_enabled", False)
-    full = build_tool_manifest_prompt(configs, tools)
-    assert "searchable_0" in full and "show_me" in full and "tool_search" not in full
+    full = build_services_prompt(configs, tools)
+    assert "- searchable_0: github" in full and "- show_me: github" in full
+    assert "tool_search" not in full
 
 
 async def test_scripted_reply_reads_the_dispatch_result_and_the_first_request_budget():

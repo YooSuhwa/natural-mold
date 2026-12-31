@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ import pytest
 from langchain_core.messages import HumanMessage
 
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
+from app.agent_runtime.runtime.instructions import FILES, split_layers
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import (
     ASSISTANT_RUNTIME_POLICY,
@@ -957,10 +959,9 @@ async def test_execute_stream_keeps_temporal_context_out_of_user_message(
 
     system_prompt = mock_build.call_args[0][2]
     assert system_prompt.startswith("Hello")
-    assert "현재 기준 날짜" in system_prompt
-    assert "Interactive Tool Rules" in system_prompt
-    assert "ask_user" in system_prompt
-    assert "MCP" in system_prompt
+    assert "오늘 날짜는 이 지침에 없습니다. 필요하면 날짜 도구로 확인합니다." in system_prompt
+    assert not re.search(r"20[0-9]{2}|[0-9]{1,2}시", system_prompt)
+    assert "- 시간대: Asia/Seoul" in system_prompt
 
     messages = captured_stream_messages["messages"]
     assert len(messages) == 1
@@ -1815,9 +1816,10 @@ async def test_execute_stream_injects_product_memory_tools_and_prompt(
     build_args = mock_build.call_args.args
     tool_names = {getattr(tool, "name", "") for tool in build_args[1]}
     assert {"propose_memory", "save_user_memory", "save_agent_memory"} <= tool_names
-    assert "## Long-term Memory" in build_args[2]
-    assert "explicitly asks you to remember" in build_args[2]
-    assert "propose_memory" in build_args[2]
+    shared, chat = split_layers(build_args[2])
+    assert "- 사용자가 기억해 달라고 하면 저장 도구부터 호출합니다." in shared
+    assert "memory_proposed면 승인을 기다린다고 알립니다" in shared
+    assert chat.endswith("\n\n## Long-term Memory\n- The user prefers Korean.")
     mock_memory_prompt.assert_awaited_once()
     mock_memory_write_policy.assert_awaited_once()
 
@@ -1858,7 +1860,9 @@ async def test_prepare_runtime_components_adds_memory_rules_without_memory_file(
 
     assert memory_tool in components.tools
     assert components.memory_sources is None
-    assert "Long-term Memory Tool Rules" in components.system_prompt
+    assert "- 사용자가 기억해 달라고 하면 저장 도구부터 호출합니다." in components.system_prompt
+    assert "search_memory" not in components.system_prompt
+    assert "읽는 기억: 없음. 저장: 개인, 이 에이전트" in components.system_prompt
     load_memory_prompt.assert_not_awaited()
 
 
@@ -1878,7 +1882,6 @@ async def test_prepare_stored_filesystem_profile_omits_skill_execution_capabilit
     from app.agent_runtime import runtime_component_builder as executor
 
     model = MagicMock()
-    artifact_prompt = MagicMock(return_value="generated-file-rules")
     resolve_credentials = AsyncMock()
     add_skill_secrets = MagicMock()
     execute_tool = MagicMock()
@@ -1902,7 +1905,6 @@ async def test_prepare_stored_filesystem_profile_omits_skill_execution_capabilit
     monkeypatch.setattr(executor, "_append_e2e_scripted_search_tool", lambda _tools: None)
     monkeypatch.setattr(executor, "_append_e2e_ui_data_demo_tool", lambda _tools: None)
     monkeypatch.setattr(executor, "_memory_write_policy_for_run", AsyncMock(return_value="off"))
-    monkeypatch.setattr(executor, "_artifact_file_instruction_prompt", artifact_prompt)
     monkeypatch.setattr(executor, "resolve_runtime_credentials", resolve_credentials)
     monkeypatch.setattr(executor, "_add_skill_secrets_to_run", add_skill_secrets)
     monkeypatch.setattr(
@@ -1937,7 +1939,9 @@ async def test_prepare_stored_filesystem_profile_omits_skill_execution_capabilit
     assert {tool.name for tool in components.tools} == {"safe_search"}
     assert components.tools == [configured_tools["safe_search"]]
     assert set(components.interrupt_on or {}) == {"write_file", "edit_file"}
-    assert artifact_prompt.called is expects_artifact_prompt
+    assert (FILES in components.system_prompt) is expects_artifact_prompt
+    assert ("- 대화 폴더: " in components.system_prompt) is expects_artifact_prompt
+    assert "execute_in_skill" not in components.system_prompt
     resolve_credentials.assert_not_awaited()
     add_skill_secrets.assert_not_called()
 

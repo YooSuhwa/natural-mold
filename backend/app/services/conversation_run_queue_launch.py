@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.agent_runtime.basic_tools import basic_tools_scope
 from app.agent_runtime.memory_paths import origin_run_path
 from app.agent_runtime.run_error_codes import ROOM_BUDGET_RUN_CODES, run_error_code
 from app.agent_runtime.runtime_config import AgentConfig
@@ -282,7 +283,7 @@ async def _launch_claimed_input(
                 and source != ROOM_SOURCE
             ):
                 resolve_options["run_path"] = await origin_run_path(db, command.parent)
-            with connections_strict(left_out):
+            with connections_strict(left_out), basic_tools_scope(run_metadata):
                 resolved: AgentConfig = await facade_attr("resolve_agent_context")(
                     db,
                     queued.conversation_id,

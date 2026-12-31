@@ -133,7 +133,8 @@ async def test_recalled_memory_follows_the_path(
     assert (USER_FACT in block, AGENT_FACT in block) == (user_seen, agent_seen)
     assert USER_FACT not in prompt and AGENT_FACT not in prompt
     assert len(briefs) == int(user_seen) + int(agent_seen)
-    assert ("## 기억 사용 규칙" in prompt) == (user_seen or agent_seen)
+    reads = {(True, True): "both", (False, True): "agent"}.get((user_seen, agent_seen))
+    assert cfg.memory_search_scopes == reads
 
 
 @pytest.mark.parametrize(

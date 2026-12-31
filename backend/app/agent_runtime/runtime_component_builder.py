@@ -92,9 +92,7 @@ from app.agent_runtime.runtime.models import (
     single_send_candidate as _single_send_candidate,  # noqa: F401 - preparation binding
 )
 from app.agent_runtime.runtime.prompts import (
-    _artifact_file_instruction_prompt,
     _interactive_tool_instruction_prompt,
-    _memory_tool_instruction_prompt,
     _system_prompt_with_temporal_context,
 )
 from app.agent_runtime.runtime.reliability import (
@@ -159,9 +157,6 @@ from app.agent_runtime.runtime_preparation_support import (
     append_builtin_tools_impl as _append_builtin_tools_impl,
 )
 from app.agent_runtime.runtime_preparation_support import (
-    build_runtime_skills_prompt as _build_runtime_skills_prompt_impl,
-)
-from app.agent_runtime.runtime_preparation_support import (
     configured_recursion_limit_impl as _configured_recursion_limit_impl,
 )
 from app.agent_runtime.runtime_preparation_support import (
@@ -215,15 +210,15 @@ __all__ += ["_TODO_LIST_MIDDLEWARE_NAME", "_actor_backend", "_actor_backend_impl
 __all__ += ["_add_skill_secrets_to_run", "_add_skill_secrets_to_run_impl"]
 __all__ += ["_append_builtin_tools_impl", "_append_e2e_scripted_search_tool"]
 __all__ += ["_append_e2e_ui_data_demo_tool", "_append_temporal_tools"]
-__all__ += ["_artifact_file_instruction_prompt", "_build_agent_impl"]
+__all__ += ["_build_agent_impl"]
 __all__ += ["_build_default_reliability_middleware", "_build_interrupt_on_policy"]
 __all__ += ["_build_mcp_tools", "_build_model_candidates", "_build_model_with_fallback"]
 __all__ += ["_build_moldy_filesystem_middleware", "_build_moldy_filesystem_middleware_impl"]
-__all__ += ["_build_runtime_skills_prompt_impl", "_configured_recursion_limit"]
+__all__ += ["_configured_recursion_limit"]
 __all__ += ["_configured_recursion_limit_impl", "_create_skill_execute_tool"]
 __all__ += ["_default_interrupt_on_from_tools", "_has_visible_ai_content"]
 __all__ += ["_interactive_tool_instruction_prompt", "_is_retryable_model_error"]
-__all__ += ["_load_memory_context", "_memory_tool_instruction_prompt"]
+__all__ += ["_load_memory_context"]
 __all__ += ["_memory_write_policy_for_run", "_middleware_name", "_middleware_name_impl"]
 __all__ += ["_model_chain", "_model_constructor_params", "_normalize_declarative_subagents"]
 __all__ += ["_normalize_declarative_subagents_impl", "_normalize_stored_policy_subagents"]

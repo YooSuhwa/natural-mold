@@ -47,6 +47,7 @@ from app.agent_runtime.runtime.connection_guard_order import (
     with_question,
     with_saved_names,
 )
+from app.agent_runtime.runtime.instructions import RUN_SCRIPTS
 from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
 from app.agent_runtime.runtime.tool_result_boundary import with_tool_result_boundary
 from app.agent_runtime.runtime.tool_texts import HELPER, rules_for_helper, told
@@ -354,6 +355,8 @@ def _with_refusals(spec: dict[str, Any], planned: bool) -> dict[str, Any]:
     if planned:
         tools = without_scripts(tools)
         spec = {**spec, "tools": tools}
+        if isinstance(prompt := spec.get("system_prompt"), str):
+            spec["system_prompt"] = prompt.replace(RUN_SCRIPTS, "")
     if not is_main(tools) and not any(shown_reason(tool) for tool in tools):
         return spec
     return {**spec, "middleware": [RefusedCalls(), *(spec.get("middleware") or [])]}
