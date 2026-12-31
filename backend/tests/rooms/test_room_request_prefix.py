@@ -8,9 +8,12 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from langchain.agents.middleware.types import ModelRequest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime import moldy_budget
+from app.agent_runtime.moldy_budget import MainInputLimitMissing
 from app.authz.room_execution_context import _ISSUER, RoomExecutionContext
 from app.config import settings
 from app.conversation_gate import room_model_materials, room_supplements
@@ -248,7 +251,9 @@ class Shelf:
     work: RoomWork
 
     async def add(self, name: str, size: int = 0) -> str:
-        words = f"Contents of {name}"
+        return await self.write(name, f"Contents of {name}".ljust(size, "."))
+
+    async def write(self, name: str, words: str) -> str:
         async with TestSession() as db:
             file, _ = await register_file(
                 db,
@@ -257,7 +262,7 @@ class Shelf:
                 command_id=uuid4(),
                 filename=f"{name}.txt",
                 media_type="text/plain",
-                content=words.ljust(size, ".").encode(),
+                content=words.encode(),
                 authz=self.work.scene.authz,
             )
             await db.commit()
@@ -389,6 +394,19 @@ async def test_a_kept_file_never_makes_a_request_too_long_for_the_model(
     old, new = await shelf.add("old", 30_000), await shelf.add("new", 60_000)
     await _follow(work, [old], [], [new], [])
     assert _files(work) == [["old.txt"], ["old.txt"], ["new.txt"], []]
+
+
+@pytest.mark.parametrize("words", ["", "The old rules."])
+async def test_a_kept_file_is_left_out_when_the_limit_of_the_model_is_unknown(
+    work: RoomWork, shelf: Shelf, monkeypatch: pytest.MonkeyPatch, words: str
+) -> None:
+    def unknown(request: ModelRequest) -> int:
+        raise MainInputLimitMissing
+
+    monkeypatch.setattr(moldy_budget, "cap", unknown)
+    old, new = await shelf.write("old", words), await shelf.add("new")
+    await _follow(work, [old], [], [new], [])
+    assert _files(work) == [["old.txt"], [], ["new.txt"], []]
 
 
 async def _change_settings(work: RoomWork) -> None:

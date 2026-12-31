@@ -131,7 +131,10 @@ def _has_room(request: ModelRequest, materials: Sequence[Material]) -> bool:
 
     documents = [document for item in materials for document in item.documents]
     whole = request.override(messages=[*request.messages, *documents])
-    return not calculate(estimate(whole), cap(whole))
+    try:
+        return not calculate(estimate(whole), cap(whole))
+    except ContextOverflowError:
+        return False
 
 
 @asynccontextmanager
