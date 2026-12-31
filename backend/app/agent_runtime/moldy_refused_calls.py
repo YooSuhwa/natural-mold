@@ -51,8 +51,9 @@ NO_CHILD_DRAFT: Final = _content(
 )
 GOAL_TURN: Final = (
     "Tool call denied: goal_followup_tool_restricted. 목표를 자동으로 이어 가는 차례라 이 호출은 "
-    "실행하지 않았습니다. 웹 검색처럼 읽기만 하는 도구와 이 대화의 파일로 할 수 있는 일까지만 "
-    "하고, 사용자가 해야 할 일이 남으면 답에 적으세요."
+    "실행하지 않았습니다. 이번 차례에는 도구 목록에 있는 web_search, web_scraper, "
+    "current_datetime, resolve_relative_date와 이 대화의 파일을 읽고 쓰는 도구만 쓸 수 있습니다. "
+    "사용자가 해야 할 일이 남으면 답에 적으세요."
 )
 _REASONS: Final = frozenset(
     {READ_ONLY, RESULT_TURN, NO_PROPOSAL, NO_DRAFT, NO_CHILD_DRAFT, GOAL_TURN}

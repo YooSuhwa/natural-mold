@@ -199,7 +199,6 @@ async def prepare_runtime_components_impl(
         tenant_id=str(cfg.org_context.tenant_id),
         evaluation=cfg.provider == "evaluation",
     )
-    readable = {id(config) for config in readable_goal_tool_configs(runtime_tool_configs)}
     for tool_config in runtime_tool_configs:
         if tool_config.get("mcp_server_url"):
             mcp_configs.append(tool_config)
@@ -207,7 +206,7 @@ async def prepare_runtime_components_impl(
         tool = bindings.create_tool_for_runtime(tool_config)
         if tool is not None:
             langchain_tools.append(tool)
-            if id(tool_config) in readable:
+            if readable_goal_tool_configs([tool_config]):
                 goal_read_tools.append(tool)
 
     mode = (

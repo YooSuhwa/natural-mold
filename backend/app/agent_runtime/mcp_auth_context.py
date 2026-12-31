@@ -435,7 +435,8 @@ def substitute_result(requirement: dict[str, Any], tool_name: str) -> tuple[str,
     }
     content = (
         f"[MCP Auth Error] {tool_name}: auth_required: the connection this tool needs is not "
-        "set up for this run"
+        "set up for this run. Only the main agent can ask the user for it. A subagent must not try "
+        "again: it reports that the main agent has to call this tool itself"
     )
     return content, {ARTIFACT_KEY: payload}
 

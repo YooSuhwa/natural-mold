@@ -218,6 +218,30 @@ async def test_a_service_the_user_went_on_without(
     _changed_from(chat)
 
 
+@pytest.mark.parametrize(("called", "prepared"), [(BLOG, False), (WIKI, False), (WIKI, True)])
+async def test_a_subagent_that_needs_a_connection(
+    chat: ClaudeChat, cards: None, called: str, prepared: bool
+) -> None:
+    """It learns that the main agent has to call the tool, which then shows the card."""
+    if prepared:
+        await _use_prepared_runs(chat)
+    await _link_services(chat)
+    await chat.protect("block")
+    delegate = {"description": "매출 조사", "subagent_type": "general-purpose"}
+    chat.wire.script = [
+        [THINKING, tool_use("task", delegate, "toolu_task")],
+        [THINKING, tool_use(called, {"query": "매출"}, "toolu_child")],
+        [text("연결이 필요합니다.")],
+        [THINKING, tool_use(called, {"query": "매출"}, "toolu_main")],
+    ]
+    asked = await chat.ask(SALES)
+
+    assert asked.status == "interrupted"
+    assert (
+        "the main agent has to call this tool itself" in _results(chat.requests[2])["toolu_child"]
+    )
+
+
 async def test_a_service_with_many_tools_connected_later(chat: ClaudeChat, cards: None) -> None:
     """Its tools are many enough to be searched for, whether it is connected or not."""
     await _link_services(chat, pages=40)
@@ -649,6 +673,12 @@ async def test_a_run_that_continues_a_goal_does_only_what_it_may(
         await _use_prepared_runs(chat)
     await _set_up(chat, monkeypatch, agent)
     await chat.ask_before(BLOG, WIKI, "task", "write_file")
+    async with TestSession() as db:
+        pages = Tool(name="웹 페이지", definition_key="builtin:web_scraper", parameters={}, **OWNER)
+        db.add(pages)
+        await db.flush()
+        db.add(AgentToolLink(agent_id=chat.agent_id, tool_id=pages.id))
+        await db.commit()
     elsewhere = {"file_path": "/agents/notes.md", "content": "메모"}
     delegate = {"description": "매출 조사", "subagent_type": "general-purpose"}
     calls = {
@@ -661,10 +691,13 @@ async def test_a_run_that_continues_a_goal_does_only_what_it_may(
             f"toolu_{name}": tool_use(name, {"query": "매출"}, f"toolu_{name}")
             for name in (BLOG, WIKI)
         }
-    today = tool_use("current_datetime", {}, "toolu_today")
+    reads = {
+        "toolu_today": tool_use("current_datetime", {}, "toolu_today"),
+        "toolu_page": tool_use("web_scraper", {"url": "http://127.0.0.1/"}, "toolu_page"),
+    }
     chat.wire.script = [
         [text("먼저 정리했습니다.")],
-        [THINKING, *calls.values(), today],
+        [THINKING, *calls.values(), *reads.values()],
         [text("남은 일을 적었습니다.")],
     ]
     await _tell_goal(chat, "보고서 완성", 0)
@@ -673,7 +706,7 @@ async def test_a_run_that_continues_a_goal_does_only_what_it_may(
 
     assert {run.status for run in await chat.runs()} == {"completed"}
     refused = {ident: GOAL_TURN in told for ident, told in _results(chat.requests[2]).items()}
-    assert refused == {**dict.fromkeys(calls, True), "toolu_today": False}
+    assert refused == {**dict.fromkeys(calls, True), **dict.fromkeys(reads, False)}
     _changed_from(chat)
     await chat.protect("block")
     assert (await chat.ask(COST)).status == "completed"
