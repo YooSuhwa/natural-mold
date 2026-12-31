@@ -101,9 +101,12 @@ async def leave_out(fence: RunFence, run: ConversationRun, *, again: bool) -> Ru
         items: dict[str, str | None] = {}
         for mark in await marks(db, ctx, conversation_id):
             items = {**mark.items, **items}
-        looks = _answers_a_question(run) and await authorized(
-            db, ctx, conversation_id, private=True, inputs=False
-        )
+        try:
+            looks = _answers_a_question(run) and await authorized(
+                db, ctx, conversation_id, private=True, inputs=False
+            )
+        except GateRejected as exc:
+            raise ExecutionAuthorityUnavailable("Chat sources cannot be checked now") from exc
     for team in teams if looks else ():
         if str(team.id) in items:
             continue

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.chat_recovery.fence import current_run_fence, lock_run_fence
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_reference.queries import (
     ReferenceScope,
     ReferenceUnavailable,
@@ -23,6 +24,7 @@ KEY = "team_sources_v1"
 
 
 async def matches_object(tenant: UUID, key: str, expected: str) -> bool:
+    """A storage that does not answer now raises: the file may still be the same."""
     from starlette.concurrency import run_in_threadpool
 
     from app.services.artifact_storage import (
@@ -35,8 +37,10 @@ async def matches_object(tenant: UUID, key: str, expected: str) -> bool:
         storage = get_artifact_storage_backend()
         path = await storage.local_path(object_key=key, tenant_id=tenant)
         return await run_in_threadpool(_sha256_path, path) == expected
-    except (OSError, ValueError, ArtifactStorageBackendUnavailableError):
+    except (FileNotFoundError, ValueError):
         return False
+    except (OSError, ArtifactStorageBackendUnavailableError) as exc:
+        raise GateRejected(GateReason.STALE_POLICY) from exc
 
 
 async def capture(

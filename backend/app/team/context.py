@@ -8,7 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
-from app.chat_recovery.fence import ExecutionPermissionChanged, RunFence
+from app.chat_recovery.fence import (
+    ExecutionAuthorityUnavailable,
+    ExecutionPermissionChanged,
+    RunFence,
+)
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.policy import GatePolicy, current_web_ingress_policy
 from app.models.conversation import Conversation
@@ -327,14 +331,18 @@ async def _in_use(
 async def require_current_context(
     db: AsyncSession, fence: RunFence, *, child: bool = False
 ) -> None:
-    if not await can_read_thread(
-        db,
-        fence.tenant,
-        fence.conversation_id,
-        child=child,
-        active=fence,
-        without=fence.withdrawn,
-    ):
+    try:
+        readable = await can_read_thread(
+            db,
+            fence.tenant,
+            fence.conversation_id,
+            child=child,
+            active=fence,
+            without=fence.withdrawn,
+        )
+    except GateRejected as exc:
+        raise ExecutionAuthorityUnavailable("Chat sources cannot be checked now") from exc
+    if not readable:
         raise ExecutionPermissionChanged("Team input permission changed")
 
 

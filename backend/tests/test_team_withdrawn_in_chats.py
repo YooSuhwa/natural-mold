@@ -21,8 +21,10 @@ from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text
 from app.models.agent import Agent
+from app.models.message_attachment import MessageAttachment
 from app.models.organization import Organization, Tenant
 from app.schemas.conversation_gate import ConversationGateConfig, DetectionAction
+from app.services import chat_resource_context_sources
 from app.services.tenants.versioning import bump_timestamp
 from app.team import messages
 from app.team.contract import new_reference
@@ -77,6 +79,19 @@ async def _stops(chat: ClaudeChat, run: Awaitable[Any], code: str, *, shown: str
         await run
     with pytest.raises(AssertionError, match=code):
         await chat.last_run()
+
+
+async def _reads_a_file(team: TeamChat) -> str:
+    """The chat reads a report, and then a file of another chat."""
+    other = await _next_chat(team.chat)
+    file = await _upload(other, "plan.txt", "계획서 내용")
+    other.wire.script = [_says("봤습니다.")]
+    await other.ask("이거 봐", attachmentIds=[file])
+    team.told(_says(SUMS_UP))
+    await team.chat.ask("시장 조사")
+    team.chat.wire.script = [_says("파일 답")]
+    await team.chat.ask("파일 봐", **_from_other_chats(file))
+    return file
 
 
 def _told(requests: list[Request], *words: str) -> list[int]:
@@ -154,6 +169,41 @@ async def test_the_chat_goes_on_after_a_file_of_another_chat_was_deleted(
     assert not _told(later, REPORT, "계획서 내용")
     assert _told(later, SUMS_UP) == ([] if read else [0, 1, 2])
     assert not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+@prepared
+async def test_a_file_of_another_chat_stays_when_it_was_only_renamed(team: TeamChat) -> None:
+    chat, file = team.chat, await _reads_a_file(team)
+    first = len(team.asked)
+    async with TestSession() as db:
+        (await db.get_one(MessageAttachment, UUID(file))).filename = "계획.txt"
+        await db.commit()
+    await _ask(chat, "하나", "둘")
+
+    later = team.asked[first:]
+    assert _told(later, REPORT) == _told(later, "계획서 내용") == [0, 1]
+    assert _starts_alike(later) and not misfit_thinking(chat.requests)
+
+
+@prepared
+@pytest.mark.parametrize("where", ["_sha256_path", "run_in_threadpool"])
+async def test_only_the_run_stops_while_the_files_do_not_answer(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    chat, _ = team.chat, await _reads_a_file(team)
+    first = len(team.asked)
+
+    def broken(*_args: Any) -> str:
+        raise OSError("storage is down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(chat_resource_context_sources, where, broken)
+        await _stops(chat, chat.ask("하나"), "authority_unavailable", shown="STALE_POLICY")
+    await _ask(chat, "둘")
+
+    later = team.asked[first:]
+    assert _told(later, REPORT) == _told(later, "계획서 내용") == list(range(len(later)))
+    assert not any(withdrawn_by(run.metadata_json) for run in await chat.runs())
 
 
 @prepared
