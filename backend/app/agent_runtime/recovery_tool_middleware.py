@@ -234,7 +234,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
         from app.agent_runtime.moldy_access import denial
         from app.agent_runtime.moldy_refused_calls import refused
 
-        if answer := await refused(request.tool_call):
+        if answer := await refused(request.tool_call, request.tool):
             return answer
 
         if denied := await denial(request):

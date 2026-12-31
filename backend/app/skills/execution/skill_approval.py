@@ -392,6 +392,8 @@ async def link_actions(db, row, payload):
                 raise ApprovalStale("stale")
             continue
         call_id = config.get("skill_call_id") if isinstance(config, dict) else None
+        if row.namespace and isinstance(config, dict) and ref is None and call_id is None:
+            continue
         if (
             not isinstance(config, dict)
             or not isinstance(call_id, str)

@@ -88,6 +88,7 @@ SIGNATURES: dict[str, list[str]] = {
     ],
     "append_prompt_caching_middleware": ["middleware"],
     "compiled_subagents": ["graph"],
+    "offered_tools": ["graph"],
 }
 
 

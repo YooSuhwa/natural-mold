@@ -5,6 +5,8 @@ from typing import Literal
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.agent_runtime.runtime.tool_texts import PROPOSE_FIELDS
+
 NAME = "moldy_propose_work"
 
 PROMPT = (
@@ -45,26 +47,21 @@ PROMPT = (
 class ProposalRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     kind: Literal["self", "delegate", "briefing", "monitor"] = Field(
-        description=(
-            "지속 관찰이나 조건부 알림은 monitor, 반복 일정 브리핑은 briefing, 지정한 "
-            "담당자에게 조사를 맡기면 delegate, 일회성 심층 조사만 self."
-        ),
+        description=PROPOSE_FIELDS["kind"],
     )
     researcher: str | None = Field(
         default=None,
         min_length=1,
         max_length=120,
-        description="delegate에서만 사용자가 지정한 담당자 이름을 그대로 씁니다. 그 밖에는 null.",
+        description=PROPOSE_FIELDS["researcher"],
     )
     recurrence: Literal["daily", "weekdays"] | None = Field(
         default=None,
-        description=(
-            "For briefing only. 평일 (Monday to Friday) = weekdays, 매일 (every day) = daily."
-        ),
+        description=PROPOSE_FIELDS["recurrence"],
     )
     local_time: str | None = Field(
         default=None,
-        description="briefing에서만 현지 시각을 24시간제 HH:MM으로 씁니다. 그 밖에는 null.",
+        description=PROPOSE_FIELDS["local_time"],
         pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
     )
 

@@ -11,7 +11,7 @@ from ``dev-plan-context-compaction-marker.md``:
 * ★ the real answer content survives intact (suppress must be exact-match only),
 * with the flag off, no markers or internal summary tokens reach the wire.
 
-Deep Agents 0.7.30+ counts the system prompt and tool schemas (about 3,600 tokens
+Deep Agents 0.7.30+ counts the system prompt and tool schemas (about 2,700 tokens
 here) against the input budget and refuses a request that still does not fit after
 compaction, so the window must hold that overhead. ``_WINDOW`` and ``_REPEAT`` keep
 the original shape: no compaction on the first run, one on each later run.
@@ -82,7 +82,7 @@ class _FallbackAfterCompactionModel(_FakeModel):
                 assert_never(unreachable)
 
 
-_WINDOW = 12_000
+_WINDOW = 11_000
 _REPEAT = 4_400
 
 

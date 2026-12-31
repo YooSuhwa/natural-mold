@@ -51,6 +51,7 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         "langchain_anthropic.middleware.prompt_caching.AnthropicPromptCachingMiddleware",
         "langchain.agents.middleware.human_in_the_loop.HumanInTheLoopMiddleware",
         "langchain.agents.middleware.todo.TodoListMiddleware",
+        "app.agent_runtime.runtime.tool_texts.TodoToolMiddleware",
         EMPTY_CONTENT_RETRY,
         "app.llm_gateway.middleware.RouteFallbackMiddleware",
         MEMORY_RECALL,

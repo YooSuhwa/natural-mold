@@ -114,7 +114,7 @@ async def test_display_notice_cannot_block_a_later_turn(stage: Stage) -> None:
 async def test_summary_and_final_model_do_not_receive_display_notice(guard_enabled: bool) -> None:
     rules = replace(BUILTIN_TEMPLATES["kr-default"], display_name="합성 회사 전용 정책")
     model = _model(AIMessage(content="요약"), AIMessage(content="최종 답변"))
-    model.profile = {"max_input_tokens": 6000}
+    model.profile = {"max_input_tokens": 5000}
     agent, config, _ = await _run(model, BLOCKED_PROMPT, rules=rules)
     notice = (await _stored(agent, config))[-1]
     assert rules.notice_name in notice.text
