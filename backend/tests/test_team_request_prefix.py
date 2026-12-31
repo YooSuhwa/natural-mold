@@ -14,7 +14,7 @@ from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.model_provider_builders import create_chat_model
@@ -30,12 +30,14 @@ from app.chat_recovery.fence import (
 from app.config import settings
 from app.models.conversation_run import ConversationRun
 from app.models.execution_contract import ExecutionRequest, Participant
+from app.models.model import Model
 from app.models.organization import Organization
 from app.models.team import Delivery, Message
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_state import transition_run
 from app.services.execution_contract.admission import consume, transition
 from app.services.execution_contract.chat import _resume
+from app.team import live
 from app.team.live import History, TeamModelMiddleware, restore_chat_inputs
 from app.team.messages import TeamSession, send
 from app.team.tools import tools
@@ -85,11 +87,11 @@ class ParentChat:
             tools=tools(child=False),
             system_prompt="팀의 결과를 모아 답하세요.",
             middleware=[
-                *middleware,
                 EmptyContentRetryMiddleware(max_retries=1),
                 TeamModelMiddleware(),
                 RecoveryToolMiddleware(),
                 ToolResultBoundary(),
+                *middleware,
             ],
             checkpointer=self.saver,
         )
@@ -124,6 +126,12 @@ class ParentChat:
         self.fence = claim_run_owner(later, "next")
         await self.db.commit()
 
+    async def taken_over(self) -> None:
+        """Another worker goes on with the run of the one that died."""
+        run = await self.db.get_one(ConversationRun, self.fence.run_id, populate_existing=True)
+        self.fence = claim_run_owner(run, "another")
+        await self.db.commit()
+
     async def resumed(self) -> None:
         """Another run takes over the one that waits for the user's approval."""
         run = await self.db.get_one(ConversationRun, self.fence.run_id, populate_existing=True)
@@ -151,7 +159,9 @@ async def chat(
     root, *peers = priced
     wire = ChatWire()
     with direct_claude(monkeypatch, wire):
-        yield ParentChat(db, root, peers, wire, root.fence)
+        chat = ParentChat(db, root, peers, wire, root.fence)
+        monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: chat.saver)
+        yield chat
 
 
 def _kept(requests: list[Request]) -> None:
@@ -252,20 +262,56 @@ async def test_a_message_is_delivered_and_answered_only_once(chat: ParentChat) -
     _kept(chat.requests)
 
 
-async def test_a_message_that_cannot_be_delivered_leaves_the_earlier_ones_in_place(
-    chat: ParentChat, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("missing", ["budget", "price"])
+async def test_a_message_that_cannot_be_delivered_leaves_the_request_as_it_was(
+    chat: ParentChat, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
     await chat.tell("report", "첫째 보고")
     await chat.ask("시장 조사", [text("조사를 마쳤습니다.")])
     await chat.tell("report", "둘째 보고")
-    monkeypatch.setattr(settings, "team_messaging_budget", None)
+    if missing == "budget":
+        monkeypatch.setattr(settings, "team_messaging_budget", None)
+    else:
+        await chat.db.execute(update(Model).values(cost_per_input_token=None))
+        await chat.db.commit()
     await chat.ask("요약해 줘", [text("요약입니다.")])
 
-    before, after = (texts(one) for one in chat.requests)
-    assert after[: len(before)] == before
-    assert _times(chat.requests[1], "첫째 보고") == 1
-    assert _times(chat.requests[1], "둘째 보고") == 0
+    _kept(chat.requests)
+    assert [_times(one, "첫째 보고") for one in chat.requests] == [1, 1]
+    assert [_times(one, "둘째 보고") for one in chat.requests] == [0, 0]
+
+
+@pytest.mark.parametrize("died", ["with the answer", "before it was saved", "after it was saved"])
+async def test_the_chat_goes_on_after_a_worker_died_with_a_message(
+    chat: ParentChat, monkeypatch: pytest.MonkeyPatch, died: str
+) -> None:
+    report = await chat.tell("report", "첫째 보고")
+    observe, confirm = live.observe_output, live.confirm_saved
+
+    async def dies(*seen: Any, **more: Any) -> None:
+        if died == "before it was saved":
+            await observe(*seen, **more)
+        raise RuntimeError("the worker died")
+
+    step = "confirm_saved" if died == "after it was saved" else "observe_output"
+    monkeypatch.setattr(live, step, dies)
+    with pytest.raises(RuntimeError, match="the worker died"):
+        await chat.ask("시장 조사", [text("조사를 마쳤습니다.")])
+    monkeypatch.setattr(live, "observe_output", observe)
+    monkeypatch.setattr(live, "confirm_saved", confirm)
+    await chat.taken_over()
+    kept = died == "after it was saved"
+    chat.wire.script = [] if kept else [[THINKING, text("조사를 마쳤습니다.")]]
+    await chat.run(None)
+    await chat.next_turn()
+    await chat.ask("요약해 줘", [text("요약입니다.")])
+
+    if kept:
+        _kept(chat.requests)
     assert not misfit_thinking(chat.requests)
+    assert [_times(one, "첫째 보고") for one in chat.requests] == ([1, 1] if kept else [1, 0, 0])
+    row = await chat.db.get_one(Message, report.id, populate_existing=True)
+    assert row.state == ("consumed" if kept else "review") and bool(row.read_at) is kept
 
 
 async def test_nothing_is_sent_once_a_message_may_no_longer_be_read(chat: ParentChat) -> None:

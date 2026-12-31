@@ -15,15 +15,15 @@ from langgraph.runtime import Runtime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.checkpoint_messages import checkpoint_messages, run_checkpoint
-from app.agent_runtime.delegated_child_checkpoint import checked_child_id
-from app.agent_runtime.delegated_child_control import active_child
+from app.agent_runtime.delegated_child_checkpoint import saved_answers
+from app.agent_runtime.delegated_child_control import active_child, current_delegation_id
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.model_input_receipt import observe_message_delivery, text_digest
 from app.agent_runtime.runtime.placed_context import in_front
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import RunFence, current_run_fence, open_run_session
 from app.conversation_gate.decisions import GateRejected
+from app.guardrails.history import is_block_notice, refused_answers
 from app.models.team import Delivery, Message, Task, Team
 from app.services.execution_contract.identity import ContractError
 from app.team.access import clock, deny, owner
@@ -32,7 +32,6 @@ from app.team.messages import TeamSession
 from app.team.model_budget import team_input
 from app.team.runtime import runtime_session
 from app.team.tools import TeamTool
-from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 type History = dict[str | None, list[HumanMessage]]
 
@@ -101,8 +100,11 @@ async def restore_inputs(
         history[answer].append(message)
 
 
-async def restore_chat_inputs(fence: RunFence, history: History) -> None:
-    """The same for the agent that this chat belongs to, whichever run read the messages.
+async def restore_chat_inputs(
+    fence: RunFence, history: History, delegation: UUID | None = None
+) -> None:
+    """The same for the agent that this chat belongs to, or for the subagent of ``delegation``,
+    whichever run read the messages.
 
     A team whose messages may not be read any more is left out.
     """
@@ -110,6 +112,9 @@ async def restore_chat_inputs(fence: RunFence, history: History) -> None:
     from app.team.context import authorize_conversations
 
     ctx = fence.tenant
+    reader = Task.mode.in_(("root", "independent"))
+    if delegation:
+        reader = (Task.mode == "delegated") & (Task.delegation_id == delegation)
     async with open_run_session(fence) as db:
         teams = (
             await db.execute(
@@ -117,7 +122,7 @@ async def restore_chat_inputs(fence: RunFence, history: History) -> None:
                 .join(Task, Task.team_id == Team.id)
                 .filter_by(**owner(ctx), conversation_id=fence.conversation_id)
                 .where(
-                    Task.mode.in_(("root", "independent")),
+                    reader,
                     select(Message.id)
                     .where(
                         Message.team_id == Team.id,
@@ -173,7 +178,8 @@ async def claim_next(
     expected_question: UUID | None = None,
     history: History | None = None,
 ) -> dict[UUID, str]:
-    """``history``: the answers of a subagent, to fill with what it read before each of them."""
+    """``history``: the answers of a split member, to fill with what it read before each of
+    them."""
     async with open_run_session(fence) as db:
         from app.team.lease import current_lease
 
@@ -281,7 +287,12 @@ async def claim_next(
 
 
 async def observe_output(
-    fence: RunFence, mids: set[UUID], output: str | None, physical: UUID | None
+    fence: RunFence,
+    mids: set[UUID],
+    output: str | None,
+    physical: UUID | None,
+    *,
+    answered: bool = True,
 ) -> None:
     async with open_run_session(fence) as db:
         session = await runtime_session(db, fence)
@@ -308,7 +319,7 @@ async def observe_output(
             if not physical or not output:
                 from app.team.lifecycle import close_delivery
 
-                await close_delivery(db, row, "review")
+                await close_delivery(db, row, "review", answered=answered)
                 continue
             row.model_output_id = output
             row.model_event_id = uuid5(physical, "moldy/spend/0")
@@ -316,7 +327,11 @@ async def observe_output(
 
 
 async def confirm_saved(fence: RunFence) -> None:
-    """Release the run lock before saver I/O, then fence and match the entire batch again."""
+    """Release the run lock before saver I/O, then fence and match the entire batch again.
+
+    The worker that asked may have died in between, so this looks at the whole run.
+    """
+    from app.team.lifecycle import mark_read
     from app.team.split import child_scope
 
     child = active_child() or child_scope.get()
@@ -334,7 +349,6 @@ async def confirm_saved(fence: RunFence) -> None:
             recipient_id=session.task_id,
             state="inflight",
             consuming_run_id=fence.run_id,
-            consuming_generation=fence.generation,
         )
         batch = {
             row.id: (row.version, row.model_output_id, row.model_event_id)
@@ -342,34 +356,14 @@ async def confirm_saved(fence: RunFence) -> None:
         }
         if not batch or any(not output or not event for _, output, event in batch.values()):
             return
-    if child:
-        saved = await saver.aget_tuple(
-            {
-                "configurable": {
-                    "thread_id": str(fence.conversation_id),
-                    "checkpoint_ns": child.namespace,
-                    "moldy_run_id": str(fence.run_id),
-                    CHECKPOINT_TENANT_KEY: str(fence.tenant.tenant_id),
-                }
-            }
-        )
-        if not saved or not checked_child_id(
-            saved,
-            fence.conversation_id,
-            fence.run_id,
-            fence.tenant.tenant_id,
-            child.namespace,
-            child.tool_call_id,
-        ):
-            return
-    else:
-        saved = await run_checkpoint(
-            fence.conversation_id, fence.run_id, saver=saver, tenant_id=fence.tenant.tenant_id
-        )
-        if not saved:
-            return
-    outputs = {m.id for m in await checkpoint_messages(saver, saved) if isinstance(m, AIMessage)}
-    if not all(output in outputs for _, output, _ in batch.values()):
+    saved = await saved_answers(
+        saver,
+        fence.conversation_id,
+        fence.run_id,
+        fence.tenant.tenant_id,
+        (child.namespace, child.tool_call_id) if child else None,
+    )
+    if not saved or not all(output in saved[1] for _, output, _ in batch.values()):
         return
     async with open_run_session(fence) as db:
         current = await runtime_session(db, fence)
@@ -387,7 +381,6 @@ async def confirm_saved(fence: RunFence) -> None:
                 team_id=session.team_id,
                 task_id=session.task_id,
                 run_id=fence.run_id,
-                generation=fence.generation,
                 active=True,
                 state="dispatched",
             )
@@ -396,31 +389,21 @@ async def confirm_saved(fence: RunFence) -> None:
         if (
             not receipt
             or receipt.message_id not in {row.id for row in rows}
+            or {row.consuming_generation for row in rows} != {receipt.generation}
             or len({(row.model_output_id, row.model_event_id) for row in rows}) != 1
             or not rows[0].model_event_id
         ):
             raise deny()
-        receipt.active = False
-        receipt.state = "consumed"
-        if receiver.task.waiting_for and any(
-            row.question_id == receiver.task.waiting_for for row in rows
-        ):
-            receiver.task.waiting_for = None
-            receiver.task.interrupt = None
-            receiver.task.state = "running"
-            receiver.task.checkpoint = saved.checkpoint["id"]
-        now = await clock(db)
-        for row in rows:
-            row.state = "consumed"
-            row.read_at = now
-            row.consuming_checkpoint = saved.checkpoint["id"]
-            row.version += 1
+        await mark_read(db, rows, receipt, receiver.task, saved[0])
         await db.commit()
 
 
 class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
     """The retry layer of an ordinary run is outside this one, so a request that is sent again
     comes back here in the same step. Its messages are claimed only once.
+
+    A run whose agent has other tools but none for its team gets nothing new, and keeps what the
+    agent read in earlier runs of the chat.
     """
 
     def __init__(self, permit: Callable[[], AbstractAsyncContextManager[None]] = nullcontext):
@@ -451,24 +434,26 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             return await handler(
                 request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
             )
+        refused = refused_answers((request.state or {}).get("messages") or request.messages)
         history: History = {
             message.id: []
             for message in request.messages
-            if isinstance(message, AIMessage) and message.id
+            if isinstance(message, AIMessage) and message.id and message.id not in refused
         }
-        subagent = bool(split or active_child())
+        if not split and history:
+            await restore_chat_inputs(fence, history, current_delegation_id())
+        if request.tools and not any(isinstance(t, TeamTool) for t in request.tools):
+            return await handler(request.override(messages=in_front(request.messages, history)))
         try:
             async with self.permit():
                 questions: set[UUID] = set()
-                if history and not subagent:
-                    await restore_chat_inputs(fence, history)
                 step = get_config().get("metadata", {})["langgraph_checkpoint_ns"]
                 items = await claim_next(
                     fence,
                     sent=self._sent[1] if self._sent and self._sent[0] == step else None,
                     questions=questions,
                     expected_question=expected_question,
-                    history=history if subagent else None,
+                    history=history if split else None,
                 )
                 self._sent = step, items
                 if expected_question and expected_question not in items:
@@ -489,12 +474,7 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
                 run = await db.get(ConversationRun, fence.run_id)
                 if run and {RESUME, "team_question_start"}.intersection(run.metadata_json or {}):
                     raise ExecutionPermissionChanged("Team reply unavailable") from exc
-            return await handler(
-                request.override(
-                    messages=in_front(request.messages, history),
-                    tools=[t for t in request.tools if not isinstance(t, TeamTool)],
-                )
-            )
+            return await handler(request.override(messages=in_front(request.messages, history)))
         request = request.override(messages=in_front(request.messages, history))
         if waiting:
             from app.team.split_wait import required_wait
@@ -525,7 +505,8 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             if delivered:
                 await observe_output(fence, delivered, output, physical)
             if unclear := set(items) - delivered:
-                await observe_output(fence, unclear, None, None)
+                answered = not all(is_block_notice(message) for message in response.result)
+                await observe_output(fence, unclear, None, None, answered=answered)
         return response
 
     async def aafter_model(self, state: AgentState, runtime: Runtime) -> None:

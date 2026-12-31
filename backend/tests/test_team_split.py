@@ -297,10 +297,11 @@ async def test_checkpoint_reader_never_waits_holding_the_run_lock(
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from app.agent_runtime import delegated_child_checkpoint as saving
     from app.team import live
 
     sessions = live.open_run_session
-    read = live.checkpoint_messages
+    read = saving.checkpoint_messages
     current: ContextVar[AsyncSession | None] = ContextVar("current_session", default=None)
     observations = []
 
@@ -319,7 +320,7 @@ async def test_checkpoint_reader_never_waits_holding_the_run_lock(
         return await read(saver, saved)
 
     monkeypatch.setattr(live, "open_run_session", track)
-    monkeypatch.setattr(live, "checkpoint_messages", observe)
+    monkeypatch.setattr(saving, "checkpoint_messages", observe)
     await required_roundtrip(db, tmp_path, monkeypatch, False, None, "personal")
     assert observations == [False, False]
 

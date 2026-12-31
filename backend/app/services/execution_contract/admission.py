@@ -305,6 +305,9 @@ async def transition(db: AsyncSession, run: ConversationRun) -> None:
     req = await request_for_run(db, run.id)
     if not req or req.state not in ("running", "waiting"):
         return
+    from app.team.lifecycle import record_read
+
+    await record_read(db, run)
     if run.status == "interrupted":
         from app.team.parking import bind_interrupt
 

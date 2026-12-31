@@ -82,18 +82,23 @@ async def background_replies(cfg: AgentConfig) -> bool:
 
 
 def offer_tools(cfg: AgentConfig, existing: list[BaseTool], *, background: bool = False) -> bool:
+    """Whether the agent needs ``TeamModelMiddleware``: with the tools, which are added here, or
+    only to keep what it read in an earlier run of its chat."""
     child = _offered.get() is cfg
+    earlier = cfg.run_path == "subagent" or (
+        cfg.run_path == "chat" and bool(cfg.subagents_config or cfg.async_subagents)
+    )
     if not child:
         specs = cfg.subagents_config or ()
         if not background and not any(
             type(t) is TeamTool for spec in specs for t in spec.get("tools", ())
         ):
-            return False
+            return earlier
         if cfg.run_path != "chat" or not recovery_runtime_digest(cfg, version=2):
-            return False
+            return earlier
     options = tools(child=child)
     if {t.name for t in options} & {t.name for t in existing}:
-        return False
+        return earlier
     existing.extend(options)
     return True
 

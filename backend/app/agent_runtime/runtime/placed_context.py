@@ -55,6 +55,16 @@ def _summaries(request: ModelRequest) -> int:
     return next(told, len(request.messages))
 
 
+def without_placed(request: ModelRequest) -> list[AnyMessage]:
+    """The messages of ``request`` that the chat keeps, and its summary."""
+    kept = {message.id for message in _branch(request)}
+    return [
+        message
+        for message in request.messages
+        if not isinstance(message, HumanMessage) or message.id in kept or _is_summary(message)
+    ]
+
+
 def current_question(request: ModelRequest) -> str | None:
     return latest_question(_branch(request))
 
@@ -166,4 +176,5 @@ __all__ = [
     "latest_question",
     "put_back",
     "still_told",
+    "without_placed",
 ]
