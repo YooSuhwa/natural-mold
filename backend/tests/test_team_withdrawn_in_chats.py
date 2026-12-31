@@ -319,6 +319,50 @@ async def test_a_chat_that_may_not_keep_the_original_text_goes_on(
     assert not misfit_thinking(chat.requests)
 
 
+async def test_an_answer_that_was_made_again_from_one_that_read_the_report_is_left_out(
+    team: TeamChat,
+) -> None:
+    """One that replaced an answer from before the report stays."""
+    chat = team.chat
+    await _ask(chat, "처음")
+    team.told(_says(SUMS_UP))
+    await chat.ask("시장 조사")
+    for made in ("다시 만든 답", "또 만든 답"):
+        chat.wire.script = [_says(made)]
+        await chat.regenerate("시장 조사")
+    assert _told(team.asked[3:], SUMS_UP) == [0] and _told(team.asked[3:], "다시 만든 답") == [1]
+    await _switch(False)
+    first = len(team.asked)
+    await _ask(chat, "하나")
+    chat.wire.script = [_says("새 처음 답")]
+    await chat.regenerate("처음")
+    await _ask(chat, "둘")
+
+    later = team.asked[first:]
+    assert not _told(later, REPORT, SUMS_UP, "다시 만든 답", "또 만든 답")
+    assert spoken(later[0]) == [
+        ("user", "처음"),
+        ("assistant", "처음 답"),
+        ("user", "시장 조사"),
+        ("user", "하나"),
+    ]
+    assert spoken(later[-1]) == [("user", "처음"), ("assistant", "새 처음 답"), ("user", "둘")]
+    assert not misfit_thinking(chat.requests)
+
+
+async def test_an_answer_that_was_made_again_before_the_report_stays(team: TeamChat) -> None:
+    chat = team.chat
+    await _ask(chat, "처음")
+    team.told(_says(SUMS_UP))
+    await chat.ask("시장 조사")
+    chat.wire.script = [_says("새 처음 답")]
+    await chat.regenerate("처음")
+    await _switch(False)
+    await _ask(chat, "하나")
+    said = [words for _, words in spoken(team.asked[-1])]
+    assert said == ["처음", "새 처음 답", "하나"]
+
+
 @prepared
 @pytest.mark.parametrize("settled", [False, True])
 async def test_a_later_answer_is_made_again_without_the_report(

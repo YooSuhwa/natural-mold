@@ -113,7 +113,8 @@ async def leave_out(fence: RunFence, run: ConversationRun, *, again: bool) -> Ru
         if not teams and not any(refer for refer, _ in rows):
             return fence
         items: dict[str, str | None] = {}
-        for mark in await marks(db, ctx, conversation_id):
+        settled = await marks(db, ctx, conversation_id)
+        for mark in settled:
             items = {**mark.items, **items}
         looks, known = _answers_a_question(run), frozenset(map(UUID, items))
         try:
@@ -136,13 +137,48 @@ async def leave_out(fence: RunFence, run: ConversationRun, *, again: bool) -> Ru
                 items[str(one.id)] = await _shown_in(db, ctx, team, one)
     if not items:
         return fence
-    fence = replace(fence, withdrawn=frozenset(map(UUID, items)))
     async with open_run_session(fence) as db:
+        if len(items) > len(known):
+            await _add_remade(db, ctx, conversation_id, settled, items)
+        fence = replace(fence, withdrawn=frozenset(map(UUID, items)))
         await _require_own_result(db, fence)
         row = await lock_run_fence(db, fence)
         row.metadata_json = {**(row.metadata_json or {}), WITHDRAWN_KEY: {"items": items}}
         await db.commit()
     return fence
+
+
+async def _add_remade(
+    db: AsyncSession, ctx: OrgContext, conversation_id: UUID, settled: Marks, items: dict[str, Any]
+) -> None:
+    """The runs that made an answer again and were told one that may rest on ``items``."""
+    from app.agent_runtime.conversation_checkpointer import default_saver, run_first_answer
+    from app.services.ag_ui_fork_checkpoints import rests_on_left_out
+    from app.services.regeneration_resume import REGENERATED_KEY
+
+    run = ConversationRun
+    remade = run.metadata_json[REGENERATED_KEY]
+    rows = await db.execute(
+        select(run.id, remade)
+        .where(
+            run.conversation_id == conversation_id,
+            private_run_predicate(ctx),
+            remade["answer_id"].as_string().is_not(None),
+        )
+        .order_by(run.created_at, run.id)
+    )
+    for run_id, source in rows:
+        if str(run_id) in items or not await rests_on_left_out(
+            default_saver(),
+            thread_id=str(conversation_id),
+            tenant_id=ctx.tenant_id,
+            checkpoint_id=source["checkpoint_id"],
+            answer_id=source["answer_id"],
+            withdrawn=[*settled, Mark(items)],
+        ):
+            continue
+        if first := await run_first_answer(db, ctx, conversation_id, run_id):
+            items[str(run_id)] = first
 
 
 async def unshown(
