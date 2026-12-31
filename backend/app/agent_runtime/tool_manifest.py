@@ -84,6 +84,36 @@ def _server_names(tool_configs: Iterable[Mapping[str, Any]]) -> dict[str, str]:
     }
 
 
+def _listed_tools(
+    tools: Iterable[BaseTool], *, tool_risk: ToolRiskPolicy | None, model: Any
+) -> tuple[list[BaseTool], bool]:
+    """The tools the model may call itself, and whether it finds the rest with
+    ``tool_search``."""
+    from app.guardrails.tool_risk import blocked_names
+    from app.tool_gateway.catalog import selected_catalog
+
+    tools = list(tools)
+    blocked = frozenset() if tool_risk is None else blocked_names(tool_risk, tools)
+    allowed = [tool for tool in tools if tool.name not in blocked]
+    catalog = selected_catalog(model, allowed)
+    hidden = catalog.unpinned if catalog else ()
+    return [tool for tool in allowed if tool.name not in hidden], catalog is not None
+
+
+def _service_of(tool: BaseTool, servers: dict[str, str]) -> str | None:
+    """The display name of the MCP server ``tool`` comes from, connected or not."""
+    from app.agent_runtime.mcp_tool_loader import connection_requirement
+    from app.tools.keys import ref_of
+
+    resource = (connection_requirement(tool) or {}).get("resource") or {}
+    if resource.get("type") == "mcp_server":
+        return _flat(str(resource.get("name") or "")) or "MCP"
+    ref = ref_of(tool)
+    if ref.key.startswith("mcp:") and ref.server in servers:
+        return servers[ref.server] or "MCP"
+    return None
+
+
 def build_tool_manifest_prompt(
     tool_configs: Iterable[Mapping[str, Any]],
     tools: Iterable[BaseTool],
@@ -96,44 +126,47 @@ def build_tool_manifest_prompt(
     entries (``build_tools_config``): they tell its own built-in and registry tools from the
     platform's and name each MCP tool's server. A tool the company's ``tool_risk`` blocks
     is left out: the graph is built without it (``apply_to_agent``)."""
-    from app.agent_runtime.mcp_tool_loader import connection_requirement
-    from app.guardrails.tool_risk import blocked_names
-    from app.tool_gateway.catalog import selected_catalog
-    from app.tools.keys import ref_of
-
     configs = list(tool_configs)
-    own = _own_purposes(configs)
-    servers = _server_names(configs)
-    tools = list(tools)
-    blocked = frozenset() if tool_risk is None else blocked_names(tool_risk, tools)
-    allowed = [tool for tool in tools if tool.name not in blocked]
-    catalog = selected_catalog(model, allowed)
+    own, servers = _own_purposes(configs), _server_names(configs)
+    listed, searchable = _listed_tools(tools, tool_risk=tool_risk, model=model)
     lines: dict[str, str] = {}
-    for tool in allowed:
-        if catalog and tool.name in catalog.unpinned:
-            continue
+    for tool in listed:
         if tool.name in lines:
             continue
-        resource = (connection_requirement(tool) or {}).get("resource") or {}
-        if resource.get("type") == "mcp_server":
-            name = _flat(str(resource.get("name") or "")) or "MCP"
-            lines[tool.name] = f"- {tool.name}: {name}"
-            continue
-        ref = ref_of(tool)
-        if ref.key.startswith("mcp:") and ref.server in servers:
-            lines[tool.name] = f"- {tool.name}: {servers[ref.server] or 'MCP'}"
+        if (service := _service_of(tool, servers)) is not None:
+            lines[tool.name] = f"- {tool.name}: {service}"
         elif tool.name in own:
             description = own[tool.name]
             purpose = _first_sentence(tool.description if description is None else description)
             lines[tool.name] = f"- {tool.name}: {purpose}" if purpose else f"- {tool.name}"
-    if not lines and catalog is None:
+    if not lines and not searchable:
         return ""
     block = [HEADING, INTRO, *(lines[name] for name in sorted(lines))]
-    if catalog:
+    if searchable:
         block.append(
             "목록에 없는 기능은 tool_search에 영문으로 검색하고, 찾은 뒤 call_tool로 실행합니다."
         )
     return "\n".join(block)
+
+
+def build_services_prompt(
+    tool_configs: Iterable[Mapping[str, Any]],
+    tools: Iterable[BaseTool],
+    *,
+    tool_risk: ToolRiskPolicy | None = None,
+    model: Any = None,
+) -> str:
+    """``build_tool_manifest_prompt`` for the shared instructions: only what the tool
+    definitions do not say, the service behind each MCP tool."""
+    from app.agent_runtime.runtime.instructions import services_section
+
+    servers = _server_names(tool_configs)
+    listed, searchable = _listed_tools(tools, tool_risk=tool_risk, model=model)
+    services: dict[str, str] = {}
+    for tool in listed:
+        if (service := _service_of(tool, servers)) is not None:
+            services.setdefault(tool.name, service)
+    return services_section(services, search=searchable)
 
 
 def preview_tool_manifest(
@@ -337,6 +370,7 @@ __all__ = [
     "INTRO",
     "MAX_PURPOSE",
     "TOOL_MANIFEST_KEY",
+    "build_services_prompt",
     "build_tool_manifest_prompt",
     "inherited_manifest",
     "lease_tool_configs",

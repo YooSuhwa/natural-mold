@@ -327,7 +327,7 @@ async def test_lease_search_keeps_the_real_external_permit_and_local_catalog_sep
 
 
 def test_manifest_lists_pins_without_repeating_the_searchable_catalog(monkeypatch):
-    from app.agent_runtime.tool_manifest import build_tool_manifest_prompt
+    from app.agent_runtime.tool_manifest import build_services_prompt, build_tool_manifest_prompt
 
     names = ["show_me", *(f"searchable_{n}" for n in range(399))]
     tools = [_entry(name, [], pinned=name == "show_me") for name in names]
@@ -343,6 +343,10 @@ def test_manifest_lists_pins_without_repeating_the_searchable_catalog(monkeypatc
     manifest = build_tool_manifest_prompt(configs, tools)
     assert "show_me" in manifest and "searchable_0" not in manifest
     assert "tool_search" in manifest
+    assert build_services_prompt(configs, tools) == (
+        "## 연결한 서비스\n"
+        "- 목록에 없는 기능은 tool_search에 영문으로 검색하고, 찾은 뒤 call_tool로 실행합니다."
+    )
     monkeypatch.setattr(settings, "tool_search_enabled", False)
     full = build_tool_manifest_prompt(configs, tools)
     assert "searchable_0" in full and "show_me" in full and "tool_search" not in full
@@ -376,6 +380,33 @@ async def test_scripted_reply_reads_the_dispatch_result_and_the_first_request_bu
         durability="sync",
     )
     assert "BOOK-731" in result["messages"][-1].text
+
+
+@pytest.mark.parametrize("heading", ["## 사용할 수 있는 도구", "## 연결한 서비스"])
+@pytest.mark.parametrize("told", [True, False])
+async def test_scripted_reply_reads_the_tool_list_of_the_first_instructions(heading, told):
+    from langchain_core.messages import SystemMessage
+
+    from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
+
+    tools = [_entry(name, []) for name in ("library_catalog_001", "tool_search", "call_tool")]
+    model = E2EScriptedChatModel(slow_stream_delay_seconds=0).bind_tools(tools)
+    line = "- lookup_library_book: 도서관" if told else "- library_catalog_001: 도서관"
+    question = HumanMessage("도서관의 대출 가능 도서를 검색해서 알려줘")
+
+    async def reply(instructions):
+        return await model.ainvoke([SystemMessage(instructions), question])
+
+    alone = await reply("도서를 찾습니다.\n\n## 기억\n- lookup_library_book")
+    listed = await reply(f"도서를 찾습니다.\n\n{heading}\n{line}\n\n## 기억\n- 기억 규칙")
+
+    assert alone.tool_calls[0]["name"] == "tool_search"
+    if told:
+        assert listed.text == "검색할 도구가 첫 요청의 지침에 표시됐습니다."
+    else:
+        [before, after] = [reply.tool_calls[0] for reply in (alone, listed)]
+        assert after["name"] == "tool_search"
+        assert int(str(after["id"]).split("-")[2]) > int(str(before["id"]).split("-")[2])
 
 
 async def test_existing_stdio_link_is_identified_without_revealing_or_offering_the_command(
