@@ -435,7 +435,9 @@ function UserInputFormBody({
           </p>
         )}
 
-        {args?.mode === 'question_flow' || questions.length > 1 ? (
+        {args?.mode === 'question_flow' ||
+        questions.length > 1 ||
+        (!args?.mode && args?.questions?.length) ? (
           <QuestionFlowCard
             id={approvalId}
             title={displayTitle}

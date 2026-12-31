@@ -136,31 +136,35 @@ export function QuestionFlowCard({
     <div className="space-y-4" data-tool-ui-id={id}>
       <div className="space-y-2">
         {title && <p className="text-sm font-semibold">{title}</p>}
-        <div
-          className="flex h-1.5 gap-1"
-          role="progressbar"
-          aria-label={t('stepStatus', { current: currentIndex + 1, total })}
-          aria-valuemin={1}
-          aria-valuemax={total}
-          aria-valuenow={currentIndex + 1}
-        >
-          {questions.map((question, idx) => (
+        {total > 1 && (
+          <>
             <div
-              key={questionId(question, idx)}
-              className="h-full flex-1 overflow-hidden rounded-full bg-muted"
+              className="flex h-1.5 gap-1"
+              role="progressbar"
+              aria-label={t('stepStatus', { current: currentIndex + 1, total })}
+              aria-valuemin={1}
+              aria-valuemax={total}
+              aria-valuenow={currentIndex + 1}
             >
-              <div
-                className={cn(
-                  'h-full rounded-full bg-primary-strong transition-transform duration-200',
-                  idx <= currentIndex ? 'scale-x-100' : 'scale-x-0',
-                )}
-              />
+              {questions.map((question, idx) => (
+                <div
+                  key={questionId(question, idx)}
+                  className="h-full flex-1 overflow-hidden rounded-full bg-muted"
+                >
+                  <div
+                    className={cn(
+                      'h-full rounded-full bg-primary-strong transition-transform duration-200',
+                      idx <= currentIndex ? 'scale-x-100' : 'scale-x-0',
+                    )}
+                  />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <p className="text-xs font-medium text-muted-foreground">
-          {t('stepStatus', { current: currentIndex + 1, total })}
-        </p>
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('stepStatus', { current: currentIndex + 1, total })}
+            </p>
+          </>
+        )}
       </div>
 
       <div className="space-y-3">
