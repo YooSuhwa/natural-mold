@@ -18,6 +18,7 @@ from app.chat_recovery.fence import RunFence, lock_run_fence
 from app.config import settings
 from app.guardrails.policy import resolve_tool_risk
 from app.marketplace import skill_execution_profiles as profiles
+from app.marketplace.skill_runtime import skill_directories
 from app.models.conversation_artifact import ConversationArtifact
 from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.organization import Tenant
@@ -234,7 +235,7 @@ async def resolve(
     directory = args["skill_directory"]
     slug = Path(directory).name
     require(
-        directory.rstrip("/") == f"/runtime/{fence.conversation_id}/skills/{slug}"
+        directory.rstrip("/") in skill_directories(ctx, slug)
         and ctx.thread_id == str(fence.conversation_id)
         and ctx.user_id == fence.tenant.user_id
         and ctx.agent_id == actor.actor_agent_id

@@ -78,7 +78,8 @@ async def attach_documents(talk: Talk, db: Any, monkeypatch: Any, tmp_path: Any)
 
 
 def make_document(talk: Talk) -> dict[str, Any]:
-    folder = f"/runtime/{talk.chat}/skills/docx-document"
+    """Runs the script in the folder that the model was told of."""
+    folder = skill_file(talk.wire.requests[0], "docx-document").removesuffix("/SKILL.md")
     return tool_use("execute_in_skill", {"skill_directory": folder, "command": COMMAND})
 
 
