@@ -5,12 +5,14 @@ An instruction left over when a run ended starts one, and so does a goal that is
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 
 from app.agent_runtime import runtime_component_builder
@@ -21,6 +23,7 @@ from app.agent_runtime.moldy_refused_calls import (
     NO_SCRIPT,
     NOT_ASKED,
 )
+from app.chat_recovery import fence
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.model import Model
@@ -215,6 +218,37 @@ async def test_a_withdrawn_result_stays_out(
     assert "481" in str(delivered["messages"])
     assert not [body for body in (before, *sent) if "481" in str(body["messages"])]
     assert not rewritten([before, *sent])
+
+
+@pytest.mark.parametrize("sends", [Talk.post, left_over, goal_goes_on])
+async def test_a_withdrawn_result_is_left_out_when_saving_is_slow(
+    talk: Talk, sends: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the chat shows is read from what is saved, the message under way included."""
+    await talk.post("3분기 매출을 조사해 주세요")
+    await talk.result()
+    monkeypatch.setattr(returned_turns, "readable_job_conversations", AsyncMock(return_value={}))
+    save, read, reading = InMemorySaver.aput, fence.visible_main_messages, asyncio.Event()
+
+    async def slowly(*args: Any) -> Any:
+        """Nobody reads the chat before it is saved."""
+        reading.clear()
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(reading.wait(), 0.05)
+        return await save(*args)
+
+    async def seen(view: fence.RunFence) -> Any:
+        reading.set()
+        return await read(view)
+
+    monkeypatch.setattr(InMemorySaver, "aput", slowly)
+    monkeypatch.setattr(fence, "visible_main_messages", seen)
+    today = tool_use("current_datetime", {}, "toolu_02To")
+    asked = ["이어서 정리해 주세요"] if sends is Talk.post else []
+    sent = await sends(talk, *asked, [today], SAID)
+
+    assert '"reference_date"' in result_of(sent, today)
+    assert not [body for body in sent if "481" in str(body["messages"])]
 
 
 async def test_an_instruction_left_over_after_a_result(talk: Talk) -> None:
