@@ -18,6 +18,8 @@ Why each group is needed:
   the stock backend does;
 * team member graphs (``compiled_subagents``): the protected checkpointer must know the
   names used by the graphs that the ``task`` tool keeps to itself;
+* tool texts (``offered_tools``): Deep Agents takes another one only from a profile that every
+  graph of the process shares;
 * summaries (``_decode_data_url``, ``_extract_data_url``, ``_rewrite_data_url_blocks``):
   the private chat summarizer and the history archive keep inline media the way the stock
   summarizer does.
@@ -57,14 +59,20 @@ from deepagents.profiles.harness.harness_profiles import (
     _harness_profile_for_model,
 )
 from langchain_core.runnables import RunnableBinding
+from langchain_core.tools import BaseTool
 from langgraph.pregel import Pregel
+
+
+def offered_tools(graph: Any) -> Mapping[str, BaseTool]:
+    """``graph``'s own tools by name, the same objects that its model step offers."""
+    nodes = getattr(graph, "nodes", None)
+    node = nodes.get("tools") if isinstance(nodes, Mapping) else None
+    return getattr(getattr(node, "bound", None), "tools_by_name", {})
 
 
 def compiled_subagents(graph: Any) -> list[Pregel]:
     """The team member graphs that ``graph``'s own ``task`` tool runs."""
-    node = graph.nodes.get("tools") if isinstance(graph.nodes, Mapping) else None
-    task = getattr(getattr(node, "bound", None), "tools_by_name", {}).get("task")
-    run = getattr(task, "coroutine", None)
+    run = getattr(offered_tools(graph).get("task"), "coroutine", None)
     if run is None:
         return []
     runnables = inspect.getclosurevars(run).nonlocals.get("subagent_graphs", {}).values()
@@ -93,4 +101,5 @@ __all__ = [
     "_verify_excluded_middleware_coverage",
     "append_prompt_caching_middleware",
     "compiled_subagents",
+    "offered_tools",
 ]

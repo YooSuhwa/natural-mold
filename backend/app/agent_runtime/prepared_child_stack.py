@@ -52,6 +52,7 @@ from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY, PreparedChild
 from app.agent_runtime.private_chat_summarization import private_chat_summarizer
 from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
+from app.agent_runtime.runtime.tool_texts import told
 from app.agent_runtime.summarization_defaults import create_summarization_middleware
 
 type _Middleware = AgentMiddleware[Any, Any, Any]
@@ -120,12 +121,14 @@ def prepared_child_spec(
         raise ValueError("child_model_requires_bound_provider")
     profile = _harness_profile_for_model(model, None)
     permissions = spec.get("permissions")
+    files = FilesystemMiddleware(
+        backend=child_backend,
+        custom_tool_descriptions=profile.tool_description_overrides,
+        permissions=permissions,
+    )
+    told(files.tools)
     stack: list[_Middleware] = [
-        FilesystemMiddleware(
-            backend=child_backend,
-            custom_tool_descriptions=profile.tool_description_overrides,
-            permissions=permissions,
-        ),
+        files,
         (private_chat_summarizer if private_summary_history else create_summarization_middleware)(
             model, child_backend
         ),

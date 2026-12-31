@@ -307,7 +307,9 @@ def build_memory_tools(
                 name="propose_memory",
                 description=(
                     "Use when a durable memory may be useful. The server applies the user's "
-                    "memory policy; in ask mode this creates a review card instead of saving."
+                    "memory policy; in ask mode this creates a review card instead of saving. "
+                    "Use it when it is unclear whether the memory is user-wide or for this agent. "
+                    "Ordinary test labels or preference IDs are not secrets."
                 ),
                 args_schema=ProposeMemoryInput,
             )

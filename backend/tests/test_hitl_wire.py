@@ -326,6 +326,12 @@ class TestAskUserFallbackResumeParser:
         with patch("app.agent_runtime.tools.ask_user.interrupt", return_value="옵션 B"):
             assert ask_user.invoke({"question": "어느 쪽?"}) == "옵션 B"
 
+    def test_ask_user_reads_questions_without_a_mode_as_steps(self):
+        with patch("app.agent_runtime.tools.ask_user.interrupt", return_value="완료") as intr:
+            ask_user.invoke({"questions": [{"question": "어느 쪽?", "type": "text"}]})
+
+        assert intr.call_args.args[0]["mode"] == "question_flow"
+
     def test_ask_user_accepts_question_flow_payload(self):
         with patch("app.agent_runtime.tools.ask_user.interrupt", return_value="완료") as intr:
             assert (
