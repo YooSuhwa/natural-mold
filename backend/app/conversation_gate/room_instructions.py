@@ -1,10 +1,10 @@
 """Restore the immutable, admitted instruction version captured by a room assignment."""
 
-from collections.abc import Collection, Sequence
-from typing import Any, cast
+from collections.abc import Collection, Mapping, Sequence
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.room_execution_context import RoomExecutionContext
@@ -275,6 +275,30 @@ async def read_run_instructions(db: AsyncSession, context: RoomExecutionContext)
     return "\n\n".join(filter(None, (version.body, directions[attempt.id])))
 
 
+async def question_dates(
+    db: AsyncSession, context: RoomExecutionContext
+) -> tuple[tuple[str, str], ...]:
+    """When each turn of this Room chat was asked for, this one too, with the id of its question.
+
+    A turn from before the zone was kept has the default one.
+    """
+    from app.agent_runtime.temporal import DEFAULT_TIMEZONE, asked_at
+    from app.authz.execution_access import utc
+    from app.models.conversation_run import ConversationRun
+    from app.models.conversation_run_input import ConversationRunInput
+
+    clock = ConversationRun.metadata_json["basic_tools_v2"]
+    rows = await db.execute(
+        _turns(context, RoomAssignment.created_at, ConversationRunInput.input_payload, clock)
+        .outerjoin(ConversationRun, ConversationRun.id == ConversationRunInput.run_id)
+        .where(RoomAssignment.attempt_no <= context.attempt_no)
+    )
+    return tuple(
+        (_question_id(payload), asked_at(utc(asked), basis[2] if basis else DEFAULT_TIMEZONE))
+        for asked, payload, basis in rows
+    )
+
+
 async def _admitted_bodies(
     db: AsyncSession, context: RoomExecutionContext, version_ids: Collection[UUID]
 ) -> dict[UUID, str]:
@@ -326,18 +350,18 @@ async def _admitted_bodies(
     return admitted
 
 
-async def earlier_turns(
-    db: AsyncSession, context: RoomExecutionContext
-) -> list[tuple[RoomAssignment, str]]:
-    """Each earlier turn of this Room chat with the id of its question, the first one first.
+def _turns(context: RoomExecutionContext, *read: Any) -> Select[Any]:
+    """``read`` of each turn of this Room chat, the first one first.
 
-    Nothing extra is stored: an assignment keeps what it was given and its input keeps the id.
+    Nothing extra is stored: an assignment keeps what it was given and its input keeps the id
+    of the question.
     """
     from app.models.conversation_run_input import ConversationRunInput
     from app.models.room_work_execution import RoomDelivery
 
-    rows = await db.execute(
-        select(RoomAssignment, ConversationRunInput.input_payload)
+    return (
+        select(*read)
+        .select_from(RoomAssignment)
         .join(RoomDelivery, RoomDelivery.assignment_id == RoomAssignment.id)
         .join(ConversationRunInput, ConversationRunInput.id == RoomDelivery.input_id)
         .where(
@@ -345,14 +369,27 @@ async def earlier_turns(
             RoomAssignment.room_id == context.room_id,
             RoomAssignment.org_id == context.org_id,
             RoomAssignment.tenant_id == context.tenant_id,
-            RoomAssignment.attempt_no < context.attempt_no,
         )
         .order_by(RoomAssignment.attempt_no)
     )
-    return [
-        (attempt, str(cast(Any, payload["messages"])[0]["id"]))
-        for attempt, payload in rows.tuples()
-    ]
+
+
+def _question_id(payload: Mapping[str, Any]) -> str:
+    return str(payload["messages"][0]["id"])
+
+
+async def earlier_turns(
+    db: AsyncSession, context: RoomExecutionContext
+) -> list[tuple[RoomAssignment, str]]:
+    """Each earlier turn of this Room chat with the id of its question, the first one first."""
+    from app.models.conversation_run_input import ConversationRunInput
+
+    rows = await db.execute(
+        _turns(context, RoomAssignment, ConversationRunInput.input_payload).where(
+            RoomAssignment.attempt_no < context.attempt_no
+        )
+    )
+    return [(attempt, _question_id(payload)) for attempt, payload in rows]
 
 
 async def earlier_instructions(

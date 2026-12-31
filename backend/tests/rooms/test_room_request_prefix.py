@@ -309,7 +309,7 @@ async def test_files_stay_in_front_of_the_question_they_were_first_sent_with(
     await work.go_on(attempt, "Add the fourth note")
     left = texts(work.wire.requests[-1])
     gone = {"User-selected reference file: rules.txt", "Contents of rules"}
-    assert left[:-1] == [words for words in said if words not in gone]
+    assert left[:-2] == [words for words in said if words not in gone]
 
 
 @pytest.mark.parametrize("goes_on", ["tool", "words"])

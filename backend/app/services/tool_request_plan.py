@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -101,6 +102,40 @@ async def continue_request(
             not settings.calculator_disabled,
         ]
     run.metadata_json = metadata
+
+
+async def pin_room_clock(
+    db: AsyncSession, run: ConversationRun, context: RoomExecutionContext
+) -> None:
+    """Pin a turn of a Room chat to when it was asked for and to the zone the chat began with."""
+    from app.models.organization import Tenant
+    from app.models.room_work import RoomAssignment
+    from app.tenancy.limit_usage import company_timezone
+
+    if not settings.basic_tools_v2:
+        return
+    last = await db.scalar(
+        select(ConversationRun.metadata_json)
+        .where(
+            ConversationRun.conversation_id == context.conversation_id, ConversationRun.id != run.id
+        )
+        .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
+        .limit(1)
+    )
+    tenant = await db.get_one(Tenant, context.tenant_id)
+    zone = _zone(last) or await calendar_zone(
+        db, context.user_id, context.org_id, None, company_timezone(tenant.settings).key
+    )
+    attempt = await db.get_one(RoomAssignment, context.assignment_id)
+    run.metadata_json = {
+        **(run.metadata_json or {}),
+        "basic_tools_v2": [
+            str(attempt.id),
+            utc(attempt.created_at).isoformat(),
+            zone,
+            not settings.calculator_disabled,
+        ],
+    }
 
 
 def continues_a_request(run: ConversationRun) -> bool:

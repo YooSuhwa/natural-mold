@@ -202,7 +202,9 @@ async def _attempt(
         source="chat",
         client_request_id=f"room:{delivery_id}",
         position=attempt_no,
-        input_payload={},
+        input_payload={
+            "messages": [{"id": str(delivery_id), "role": "user", "content": "Fixture"}]
+        },
         run_id=run.id,
         status="claimed",
     )

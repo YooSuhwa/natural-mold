@@ -208,8 +208,8 @@ async def test_continued_work_keeps_each_instruction_where_it_was_first_told(
     said = texts(work.wire.requests[-1])
     assert len(work.wire.requests) == 3
     assert [said.count(CITE), said.count(COUNT)] == [1, 1]
-    assert said.index(CITE) == 0 and "first draft" in said[1]
-    assert "second note" in said[said.index(COUNT) + 1]
+    assert said.index(CITE) == 0 and "first draft" in said[2]
+    assert "second note" in said[said.index(COUNT) + 2]
     saver = checkpointer._checkpointer
     assert isinstance(saver, InMemorySaver)
     assert CITE not in str([row.checkpoint async for row in saver.alist(None)])
