@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import skill_executor
 from app.agent_runtime.skill_executor import SkillRunResult
 from app.config import settings
+from app.guardrails.actions import label
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.schemas.conversation_gate import DetectionAction
@@ -43,6 +44,12 @@ LIKE_A_NUMBER = [
     pytest.param(UUID("aa020000-0000-4abc-8abc-bafebeefcafe"), id="phone"),
     pytest.param(UUID("abcdefab-1234-4123-8123-456789012345"), id="long"),
 ]
+
+
+def _masked(said: str) -> list[str]:
+    """What was put in place of a number."""
+    marks = {f"[{label(kind)}]" for kind in ("POSTAL_CODE", "PHONE")}
+    return sorted(mark for mark in marks if mark in said)
 
 
 async def _open(chat: ClaudeChat, ident: UUID, action: DetectionAction) -> str:
@@ -106,10 +113,10 @@ async def test_it_runs_a_skill_and_shows_the_picture(
         await _ask(chat, question)
     await chat.ask("고마워요")
 
-    _changed_from(chat)
     said = str(chat.requests[-1])
+    assert _masked(said) == []
+    _changed_from(chat)
     assert "Make a table" in said and shown in said and f"{folder}memo.md" in said
-    assert "[우편번호]" not in said and "[전화번호]" not in said
     path = f"/api/conversations/{ident}"
     screen = await chat.client.get(f"{path}/ag-ui/snapshot")
     saved = await chat.client.get(f"{path}/messages")
@@ -137,10 +144,9 @@ async def test_a_helper_works_in_the_folder_of_the_chat(
     await _ask(chat, SALES)
     await _ask(chat, COST)
 
+    assert _masked(str(chat.requests)) == []
     given = str(chat.requests[1])
     assert "자료를 찾는 도우미" in given and str(chat.requests).count(memo) > 4
-    for request in chat.requests:
-        assert "[우편번호]" not in str(request) and "[전화번호]" not in str(request)
 
 
 @pytest.fixture

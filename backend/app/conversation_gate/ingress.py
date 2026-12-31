@@ -435,13 +435,17 @@ _LISTED_SKILLS: Final = (
 
 
 def _own_chat_spans(policy: GatePolicy, text: str, *, system: bool) -> list[tuple[int, int]]:
-    """Where the chat's own ID stands, with the short agent ID behind it in a helper's folder.
+    """Where the chat's own ID stands, with the short ID of a helper of this run in its folder.
 
     In the ``system`` only the lines that Moldy writes count: the rest of it is other text.
     """
+    from app.chat_recovery.fence import current_run_fence
+
     chat = _own_chat(policy)
     if chat is None or chat not in text:
         return []
+    fence = current_run_fence()
+    helpers = {name for name, _agent in fence.child_paths} if fence else set()
     known = None
     if system:
         from app.agent_runtime.runtime.instructions import chat_id_spans
@@ -457,7 +461,9 @@ def _own_chat_spans(policy: GatePolicy, text: str, *, system: bool) -> list[tupl
         rf"(?<![0-9A-Za-z-])({chat})(?![0-9A-Za-z-])(?:/agents/agent_([0-9a-f]{{8}})(?=/))?", text
     ):
         if known is None or path.span(1) in known:
-            spans.extend(path.span(group) for group in (1, 2) if path[group])
+            spans.append(path.span(1))
+            if f"root/agent_{path[2]}" in helpers:
+                spans.append(path.span(2))
     return spans
 
 

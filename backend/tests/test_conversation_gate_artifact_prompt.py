@@ -25,6 +25,7 @@ from app.chat_recovery.fence import RunFence, run_fence_scope
 from app.conversation_gate import korean_detector
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message
+from app.conversation_gate.ingress import inspect_model_system
 from app.conversation_gate.model_messages import safe_message
 from app.conversation_gate.model_middleware import PLACEHOLDER_GUIDANCE
 from app.conversation_gate.policy import CompanyMinimum, Direction, GatePolicy
@@ -63,7 +64,10 @@ def _rules(wording: str, thread: UUID) -> str:
 
 def _owner(thread: UUID) -> RunFence:
     actor = OrgContext(uuid4(), WEB.tenant_id, uuid4())
-    return RunFence(uuid4(), "test", 1, uuid4(), actor, thread, contract_version=1)
+    helpers = (("root/agent_15880000", uuid4()),)
+    return RunFence(
+        uuid4(), "test", 1, uuid4(), actor, thread, contract_version=1, child_paths=helpers
+    )
 
 
 def _config(fence: RunFence) -> RunnableConfig:
@@ -228,6 +232,32 @@ async def test_the_chats_own_files_pass_in_its_calls_results_and_answers(
             else:
                 safe = await safe_history_message(policy, message, direction=direction)
                 assert label(entity) in str(safe)
+
+
+@pytest.mark.parametrize("written", ["system", "call", "answer"])
+async def test_only_the_folder_of_a_helper_of_this_run_passes(written: str) -> None:
+    """The ID of any other agent there is a number that somebody wrote."""
+    thread = UUID("abcdefab-abcd-4abc-8abc-abcdefabcdef")
+
+    async def checked(number: str) -> str:
+        rules = _rules("now", thread).replace("15880000", number)
+        path = f"/runtime/{thread}/agents/agent_{number}/skills/tide/SKILL.md"
+        if written == "system":
+            return await inspect_model_system(policy, rules, direction="ingress")
+        call = {"name": "read_file", "args": {"file_path": path}, "id": "call-read"}
+        message = AIMessage("", tool_calls=[call]) if written == "call" else AIMessage(path)
+        return str(await safe_history_message(policy, message, direction="ingress"))
+
+    policy = replace(WEB, action="redact")
+    with run_fence_scope(_owner(thread)):
+        helper, other = await checked("15880000"), await checked("15881111")
+    assert "agent_15880000/skills/" in helper and label("PHONE") not in helper
+    assert f"agent_[{label('PHONE')}]/skills/" in other and "15881111" not in other
+    policy = WEB
+    with run_fence_scope(_owner(thread)):
+        await checked("15880000")
+        with pytest.raises(GateRejected):
+            await checked("15881111")
 
 
 @_paths
