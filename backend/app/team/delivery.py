@@ -36,17 +36,19 @@ async def checked_body(db: AsyncSession, row: Message, sender: Bound, target: Bo
     return safe
 
 
-async def shown(db: AsyncSession, row: Message, sender: Bound, target: Bound) -> str:
+async def shown_name(db: AsyncSession, member: Bound, reader: Bound) -> str:
+    return (await screen(db, member, reader, display(member.task)))[0]
+
+
+def shown(row: Message, sender: str, target: str) -> str:
     """What the receiver's model reads, the same in every request that carries the message."""
-    from_label, _, _ = await screen(db, sender, target, display(sender.task))
-    to_label, _, _ = await screen(db, target, target, display(target.task))
     details = {
         "message_id": str(row.id),
         "kind": row.kind,
-        "from": from_label,
-        "to": to_label,
-        "from_id": str(sender.task.id),
-        "to_id": str(target.task.id),
+        "from": sender,
+        "to": target,
+        "from_id": str(row.sender_id),
+        "to_id": str(row.recipient_id),
         "expires_at": utc(row.expires_at).isoformat(),
         "required": "true" if row.required else "false",
     }
@@ -136,7 +138,7 @@ async def inspect_pending(
     )
     if prior and mode != "resume":
         raise deny()
-    body = await shown(db, row, sender, target)
+    body = shown(row, await shown_name(db, sender, target), await shown_name(db, target, target))
     plan = digest(
         [
             task.runtime_digest,

@@ -22,12 +22,11 @@ from app.agent_runtime.model_input_receipt import observe_message_delivery, text
 from app.agent_runtime.runtime.placed_context import in_front
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import RunFence, current_run_fence, open_run_session
-from app.conversation_gate.decisions import GateRejected
 from app.guardrails.history import is_block_notice, refused_answers
 from app.models.team import Delivery, Message, Task, Team
 from app.services.execution_contract.identity import ContractError
 from app.team.access import clock, deny, owner
-from app.team.delivery import dispatch_batch, pending, shown
+from app.team.delivery import dispatch_batch, pending, shown, shown_name
 from app.team.messages import TeamSession
 from app.team.model_budget import team_input
 from app.team.runtime import runtime_session
@@ -91,13 +90,13 @@ async def restore_inputs(
     if not rows:
         return
     people = await check_context(db, ctx, team, consumer=receiver)
-    told = [
-        (row.model_output_id, team_message(row.id, body))
-        for row in rows
-        for body in [await shown(db, row, people[row.sender_id], people[receiver])]
-    ]
-    for answer, message in told:
-        history[answer].append(message)
+    names = {
+        member: await shown_name(db, people[member], people[receiver])
+        for member in {receiver, *(row.sender_id for row in rows)}
+    }
+    for row in rows:
+        body = shown(row, names[row.sender_id], names[receiver])
+        history[row.model_output_id].append(team_message(row.id, body))
 
 
 async def restore_chat_inputs(
@@ -114,23 +113,15 @@ async def restore_chat_inputs(
     ctx = fence.tenant
     reader = Task.mode.in_(("root", "independent"))
     if delegation:
-        reader = (Task.mode == "delegated") & (Task.delegation_id == delegation)
+        reader = Task.delegation_id == delegation
+    readers = select(Message.recipient_id).where(Message.model_output_id.in_(history.keys()))
     async with open_run_session(fence) as db:
         teams = (
             await db.execute(
                 select(Team, Task.id)
                 .join(Task, Task.team_id == Team.id)
                 .filter_by(**owner(ctx), conversation_id=fence.conversation_id)
-                .where(
-                    reader,
-                    select(Message.id)
-                    .where(
-                        Message.team_id == Team.id,
-                        Message.recipient_id == Task.id,
-                        Message.model_output_id.in_(history.keys()),
-                    )
-                    .exists(),
-                )
+                .where(reader, Task.id.in_(readers))
                 .order_by(Team.id)
             )
         ).all()
@@ -141,7 +132,7 @@ async def restore_chat_inputs(
         for team, receiver in teams:
             try:
                 await restore_inputs(db, ctx, team, receiver, history)
-            except (ContractError, GateRejected, ExecutionProofError):
+            except (ContractError, ExecutionProofError):
                 continue
 
 

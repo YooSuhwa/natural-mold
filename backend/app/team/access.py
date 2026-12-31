@@ -18,7 +18,7 @@ from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.chat_recovery.fence import RunFence, lock_run_fence
 from app.config import settings
 from app.conversation_gate.ingress import Admitted, admit_input, inspect_text
-from app.conversation_gate.policy import GateScope, current_web_ingress_policy
+from app.conversation_gate.policy import GatePolicy, GateScope, current_web_ingress_policy
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_child_task import ConversationChildTask
@@ -462,17 +462,20 @@ def pair(source: Bound, target: Bound, *, answer: bool = False) -> None:
         raise deny()
 
 
-async def screen(db: AsyncSession, source: Bound, target: Bound, body: str) -> tuple[str, str, str]:
-    text, outgoing, incoming, _ = await screen_message(db, source, target, body)
+async def screen(
+    db: AsyncSession, source: Bound, target: Bound, body: str, rules: GatePolicy | None = None
+) -> tuple[str, str, str]:
+    """``rules``: what the team's company checks now, when the caller has read it."""
+    text, outgoing, incoming, _ = await screen_message(db, source, target, body, rules)
     return text, outgoing, incoming
 
 
 async def screen_message(
-    db: AsyncSession, source: Bound, target: Bound, body: str
+    db: AsyncSession, source: Bound, target: Bound, body: str, rules: GatePolicy | None = None
 ) -> tuple[str, str, str, Admitted]:
-    outgoing = await current_web_ingress_policy(db, source.task.tenant_id)
+    outgoing = rules or await current_web_ingress_policy(db, source.task.tenant_id)
     safe = await inspect_text(outgoing, body, direction="egress")
-    incoming = await current_web_ingress_policy(db, target.task.tenant_id)
+    incoming = rules or await current_web_ingress_policy(db, target.task.tenant_id)
     checked, proof = await admit_input(
         incoming,
         GateScope.from_context(

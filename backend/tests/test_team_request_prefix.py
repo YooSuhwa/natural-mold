@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -28,21 +29,23 @@ from app.chat_recovery.fence import (
     run_fence_scope,
 )
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.models.conversation_run import ConversationRun
 from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.model import Model
 from app.models.organization import Organization
-from app.models.team import Delivery, Message
+from app.models.team import Delivery, Message, Task
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_state import transition_run
 from app.services.execution_contract.admission import consume, transition
 from app.services.execution_contract.chat import _resume
-from app.team import live
+from app.team import access, live
 from app.team.live import History, TeamModelMiddleware, restore_chat_inputs
 from app.team.messages import TeamSession, send
 from app.team.tools import tools
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.anthropic_wire import THINKING, direct_claude, text, tool_use
+from tests.authz.queue_resource_fixture import queue_resource_sql
 from tests.claude_chat import ChatWire
 from tests.claude_requests import Request, misfit_thinking, rewritten, texts
 from tests.execution_contract.test_skill_plans import resume_worker
@@ -312,6 +315,68 @@ async def test_the_chat_goes_on_after_a_worker_died_with_a_message(
     assert [_times(one, "첫째 보고") for one in chat.requests] == ([1, 1] if kept else [1, 0, 0])
     row = await chat.db.get_one(Message, report.id, populate_existing=True)
     assert row.state == ("consumed" if kept else "review") and bool(row.read_at) is kept
+
+
+async def test_a_chat_that_read_many_messages_asks_the_database_no_more(chat: ParentChat) -> None:
+    async def queries(reports: int) -> int:
+        for at in range(reports):
+            await chat.tell("report", f"보고 {at}", at % 2)
+        await chat.ask("받아 줘", [text("받았습니다.")])
+        with queue_resource_sql(chat.db) as asked:
+            await chat.ask("요약해 줘", [text("요약입니다.")])
+        return len(asked)
+
+    few = await queries(2)
+    assert await queries(10) == few
+    assert sum(said.count('"report"') for said in texts(chat.requests[-1])) == 12
+
+
+async def test_an_earlier_message_that_cannot_be_checked_now_stops_the_request(
+    chat: ParentChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await chat.tell("report", "첫째 보고")
+    await chat.ask("시장 조사", [text("조사를 마쳤습니다.")])
+    busy = AsyncMock(side_effect=GateRejected(GateReason.DETECTOR_UNAVAILABLE))
+    with monkeypatch.context() as checks:
+        checks.setattr(access, "inspect_text", busy)
+        with pytest.raises(GateRejected):
+            await chat.ask("요약해 줘")
+    assert len(chat.requests) == 1
+    chat.wire.script = [[THINKING, text("요약입니다.")]]
+    await chat.run({"messages": [HumanMessage("요약해 줘", id="again")]})
+
+    assert [_times(one, "첫째 보고") for one in chat.requests] == [1, 1]
+    _kept(chat.requests)
+
+
+async def test_each_member_gets_back_only_what_it_read_itself(chat: ParentChat) -> None:
+    """The answers of two members may carry the same id."""
+    mine = await chat.tell("report", "내가 받은 보고")
+    await chat.ask("시장 조사", [text("조사를 마쳤습니다.")])
+    sender, helper = chat.peers
+    theirs = await send(
+        chat.db, sender, "to a peer", "report", "동료가 받은 보고", to=helper.task_id
+    )
+    await chat.db.refresh(mine)
+    for name in (
+        "state",
+        "read_at",
+        "consuming_run_id",
+        "consuming_generation",
+        "consuming_checkpoint",
+        "model_output_id",
+        "model_event_id",
+    ):
+        setattr(theirs, name, getattr(mine, name))
+    await chat.db.commit()
+
+    history = _answers(chat)
+    await restore_chat_inputs(chat.fence, history)
+    assert "내가 받은 보고" in str(history) and "동료가 받은 보고" not in str(history)
+    task = await chat.db.get_one(Task, helper.task_id)
+    history = _answers(chat)
+    await restore_chat_inputs(chat.fence, history, task.delegation_id)
+    assert "동료가 받은 보고" in str(history) and "내가 받은 보고" not in str(history)
 
 
 async def test_nothing_is_sent_once_a_message_may_no_longer_be_read(chat: ParentChat) -> None:
