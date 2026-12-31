@@ -8,9 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.independent_job_history import readable_job_conversations
 from app.authz.org_context import OrgContext
+from app.chat_recovery.fence import current_run_fence
 from app.conversation_runs.sources import SUBAGENT_RESULT
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
+from app.team.withdrawn import tainted_jobs
 
 if TYPE_CHECKING:
     from app.conversation_runs.inbox import InboxItem
@@ -36,6 +38,9 @@ async def hidden_results(
         return set()
     jobs = {job for job, _ in origins.values() if job is not None}
     readable = await readable_job_conversations(db, context, job_ids=jobs, propagate_outage=True)
+    fence = current_run_fence()
+    for job in await tainted_jobs(db, fence.withdrawn) if fence else ():
+        readable.pop(job, None)
     return {
         uid
         for uid, (job, child) in origins.items()

@@ -299,6 +299,13 @@ class _TextHistory(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
+        from app.team.withdrawn import ask_without
+
+        return await ask_without(request, lambda allowed: self._ask(allowed, handler))
+
+    async def _ask(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
+    ) -> Any:
         with delegated_input_scope(self.delegated):
             checked = await _request(self.policy, request, self.blocks, self.room)
         offered = {tool.name for tool in checked.tools if isinstance(tool, BaseTool)}

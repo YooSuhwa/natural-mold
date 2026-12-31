@@ -636,10 +636,15 @@ class GuardedSummarizationMiddleware(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        try:
+        from app.team.withdrawn import ask_without
+
+        async def ask(allowed: ModelRequest) -> Any:
             return await self.guard.guard_request(
-                request, lambda guarded: self.inner.awrap_model_call(guarded, handler), aligned=True
+                allowed, lambda guarded: self.inner.awrap_model_call(guarded, handler), aligned=True
             )
+
+        try:
+            return await ask_without(request, ask)
         finally:
             await self.guard.flush()
 
@@ -693,7 +698,11 @@ class RefusalCopySummarizationMiddleware(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        return await self.inner.awrap_model_call(self._readable(request), handler)
+        from app.team.withdrawn import ask_without
+
+        return await ask_without(
+            request, lambda one: self.inner.awrap_model_call(self._readable(one), handler)
+        )
 
 
 class _StreamGuard:
