@@ -86,7 +86,7 @@ changing source files. Frontend hot reload only observes the disposable snapshot
 ## Drive
 
 ```bash
-node $S/drive.mjs <journey> [--run RUN_ID] [--headed]
+node $S/drive.mjs <journey> [--run RUN_ID] [--headed] [--video]
 ```
 
 `<journey>` is a name from `journeys/` or a path to your own `.mjs`. Shipped journeys:
@@ -136,7 +136,8 @@ Give backend-dependent assertions 15–60 s timeouts.
 Each drive writes `runs/<RUN_ID>/evidence/<journey>-<timestamp>/`:
 `result.json` (status, error, output, rev), `NN-<step>.png`, `NN-<step>.aria.yml`,
 `steps.jsonl`, `console.jsonl` (console errors/warnings, page errors, HTTP 5xx),
-`trace.zip` (`cd frontend && bun run playwright show-trace <path>`). Exit code 0 requires a successful journey, a Portless health response, the expected
+`trace.zip` (`cd frontend && bun run playwright show-trace <path>`). `--video` adds
+`video.webm`, which marks every click and leaves out typed values. Exit code 0 requires a successful journey, a Portless health response, the expected
 origin and a Secure HttpOnly host-only session cookie. Uncaught page exceptions,
 HTTP 5xx responses, a failed ARIA capture or a missing trace fail the run even
 when the journey assertions complete. Treat traces and state as
@@ -155,6 +156,29 @@ Proof standards:
   retained too; distinguish them from unexpected application errors in the report.
 - The scripted model replaces the LLM only. Behavior that depends on real model output
   needs the live lane (`frontend/e2e`, `E2E_LANE=live`), not this skill.
+
+## Show it in the pull request
+
+A pull request that changes a screen shows the result in its Verification section: an image
+when one screen tells the story, `--video` when it takes several steps. Name the files in the
+body and let `gh` upload them. It swaps each path for the address of the upload.
+
+```markdown
+![The draft is still in the composer after a failed send](03-send-failed.png)
+
+![](video.webm)
+```
+
+```bash
+gh pr create --title "fix(chat): keep the draft after a failed send" --body-file body.md \
+  --attach 03-send-failed.png --attach video.webm
+```
+
+Paths are relative to the body file. A video needs a paragraph of its own to become a player.
+`gh pr edit` takes the same options. Videos up to 10 MB upload on every GitHub plan.
+
+The repository is public and an upload cannot be deleted. Open every image and watch the whole
+video first. Never upload `trace.zip`, and leave out the broken screen of a security fix.
 
 ## Cleanup
 
