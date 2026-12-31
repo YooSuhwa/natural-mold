@@ -187,7 +187,11 @@ async def test_a_chat_that_may_not_keep_the_original_text_goes_on(
 
 
 @prepared
-async def test_a_later_answer_is_made_again_without_the_report(team: TeamChat) -> None:
+@pytest.mark.parametrize("settled", [False, True])
+async def test_a_later_answer_is_made_again_without_the_report(
+    team: TeamChat, settled: bool
+) -> None:
+    """At once, or when another question already left the report out."""
     chat = team.chat
     await chat.ask_before("current_datetime")
     team.told(_says(SUMS_UP))
@@ -195,6 +199,9 @@ async def test_a_later_answer_is_made_again_without_the_report(team: TeamChat) -
     chat.wire.script = [_says("보고대로라면 늘었습니다.")]
     await chat.ask("요약해 줘")
     await _switch(False)
+    if settled:
+        await _ask(chat, "잠깐")
+    first = len(team.asked)
     chat.wire.script = [_says("새 요약입니다.")]
     assert (await chat.regenerate("요약해 줘")).status == "completed"
     await _ask(chat, "하나")
@@ -205,7 +212,7 @@ async def test_a_later_answer_is_made_again_without_the_report(team: TeamChat) -
     chat.wire.script = [_says("둘 답")]
     assert (await chat.edit("하나", "둘")).status == "completed"
 
-    later = team.asked[3:]
+    later = team.asked[first:]
     assert not _told(later, REPORT, SUMS_UP, "보고대로라면")
     assert "하나 답" in str(later[2]["messages"])
     assert [words for _, words in spoken(later[-1])] == [
