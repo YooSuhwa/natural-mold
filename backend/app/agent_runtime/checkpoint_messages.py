@@ -12,6 +12,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from langgraph.graph.message import _messages_delta_reducer
 
 from app.agent_runtime.lease_checkpoint_saver import LeaseCheckpointSaver
+from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 
@@ -22,7 +23,8 @@ async def run_checkpoint(
     thread_id = str(conversation_id)
     root: RunnableConfig = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
     identity = {"moldy_run_id": str(run_id), CHECKPOINT_TENANT_KEY: str(tenant_id)}
-    if isinstance(saver, LeaseCheckpointSaver):
+    kept_by = saver.upstream if isinstance(saver, ProtectedCheckpointSaver) else saver
+    if isinstance(kept_by, LeaseCheckpointSaver):
         saved = await saver.aget_tuple(root)
     else:
         matches = [item async for item in saver.alist(root, filter=identity, limit=1)]

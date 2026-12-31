@@ -23,6 +23,7 @@ from app.models.agent import Agent
 from app.models.model import Model
 from app.models.organization import Organization
 from app.models.team import Message, Task
+from app.schemas.conversation_gate import ConversationGateConfig, DetectionAction
 from app.team.settings import TeamPolicy, save_policy
 from tests import anthropic_wire
 from tests.anthropic_wire import THINKING, text, tool_use
@@ -31,6 +32,7 @@ from tests.claude_chat import Answer, ChatWire, ClaudeChat, _approval, summarize
 from tests.claude_requests import Request, misfit_thinking, texts
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.feature_setting_helpers import enable_child_instructions
+from tests.test_conversation_gate_web_input_shapes import _publish_policy
 from tests.test_request_prefix_chats import _use_prepared_runs
 from tests.test_request_prefix_chats import chat as chat
 from tests.test_request_prefix_chats import completed_local_run as completed_local_run
@@ -177,6 +179,29 @@ async def test_a_report_stays_in_its_place_when_a_later_answer_is_made_again(
     assert team.times() == [0, 1, 1, 1, 1]
     first, _, *later = map(texts, team.asked[1:])
     assert all(said[: len(first)] == first for said in later)
+    assert not misfit_thinking(chat.requests)
+
+
+@pytest.mark.parametrize("team", ["prepared"], indirect=True)
+@pytest.mark.parametrize("on_detection", ["redact", "block"])
+async def test_a_report_stays_in_a_chat_that_may_not_keep_the_original_text(
+    team: TeamChat, on_detection: DetectionAction
+) -> None:
+    chat = team.chat
+    async with TestSession() as db:
+        rules = ConversationGateConfig(
+            web_mode="enforce", prohibit_original=True, on_detection=on_detection
+        )
+        await _publish_policy(db, rules)
+    team.told(_says("정리했습니다."))
+    runs = [await chat.ask("시장 조사")]
+    chat.wire.script = [_says("요약입니다."), _says("새 요약입니다."), _says("셋입니다.")]
+    runs.append(await chat.ask("요약해 줘"))
+    runs.append(await chat.regenerate("요약해 줘"))
+    runs.append(await chat.ask("다음 질문"))
+
+    assert [run.status for run in runs] == ["completed"] * 4 and runs[0].llm_path == "lease"
+    assert await team.states() == ["consumed"] and team.times() == [0, 1, 1, 1, 1]
     assert not misfit_thinking(chat.requests)
 
 
