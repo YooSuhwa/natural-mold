@@ -1722,6 +1722,7 @@ services/conversation_goal_worker.py	capture_new_run	run.source != 'resume'	no-g
 services/conversation_goal_worker.py	capture_new_run	run.source in {'chat', 'start', 'resume'} and await goal_enabled(db, conversation)	no-goal
 services/conversation_goal_worker.py	capture_new_run	run.source in {'edit', 'regenerate'}	no-goal
 services/conversation_goal_worker.py	configure_goal_runtime	cfg.room_execution is not None	no-goal
+services/conversation_goal_worker.py	works_toward_goal	run.source != 'resume' or not run.parent_run_id	no-goal
 services/conversation_resume_execution.py	resume_conversation	cfg.run_path = origin	mapper
 services/conversation_resume_execution.py	resume_conversation	run_path=origin	mapper
 services/conversation_resume_execution.py	resume_conversation	source='chat'	room-worker
