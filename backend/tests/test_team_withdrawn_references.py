@@ -18,6 +18,7 @@ from app.feature_settings import CHAT_PAST_CONVERSATIONS
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ConversationArtifact
 from app.models.organization import Tenant
+from app.models.team import Team
 from tests.anthropic_wire import THINKING, tool_use
 from tests.claude_chat import ClaudeChat
 from tests.claude_requests import misfit_thinking, rewritten, spoken
@@ -149,6 +150,21 @@ async def test_the_chat_goes_on_without_what_may_not_be_read_any_more(
     assert _told(later, REPORT) == _told(later, SUMS_UP) == [0, 1]
     assert spoken(later[0])[-2:] == [("user", "예산 찾아 줘"), ("user", "하나")]
     assert _starts_alike(later) and not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+async def test_a_chat_without_a_team_goes_on_too(team: TeamChat, past: Past) -> None:
+    chat = await _next_chat(team.chat)
+    await _ask(chat, "처음")
+    await _finds(chat, past, file=False)
+    await _is_deleted(past)
+    screen = await _open(chat)
+    assert screen.said("user") == ["처음", "예산 찾아 줘"]
+    assert screen.said("assistant") == ["처음 답"]
+    assert not [words for words in (TITLE, FOUND) if words in screen.text]
+    await _ask(chat, "하나")
+    assert (await _open(chat)).said("assistant") == ["처음 답", "하나 답"]
+    async with TestSession() as db:
+        assert not await db.scalar(select(Team.id).where(Team.conversation_id == chat.id))
 
 
 async def test_only_the_run_stops_while_the_right_to_look_cannot_be_checked(

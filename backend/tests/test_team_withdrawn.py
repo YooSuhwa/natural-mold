@@ -59,7 +59,13 @@ from app.services.conversation_run_state import transition_run
 from app.services.conversation_run_steer_branch import _pin
 from app.services.conversation_run_steer_rollover import _confirmed_deliveries
 from app.services.execution_contract.identity import ContractError
-from app.services.queue_result_access import ResultOrigins, hidden_results, result_origins
+from app.services.independent_job_runs import describe_jobs
+from app.services.queue_result_access import (
+    ResultOrigins,
+    hidden_results,
+    result_origins,
+    unshown_results,
+)
 from app.team import context
 from app.team.access import clock
 from app.team.context import can_read_thread
@@ -268,8 +274,14 @@ async def test_work_that_was_started_after_a_look_into_a_deleted_chat_is_left_ou
     fence = claim_run_owner(run, "parent")
     await db.commit()
     assert await leave_out(fence, run, again=False) == fence
+    assert [view.task_title for view in await describe_jobs(db, [job], OWNER, screen=True)][0]
     run.metadata_json = {**(run.metadata_json or {}), REFERENCES: {f"chat/{uuid4()}": "seen"}}
     await db.commit()
+    (view,) = await describe_jobs(db, [job], OWNER, screen=True)
+    assert view.task_title is None
+    chat = run.conversation_id
+    assert await unshown_results(db, OWNER, chat, result) == set(result)
+    await db.refresh(run)
 
     settled = await leave_out(fence, run, again=False)
     assert settled.withdrawn == {run.id}
