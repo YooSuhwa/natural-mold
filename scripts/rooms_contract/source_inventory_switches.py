@@ -436,10 +436,6 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
             "Withhold interactive-tool instructions when a protected room assignment uses "
             "the text-only runtime. Direct interactive rooms still require their own tool checks."
         ),
-        "allow_children = not (cfg.goal_followup or cfg.independent_job)": (
-            "A prepared room run needs checked parent, child, tool, output and budget "
-            "before launching children."
-        ),
         "MemoryRecallMiddleware(cfg.memory_recalls_placed)": (
             "A prepared room lease must carry no personal recall into the root model call."
         ),
