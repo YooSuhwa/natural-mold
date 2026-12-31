@@ -25,7 +25,7 @@ async def read_only() -> bool:
         return False
     from app.chat_recovery.fence import main_read_only, view_read_only
 
-    if (fence := current_run_fence()) is None:
+    if (fence := current_run_fence()) is None or fence.contract_version is None:
         return await view_read_only(view)
     async with open_run_session(fence) as db:
         run = await lock_run_fence(db, fence)

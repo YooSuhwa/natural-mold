@@ -27,7 +27,7 @@ from tests.test_template_skill_auto_install import _seed_marketplace
 
 COMMAND = "node scripts/create_docx.cjs --input examples/e2e-docx.json --output report.docx"
 MADE = b"PK the report"
-ordinary = pytest.mark.parametrize("talk", ["ordinary"], indirect=True)
+ordinary = pytest.mark.parametrize("talk", ["ordinary", "saved key"], indirect=True)
 
 
 def skill_file(body: dict[str, Any], slug: str) -> str:

@@ -1,15 +1,15 @@
 """What a main chat sends to the model, from the first question to a delivered result.
 
 The provider is a fake server, and every run goes through the public command and the real
-graph: on the ordinary path and on the prepared one.
+graph: on the ordinary path, on the prepared one, and with a saved key of the model.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from functools import partial
@@ -24,7 +24,7 @@ from deepagents.graph import DeepAgentState
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import checkpointer, moldy_refused_calls, prepared_run_tool_inputs
@@ -68,7 +68,7 @@ from tests.authz.unit_scope_fixture import (
     unit_context,
 )
 from tests.claude_requests import rewritten, spoken, texts
-from tests.conftest import TEST_USER_ID, TestSession, override_get_current_user
+from tests.conftest import TEST_USER_ID, TestSession, make_model, override_get_current_user
 from tests.feature_setting_helpers import company_allows_independent_work
 from tests.login_fixture import fixture_access
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
@@ -245,6 +245,41 @@ class Talk:
         started = await self.client.post(WORK, json=work)
         assert started.is_success, started.text
 
+    async def taken_over(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        turn: Coroutine[Any, Any, Any],
+        first: AbstractContextManager[None] | None = None,
+        meanwhile: Callable[[], Awaitable[None]] | None = None,
+    ) -> ConversationRun:
+        """``turn`` loses its ``first`` worker while the model answers, and another goes on."""
+        asked, never = asyncio.Event(), asyncio.Event()
+
+        async def silence() -> None:
+            asked.set()
+            await never.wait()
+
+        with first or nullcontext(), monkeypatch.context() as silent:
+            silent.setattr(Claude, "__call__", lambda *_: silence())
+            lost = asyncio.create_task(turn)
+            async with asyncio.timeout(30):
+                await asked.wait()
+        if meanwhile:
+            await meanwhile()
+        other = RunTaskRegistry(worker_instance_id="another-server")
+        due = {"session_factory": TestSession, "stale_before": utc_now_naive() + timedelta(hours=1)}
+        with monkeypatch.context() as restarted:
+            restarted.setattr(conversation_run_worker, "get_run_task_registry", lambda: other)
+            restarted.setattr(denied_recovery, "get_prepared_run_registry", PreparedRunRegistry)
+            await terminalize_orphaned_prepared_runs(**due)
+        await recover_stale_chat_runs(
+            **due, registry=other, company_session=lambda _: TestSession()
+        )
+        await asyncio.gather(*(task for run in other.active_run_ids() if (task := other.get(run))))
+        never.set()
+        await asyncio.gather(lost, return_exceptions=True)
+        return await self.settled()
+
     async def result(self, *answers: Blocks) -> list[dict[str, Any]]:
         """Deliver the result of a task to this chat, and give one away first if none was."""
         async with TestSession() as own:
@@ -270,7 +305,7 @@ class Talk:
         return self.wire.requests[sent:]
 
 
-@pytest.fixture(params=["ordinary", "prepared"])
+@pytest.fixture(params=["ordinary", "prepared", "saved key"])
 async def talk(
     request: pytest.FixtureRequest,
     client,
@@ -282,6 +317,7 @@ async def talk(
     concurrent_sqlite_sessions,
     completed_local_run,
 ):
+    """With a saved key of the model, another worker can take over every run of the chat."""
     saver = checkpointer._checkpointer
     assert isinstance(saver, InMemorySaver)
     for path in ("agent_runtime.runtime_component_builder", "agent_runtime.runtime_config"):
@@ -289,9 +325,11 @@ async def talk(
     for path in ("database", "agent_runtime.runtime.usage_guard", "agent_runtime.tools.memory"):
         monkeypatch.setattr(f"app.{path}.async_session", TestSession)
     monkeypatch.setattr(queue_worker, "async_session", TestSession)
-    monkeypatch.setattr(
-        stream_service, "resolve_llm_api_key_for_agent", AsyncMock(return_value="sk-ant-fixture")
-    )
+    resolve = AsyncMock(return_value="sk-ant-fixture")
+    if request.param == "saved key":
+        resolve = resolve_llm_api_key_for_agent
+    monkeypatch.setattr(stream_service, "resolve_llm_api_key_for_agent", resolve)
+    monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
     company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
@@ -304,8 +342,12 @@ async def talk(
     opened = await client.post(SESSIONS, json=session())
     assert opened.status_code == 200, opened.text
     address = opened.json()
+    agent = await db.get_one(Agent, UUID(address["agent_id"]))
+    if request.param == "saved key":
+        key = CredentialCreation("anthropic", "Claude", {"api_key": "sk-ant-fixture"})
+        agent.llm_credential_id = (await create_test_credential(db, key, CTX)).id
+        await db.commit()
     if request.param == "prepared":
-        agent = await db.get_one(Agent, UUID(address["agent_id"]))
         agent.runtime_policy = ALONE
         db.add(AgentMemorySettings(agent_id=agent.id, memory_policy_override="off"))
         await db.commit()
@@ -314,6 +356,23 @@ async def talk(
     talk = Talk(client, chat, address, saver, request.param)
     with direct_claude(monkeypatch, talk.wire):
         yield talk
+
+
+@pytest.fixture
+def meanwhile(monkeypatch: pytest.MonkeyPatch) -> dict[int, Callable[[], Awaitable[None]]]:
+    """What happens while the request of that number is answered."""
+    steps: dict[int, Callable[[], Awaitable[None]]] = {}
+    answer = Claude.__call__
+
+    async def call(wire: Claude, request: Any) -> Any:
+        step = steps.get(len(wire.requests))
+        answered = answer(wire, request)
+        if step:
+            await step()
+        return answered
+
+    monkeypatch.setattr(Claude, "__call__", call)
+    return steps
 
 
 QUESTION = tool_use("ask_user", {"question": "어느 분기인가요?", "options": ["3분기", "4분기"]})
@@ -454,7 +513,7 @@ async def test_a_subagent_of_a_branch_is_refused_a_draft_without_a_card(talk, db
     _, child, refused, _ = await talk.again([CHILD_CALL], [DRAFT_CALL], SAID, SAID)
     assert child["tools"] == before["tools"]
     held = moldy_refused_calls
-    reason = held.NO_DRAFT if talk.path == "ordinary" else held.NO_CHILD_DRAFT
+    reason = held.NO_CHILD_DRAFT if talk.path == "prepared" else held.NO_DRAFT
     assert reason in told(refused)
     assert (await talk.last()).status == "completed"
 
@@ -567,44 +626,32 @@ async def test_a_run_that_waited_with_fewer_tools_goes_on(talk, monkeypatch, cal
     assert all(body["tools"] == later["tools"] for body in resumed)
 
 
-async def test_an_answer_cut_off_with_fewer_tools_stops_and_can_be_asked_again(
-    talk, db, monkeypatch
+@pytest.mark.parametrize("contract", ["enforce", "off"])
+async def test_a_model_changed_while_a_question_is_answered(
+    talk, db, monkeypatch, meanwhile, contract
 ):
-    monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
-    if talk.path == "ordinary":
-        find_key = resolve_llm_api_key_for_agent
-        monkeypatch.setattr(stream_service, "resolve_llm_api_key_for_agent", find_key)
-        key = CredentialCreation("anthropic", "키", {"api_key": "sk-ant-fixture"})
-        agent = await db.get_one(Agent, UUID(talk.address["agent_id"]))
-        agent.llm_credential_id = (await create_test_credential(db, key, CTX)).id
-        agent.runtime_policy = ALONE
-        await db.commit()
+    """The run stops, and does not go on with a model that the person left."""
+    monkeypatch.setattr(settings, "execution_contract_mode", contract)
+    other = (await make_model(db, provider="anthropic", model_name="claude-haiku-5")).id
+    await db.commit()
+
+    async def choose() -> None:
+        async with TestSession() as own:
+            await own.execute(update(Agent).values(model_id=other))
+            await own.commit()
+
+    meanwhile[0] = choose
+    talk.ends = ("failed",)
+    sent = await talk.post("오늘 날짜를 알려 주세요", [tool_use("current_datetime", {})], SAID)
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("talk", ["prepared", "saved key"], indirect=True)
+async def test_an_answer_cut_off_with_fewer_tools_stops_and_can_be_asked_again(talk, monkeypatch):
     await talk.post("안녕하세요")
-    asked, never = asyncio.Event(), asyncio.Event()
-
-    async def silence() -> None:
-        asked.set()
-        await never.wait()
-
-    with before_the_same_tools(monkeypatch), monkeypatch.context() as silent:
-        silent.setattr(Claude, "__call__", lambda *_: silence())
-        lost = asyncio.create_task(talk.post("이어서 정리해 주세요"))
-        async with asyncio.timeout(30):
-            await asked.wait()
-    other = RunTaskRegistry(worker_instance_id="another-server")
-    due = {"session_factory": TestSession, "stale_before": utc_now_naive() + timedelta(hours=1)}
-    with monkeypatch.context() as restarted:
-        restarted.setattr(conversation_run_worker, "get_run_task_registry", lambda: other)
-        restarted.setattr(denied_recovery, "get_prepared_run_registry", PreparedRunRegistry)
-        await terminalize_orphaned_prepared_runs(**due)
-    await recover_stale_chat_runs(**due, registry=other, company_session=lambda _: TestSession())
-    await asyncio.gather(*(task for run in other.active_run_ids() if (task := other.get(run))))
-    never.set()
-    await asyncio.gather(lost, return_exceptions=True)
-    async with TestSession() as own:
-        query = select(ConversationRun).where(ConversationRun.conversation_id == talk.chat)
-        run = (await own.scalars(query.order_by(ConversationRun.created_at))).all()[-1]
-    stopped = "recovery_policy_changed" if talk.path == "ordinary" else LEASE_MISSING
+    turn, first = talk.post("이어서 정리해 주세요"), before_the_same_tools(monkeypatch)
+    run = await talk.taken_over(monkeypatch, turn, first)
+    stopped = LEASE_MISSING if talk.path == "prepared" else "recovery_policy_changed"
     assert (run.status, run.error_code) == ("failed", stopped)
     assert len(talk.wire.requests) == 1
     await talk.again()

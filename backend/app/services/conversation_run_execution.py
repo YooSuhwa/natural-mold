@@ -204,7 +204,7 @@ async def _run_conversation(
             owner_context.enter_context(main_view_scope(run, cfg))
         if started and run is not None and run.owner_generation > 0:
             fence = fence_for_run(run)
-            if fence.contract_version is not None:
+            if fence.contract_version is not None or fence.main_view is not None:
                 fence = fence.with_config(cfg)
             owner_context.enter_context(run_fence_scope(fence))
             if fence.main_tool_owner is not None or fence.main_view is not None:

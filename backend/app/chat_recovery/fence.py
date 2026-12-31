@@ -289,7 +289,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
             run.agent_id
             if metadata.get("moldy_main_view_v1") is True
             and run.run_source == "CHAT"
-            and run.execution_contract_version == 1
+            and run.execution_contract_version in (None, 1)
             else None
         ),
         skill_policy_mode=(run.metadata_json or {}).get("skill_policy_mode", "legacy"),
@@ -620,7 +620,7 @@ async def main_read_only(
 
 
 async def view_read_only(view: RunFence) -> bool:
-    """``main_read_only`` for a run without an owner. What cannot be told is read-only."""
+    """``main_read_only`` for a run that nobody asked for. What cannot be told is read-only."""
     try:
         async with open_run_session(view) as db:
             run = await db.scalar(

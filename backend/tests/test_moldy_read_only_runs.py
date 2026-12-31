@@ -34,10 +34,10 @@ from tests.test_moldy_sent_requests import (
     QUESTION,
     SAID,
     Blocks,
-    Claude,
     Talk,
     shared,
 )
+from tests.test_moldy_sent_requests import meanwhile as meanwhile
 from tests.test_moldy_sent_requests import talk as talk
 from tests.test_moldy_sessions import configured as configured
 from tests.test_moldy_unasked_runs import (
@@ -125,23 +125,6 @@ async def message(talk: Talk, *answers: Blocks) -> list[dict[str, Any]]:
 
 def tools_of(body: dict[str, Any]) -> set[str]:
     return {tool["name"] for tool in body["tools"]}
-
-
-@pytest.fixture
-def meanwhile(monkeypatch: pytest.MonkeyPatch) -> dict[int, Callable[[], Awaitable[None]]]:
-    """What happens while the request of that number is answered."""
-    steps: dict[int, Callable[[], Awaitable[None]]] = {}
-    answer = Claude.__call__
-
-    async def call(wire: Claude, request: Any) -> Any:
-        step = steps.get(len(wire.requests))
-        answered = answer(wire, request)
-        if step:
-            await step()
-        return answered
-
-    monkeypatch.setattr(Claude, "__call__", call)
-    return steps
 
 
 @pytest.mark.parametrize("sends", [left_over, goal, goal_goes_on, message])
