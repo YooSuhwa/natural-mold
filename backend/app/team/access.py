@@ -305,6 +305,7 @@ async def resolve(
     posted_reply: bool = False,
     owner_decision: bool = False,
 ) -> Bound:
+    """``publish`` proves what was already read, so the chat may have gone on in another branch."""
     ctx = pins.context
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     task = await db.scalar(
@@ -340,7 +341,7 @@ async def resolve(
         run.conversation_id != conv.id
         or (task.mode != "independent" and conv.source != "ui")
         or run.execution_contract_version != 1
-        or (conv.active_branch_checkpoint_id or "default") != task.branch
+        or (action != "publish" and (conv.active_branch_checkpoint_id or "default") != task.branch)
         or (task.mode != "independent" and task.branch != team.branch)
         or (task.mode != "independent" and snapshot(run, pins) != task.runtime_digest)
     ):
