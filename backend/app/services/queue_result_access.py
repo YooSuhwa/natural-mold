@@ -80,9 +80,9 @@ async def unshown_results(
 ) -> set[UUID]:
     """``tainted_results`` for the screen of the chat, in a transaction of its own because the
     check of its team locks."""
-    from app.services.returned_turns import has_team, shown_turns
+    from app.services.returned_turns import may_hide, shown_turns
 
-    if not origins or not await db.scalar(select(has_team(conversation_id))):
+    if not origins or not await db.scalar(select(may_hide(conversation_id))):
         return set()
     await db.rollback()
     turns = await shown_turns(db, context, conversation_id)

@@ -30,7 +30,7 @@ from app.schemas.conversation_child_task import (
     ChildTaskResponse,
 )
 from app.services.conversation_run_service import readable_conversation_run_ids
-from app.services.returned_turns import TeamCheck, has_team, shown_turns
+from app.services.returned_turns import TeamCheck, may_hide, shown_turns
 
 _CONVERSATIONAL = {"running", "awaiting_approval"}
 
@@ -225,7 +225,7 @@ async def _load(
     conversation = await require_private_conversation(db, conversation_id, context)
     scoped = await _in_conversation(db, conversation, context)
     stmt = scoped.where(ConversationChildTask.id == child_id)
-    row = (await db.execute(stmt.add_columns(has_team(conversation_id)))).one_or_none()
+    row = (await db.execute(stmt.add_columns(may_hide(conversation_id)))).one_or_none()
     if row is None:
         raise _not_found()
     child, in_team = row

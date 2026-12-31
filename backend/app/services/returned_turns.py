@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Exists, Row, Uuid, cast, false, null, select, true, union_all
+from sqlalchemy import ColumnElement, Row, Uuid, cast, false, null, select, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -17,6 +17,7 @@ from app.authz.independent_job_history import readable_job_conversations
 from app.authz.moldy_lineage import predecessors
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.conversation_reference.lineage import KEY
 from app.conversation_runs.sources import SUBAGENT_RESULT
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
@@ -24,6 +25,7 @@ from app.models.conversation_run_input import ConversationRunInput as Input
 from app.models.conversation_run_steer import ConversationRunSteer as Steer
 from app.models.moldy import MoldyContext
 from app.models.team import Split, Team
+from app.team.sources import refers
 from app.team.withdrawn import told, unshown
 
 
@@ -60,9 +62,10 @@ _CHECK_SECONDS = 5.0
 UNSHOWN_WAIT = "authority_revoked"
 
 
-def has_team(conversation_id: UUID | InstrumentedAttribute[UUID]) -> Exists:
+def may_hide(conversation_id: UUID | InstrumentedAttribute[UUID]) -> ColumnElement[bool]:
     """For a query that is sent anyway, so ``shown_turns`` is asked only where it can matter."""
-    return select(Team.id).where(Team.conversation_id == conversation_id).exists()
+    team = select(Team.id).where(Team.conversation_id == conversation_id).exists()
+    return team | refers(conversation_id)
 
 
 async def returned_turns(
@@ -114,15 +117,20 @@ async def _turns(
         private_scope_predicate(Team, context),
         (Team.sequence > 0) | Team.id.in_(returned),
     )
+    readers = select(true(), ConversationRun.id, cast(null(), Uuid), cast(null(), Uuid)).where(
+        ConversationRun.conversation_id == conversation_id,
+        private_run_predicate(context),
+        ConversationRun.metadata_json[KEY].as_string().is_not(None),
+    )
     with db.no_autoflush:
-        found = await db.execute(union_all(inputs, steers, *([teams] if check else [])))
-        rows, team_ids = [], []
-        for from_team, ident, task, child in found:
-            if from_team:
-                team_ids.append(ident)
+        found = await db.execute(union_all(inputs, steers, *([teams, readers] if check else [])))
+        rows, others = [], []
+        for from_others, ident, task, child in found:
+            if from_others:
+                others.append(ident)
             else:
                 rows.append((ident, task, child))
-        hidden = await _unshown(db, context, team_ids, check) if check and team_ids else {}
+        hidden = await _unshown(db, context, conversation_id, others, check) if others else {}
         if not rows and not hidden:
             return ShownTurns(set(), set(), set())
         jobs = {task for _, task, _ in rows if task}
@@ -217,10 +225,15 @@ async def end_unshown_wait(db: AsyncSession, context: OrgContext, run: Conversat
 
 
 async def _unshown(
-    db: AsyncSession, context: OrgContext, team_ids: Collection[UUID], check: TeamCheck
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: UUID,
+    others: Collection[UUID],
+    check: TeamCheck | None,
 ) -> dict[UUID, UUID | None]:
+    check = check or TeamCheck()
     if check.found is None or time.monotonic() >= check.until:
-        check.found = await unshown(db, context, team_ids)
+        check.found = await unshown(db, context, conversation_id, others)
         check.until = time.monotonic() + _CHECK_SECONDS
     return check.found
 

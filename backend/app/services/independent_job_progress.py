@@ -17,7 +17,7 @@ from app.error_codes import resume_not_found
 from app.models.independent_chat_job import IndependentChatJob
 from app.schemas.independent_chat_job import IndependentJobProgressOut
 from app.services.independent_job_runs import describe_job
-from app.services.returned_turns import has_team, shown_turns
+from app.services.returned_turns import may_hide, shown_turns
 from app.team.withdrawn import tainted_work
 
 LATEST_STEPS = 5
@@ -31,7 +31,7 @@ async def job_progress(
         raise resume_not_found()
     row = (
         await db.execute(
-            select(IndependentChatJob, has_team(conversation_id)).where(
+            select(IndependentChatJob, may_hide(conversation_id)).where(
                 private_scope_predicate(IndependentChatJob, context),
                 IndependentChatJob.id == job_id,
                 IndependentChatJob.parent_conversation_id == conversation_id,

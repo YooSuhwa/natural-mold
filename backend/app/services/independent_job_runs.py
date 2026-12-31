@@ -263,7 +263,7 @@ async def describe_jobs(
     """``screen``: without the title that an answer gave which the screen of the chat does not
     show (``returned_turns.shown_turns``). ``locked``: the caller holds locks, so that cannot be
     checked, and no title that an answer gave is told of a chat with a team."""
-    from app.services.returned_turns import has_team, shown_turns
+    from app.services.returned_turns import may_hide, shown_turns
 
     if not jobs:
         return []
@@ -274,7 +274,7 @@ async def describe_jobs(
             ConversationRun,
             Conversation.agent_name_snapshot,
             Conversation.title,
-            has_team(IndependentChatJob.parent_conversation_id),
+            may_hide(IndependentChatJob.parent_conversation_id),
         )
         .join(IndependentChatJob, IndependentChatJob.id == ranked.c.job_id)
         .join(ConversationRun, ConversationRun.id == ranked.c.run_id)

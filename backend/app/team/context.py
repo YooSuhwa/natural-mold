@@ -116,8 +116,10 @@ class _Reads:
         team: Team,
         rules: GatePolicy | None,
         run: RunFence | None,
+        without: frozenset[UUID],
     ):
         self.db, self.ctx, self.team, self.rules = db, ctx, team, rules
+        self.without = without
         self.version = rules.version if rules else ""
         self.passed = run.passed if run else set()
         self.actors: dict[UUID, Bound] = {}
@@ -132,7 +134,7 @@ class _Reads:
         for tid in (row.sender_id, row.recipient_id):
             if tid not in actors:
                 pins = await stored_pins(db, self.ctx, team, tid)
-                actors[tid] = await resolve(db, team, tid, pins, "publish")
+                actors[tid] = await resolve(db, team, tid, pins, "publish", without=self.without)
         a, b = actors[row.sender_id], actors[row.recipient_id]
         for member, run in ((a, row.source_run_id), (b, row.consuming_run_id)):
             if run and (member.task.id, run) not in self._ran:
@@ -184,7 +186,7 @@ async def check_context(
         else frozenset()
     )
     rules = await current_web_ingress_policy(db, team.tenant_id) if wanted else None
-    reads = _Reads(db, ctx, team, rules, active)
+    reads = _Reads(db, ctx, team, rules, active, without)
     for row in reversed(rows):
         if row.id not in wanted:
             continue
@@ -219,7 +221,8 @@ async def unreadable(
     except ContractError:
         return [team]
     bad = set(without)
-    reads = _Reads(db, ctx, team, await current_web_ingress_policy(db, team.tenant_id), active)
+    rules = await current_web_ingress_policy(db, team.tenant_id)
+    reads = _Reads(db, ctx, team, rules, active, without)
     asked = {row.question_id for row in rows if row.consuming_run_id}
     for row in rows:
         if not row.consuming_run_id and row.id not in asked:
@@ -239,8 +242,8 @@ async def unreadable(
         if split.id in without:
             continue
         try:
-            root = root or await _root(db, ctx, team)
-            if await _output_member(db, ctx, team, root, split) in tainted:
+            root = root or await _root(db, ctx, team, without)
+            if await _output_member(db, ctx, team, root, split, without) in tainted:
                 raise deny()
         except (ContractError, GateRejected) as exc:
             _require_an_answer(exc)
@@ -362,20 +365,26 @@ async def returned_outputs(
     entries = [row for row in await _returned(db, ctx, team) if row.id not in without]
     if not entries:
         return
-    root = await _root(db, ctx, team)
+    root = await _root(db, ctx, team, without)
     for row in entries:
-        await _output_member(db, ctx, team, root, row)
+        await _output_member(db, ctx, team, root, row, without)
 
 
-async def _root(db: AsyncSession, ctx: OrgContext, team: Team) -> Bound:
+async def _root(db: AsyncSession, ctx: OrgContext, team: Team, without: frozenset[UUID]) -> Bound:
     root_id = await db.scalar(select(Task.id).filter_by(**owner(ctx), team_id=team.id, mode="root"))
     if not root_id:
         raise deny()
-    return await resolve(db, team, root_id, await stored_pins(db, ctx, team, root_id), "publish")
+    pins = await stored_pins(db, ctx, team, root_id)
+    return await resolve(db, team, root_id, pins, "publish", without=without)
 
 
 async def _output_member(
-    db: AsyncSession, ctx: OrgContext, team: Team, root: Bound, row: Split
+    db: AsyncSession,
+    ctx: OrgContext,
+    team: Team,
+    root: Bound,
+    row: Split,
+    without: frozenset[UUID],
 ) -> UUID:
     """The member whose result ``row`` gave back, which may still be read."""
     from app.models.team import SplitAttempt
@@ -405,7 +414,8 @@ async def _output_member(
         or row.result_digest != digest([str(row.id), attempt.checkpoint, row.result])
     ):
         raise deny()
-    source = await resolve(db, team, tid, await stored_pins(db, ctx, team, tid), "publish")
+    pins = await stored_pins(db, ctx, team, tid)
+    source = await resolve(db, team, tid, pins, "publish", without=without)
     pair(source, root)
     if (
         source.run.id != row.run_id
@@ -435,7 +445,12 @@ async def can_read_thread(
     from app.team.sources import authorized
 
     if (public and teams) or not await authorized(
-        db, ctx, conversation_id, private=not (public or child), inputs=bool(teams) or child
+        db,
+        ctx,
+        conversation_id,
+        private=not (public or child),
+        inputs=bool(teams) or child,
+        without=without or (),
     ):
         return False
     from app.authz.execution_lock_cursor import ExecutionProofError

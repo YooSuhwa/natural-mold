@@ -1,4 +1,5 @@
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -305,8 +306,11 @@ async def resolve(
     accepted: bool = False,
     posted_reply: bool = False,
     owner_decision: bool = False,
+    without: Collection[UUID] = (),
 ) -> Bound:
-    """``publish`` proves what was already read, so the chat may have gone on in another branch."""
+    """``publish`` proves what was already read, so the chat may have gone on in another branch.
+
+    ``without``: what the reader leaves out (``withdrawn``)."""
     ctx = pins.context
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     task = await db.scalar(
@@ -344,7 +348,9 @@ async def resolve(
         raise deny()
     from app.team.sources import authorized
 
-    if not await authorized(db, ctx, task.conversation_id, private=True, inputs=True):
+    if not await authorized(
+        db, ctx, task.conversation_id, private=True, inputs=True, without=without
+    ):
         raise deny()
     if task.mode == "delegated":
         await authorize_child(db, ctx, run, actor)

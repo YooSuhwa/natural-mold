@@ -167,18 +167,14 @@ async def require_conversation_thread(
     it rests on that."""
     row = await _owned_thread(db, thread_id, ctx)
     conversation_id = _thread_uuid(thread_id)
+    if goes_on:
+        return
     if row is not None and row.org_id and row.user_id and conversation_id:
         from app.authz.org_context import OrgContext
         from app.team.context import can_read_thread
-        from app.team.sources import authorized
 
         owner = OrgContext(org_id=row.org_id, tenant_id=row.tenant_id, user_id=row.user_id)
-        readable = (
-            await authorized(db, owner, conversation_id, private=True, inputs=False)
-            if goes_on
-            else await can_read_thread(db, owner, conversation_id, without=without)
-        )
-        if not readable:
+        if not await can_read_thread(db, owner, conversation_id, without=without):
             raise conversation_not_found()
 
 

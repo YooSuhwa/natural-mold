@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.runtime.placed_context import branch, latest_question
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import (
     WITHDRAWN_KEY,
     ExecutionAuthorityUnavailable,
@@ -38,6 +39,7 @@ from app.chat_recovery.fence import (
     open_run_session,
     withdrawn_by,
 )
+from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.team import Message, Split, Task, Team
 from app.schemas.conversation_graph_input import agent_inbox_metadata
@@ -84,30 +86,42 @@ async def leave_out(fence: RunFence, run: ConversationRun, *, again: bool) -> Ru
     Only a run that was asked something new leaves out more than the runs before it. The others
     go on from an answer that may rest on it, so they stop at their next check.
     """
+    from app.agent_runtime.conversation_checkpointer import run_first_answer
     from app.authz.execution_lock_cursor import ExecutionProofError
     from app.conversation_gate.decisions import GateRejected
     from app.services.execution_contract.identity import ContractError
-    from app.team.access import owner
     from app.team.context import unreadable
-    from app.team.sources import authorized
+    from app.team.sources import refers, unreadable_references
 
     if again:
         return fence
     ctx, conversation_id = fence.tenant, fence.conversation_id
     async with open_run_session(fence) as db:
-        mine = select(Team).filter_by(**owner(ctx), conversation_id=conversation_id)
-        teams = (await db.scalars(mine.order_by(Team.id))).all()
-        if not teams:
+        rows = (
+            await db.execute(
+                select(refers(conversation_id), Team)
+                .select_from(Conversation)
+                .outerjoin(
+                    Team,
+                    (Team.conversation_id == Conversation.id) & private_scope_predicate(Team, ctx),
+                )
+                .where(Conversation.id == conversation_id)
+                .order_by(Team.id)
+            )
+        ).all()
+        teams = [team for _, team in rows if team]
+        if not teams and not any(refer for refer, _ in rows):
             return fence
         items: dict[str, str | None] = {}
         for mark in await marks(db, ctx, conversation_id):
             items = {**mark.items, **items}
+        looks, known = _answers_a_question(run), frozenset(map(UUID, items))
         try:
-            looks = _answers_a_question(run) and await authorized(
-                db, ctx, conversation_id, private=True, inputs=False
-            )
+            readers = await unreadable_references(db, ctx, conversation_id, known) if looks else ()
         except GateRejected as exc:
             raise ExecutionAuthorityUnavailable("Chat sources cannot be checked now") from exc
+        for reader in readers:
+            items[str(reader)] = await run_first_answer(db, ctx, conversation_id, reader)
     for team in teams if looks else ():
         if str(team.id) in items:
             continue
@@ -132,23 +146,29 @@ async def leave_out(fence: RunFence, run: ConversationRun, *, again: bool) -> Ru
 
 
 async def unshown(
-    db: AsyncSession, ctx: OrgContext, team_ids: Collection[UUID]
+    db: AsyncSession, ctx: OrgContext, conversation_id: UUID, others: Collection[UUID]
 ) -> dict[UUID, UUID | None]:
-    """What these teams of one chat said and the person may not read now, with the run that first
-    read it. ``None`` if that is unknown, so no answer of the chat is sure."""
+    """What the agent of a chat was told by ``others`` and the person may not read now, with the
+    run that first read it. ``None`` if that is unknown, so no answer of the chat is sure.
+
+    ``others``: its teams, and its runs that read something of other chats."""
     from app.authz.execution_lock_cursor import ExecutionProofError
     from app.conversation_gate.decisions import GateReason, GateRejected
     from app.services.execution_contract.identity import ContractError
     from app.team.context import authorize_conversations, unreadable
+    from app.team.sources import unreadable_references
 
-    teams = list(await db.scalars(select(Team).where(Team.id.in_(team_ids)).order_by(Team.id)))
+    teams = list(await db.scalars(select(Team).where(Team.id.in_(others)).order_by(Team.id)))
+    found: dict[UUID, UUID | None] = {
+        run: run for run in await unreadable_references(db, ctx, conversation_id)
+    }
+    without = frozenset(found)
     try:
         await authorize_conversations(db, ctx, teams)
-        return {
-            one.id: await _first_reader(db, team, one)
-            for team in teams
-            for one in await unreadable(db, ctx, team)
-        }
+        for team in teams:
+            for one in await unreadable(db, ctx, team, without):
+                found[one.id] = await _first_reader(db, team, one)
+        return found
     except (ContractError, ExecutionProofError) as exc:
         raise GateRejected(GateReason.STALE_POLICY) from exc
 
@@ -252,7 +272,10 @@ async def tainted_work(db: AsyncSession, withdrawn: Collection[UUID]) -> set[UUI
             select(Task.delegation_id).where(Task.mode == "independent", Task.id.in_(read))
         )
     )
-    first: list[tuple[UUID, UUID, UUID | None, datetime | None]] = []
+    readers = select(ConversationRun).where(ConversationRun.id.in_(withdrawn))
+    first: list[tuple[UUID, UUID, UUID | None, datetime | None]] = [
+        (run.conversation_id, run.id, run.id, None) for run in await db.scalars(readers)
+    ]
     for team, one in found:
         since = None if isinstance(one, Team) else utc(one.created_at)
         first.append((team.conversation_id, one.id, await _first_reader(db, team, one), since))

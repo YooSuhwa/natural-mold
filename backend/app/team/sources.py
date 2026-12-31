@@ -1,10 +1,12 @@
 """Rebuild only the inputs whose original authority and contents can still be proved."""
 
+from collections.abc import Collection
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import Exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from app.authz.conversation_input_scope import owned_input_predicate
 from app.authz.conversation_run_scope import private_run_predicate
@@ -82,21 +84,61 @@ async def rebuild(
     return safe
 
 
-async def authorized(
-    db: AsyncSession, ctx: OrgContext, conversation_id: UUID, *, private: bool, inputs: bool
-) -> bool:
-    runs = await db.execute(
-        select(ConversationRun.agent_id, ConversationRun.metadata_json[KEY]).where(
-            ConversationRun.conversation_id == conversation_id, private_run_predicate(ctx)
+def refers(conversation_id: UUID | InstrumentedAttribute[UUID]) -> Exists:
+    """Whether a run of the chat read something of other chats."""
+    run = aliased(ConversationRun)
+    return (
+        select(run.id)
+        .where(
+            run.conversation_id == conversation_id,
+            run.metadata_json[KEY].as_string().is_not(None),
         )
+        .exists()
     )
-    for agent_id, sources in runs:
-        if sources is not None and (
-            not private
-            or not agent_id
-            or not await recheck(db, ReferenceScope(ctx, agent_id, conversation_id), sources)
-        ):
+
+
+async def unreadable_references(
+    db: AsyncSession, ctx: OrgContext, conversation_id: UUID, without: Collection[UUID] = ()
+) -> list[UUID]:
+    """The runs of a chat that read something of other chats which its owner may not read now."""
+    return [
+        run_id
+        for run_id, agent_id, sources in await _references(db, ctx, conversation_id)
+        if run_id not in without
+        and not (
+            agent_id and await recheck(db, ReferenceScope(ctx, agent_id, conversation_id), sources)
+        )
+    ]
+
+
+async def _references(
+    db: AsyncSession, ctx: OrgContext, conversation_id: UUID
+) -> list[tuple[UUID, UUID | None, object]]:
+    rows = await db.execute(
+        select(
+            ConversationRun.id, ConversationRun.agent_id, ConversationRun.metadata_json[KEY]
+        ).where(ConversationRun.conversation_id == conversation_id, private_run_predicate(ctx))
+    )
+    return [
+        (run_id, agent_id, sources) for run_id, agent_id, sources in rows if sources is not None
+    ]
+
+
+async def authorized(
+    db: AsyncSession,
+    ctx: OrgContext,
+    conversation_id: UUID,
+    *,
+    private: bool,
+    inputs: bool,
+    without: Collection[UUID] = (),
+) -> bool:
+    """``without``: what the reader leaves out (``withdrawn``)."""
+    if private:
+        if await unreadable_references(db, ctx, conversation_id, without):
             return False
+    elif await _references(db, ctx, conversation_id):
+        return False
     if not inputs:
         return True
     items = await db.execute(

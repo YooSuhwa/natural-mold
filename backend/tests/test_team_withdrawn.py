@@ -34,6 +34,7 @@ from app.chat_recovery.fence import (
 )
 from app.config import settings
 from app.conversation_gate.decisions import GateRejected
+from app.conversation_reference.lineage import KEY as REFERENCES
 from app.conversation_runs.sources import (
     CONVERSATION_MESSAGE,
     CONVERSATION_REPLY,
@@ -71,6 +72,7 @@ from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
 from tests.test_async_tasks import OWNER, Parent, _parent_run, _run, _start, messaging_parent
 from tests.test_async_tasks import background_work_on as background_work_on
+from tests.test_async_tasks import parent as parent
 from tests.test_team_messages import setup
 from tests.test_team_split import call, prepare_team
 
@@ -176,13 +178,13 @@ async def test_a_report_stays_when_a_question_comes_while_its_sender_reads_an_an
     with pytest.raises(ExecutionAuthorityUnavailable):
         await leave_out(fence, run, again=False)
     with pytest.raises(GateRejected) as unknown:
-        await unshown(db, OWNER, [answer.team_id])
+        await unshown(db, OWNER, run.conversation_id, [answer.team_id])
     assert unknown.value.status == 503
     answer.state, (answer.read_at, answer.consuming_checkpoint) = "consumed", read
     await db.commit()
     assert await leave_out(fence, run, again=False) == fence
     assert "team_withdrawn_v1" not in ((await _run(db, run.id)).metadata_json or {})
-    assert await unshown(db, OWNER, [answer.team_id]) == {}
+    assert await unshown(db, OWNER, run.conversation_id, [answer.team_id]) == {}
 
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     assert report.id in (await leave_out(fence, run, again=False)).withdrawn
@@ -253,6 +255,26 @@ async def test_only_what_was_handed_on_after_it_was_read_is_left_out(db, monkeyp
     with run_fence_scope(settled):
         assert before.id in await hidden_results(db, OWNER, origins)
     assert {view.job.id for view in await service.list_tasks(db, scope)} >= {before.id, after.id}
+
+
+async def test_work_that_was_started_after_a_look_into_a_deleted_chat_is_left_out(
+    db, parent, monkeypatch
+) -> None:
+    saver = InMemorySaver()
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
+    run = await _run(db, parent.run_id)
+    job = await _start(db, parent)
+    result: ResultOrigins = {uuid4(): (job.id, job.child_conversation_id)}
+    fence = claim_run_owner(run, "parent")
+    await db.commit()
+    assert await leave_out(fence, run, again=False) == fence
+    run.metadata_json = {**(run.metadata_json or {}), REFERENCES: {f"chat/{uuid4()}": "seen"}}
+    await db.commit()
+
+    settled = await leave_out(fence, run, again=False)
+    assert settled.withdrawn == {run.id}
+    with run_fence_scope(settled):
+        assert await hidden_results(db, OWNER, result) == set(result)
 
 
 async def test_a_run_that_starts_with_such_a_result_does_not_answer_it(db, monkeypatch) -> None:
@@ -439,7 +461,7 @@ async def test_nothing_is_left_out_while_the_right_cannot_be_checked(db, monkeyp
     run, fence, _, _ = await _answered_job(db, monkeypatch)
     await _turn_off(db)
 
-    async def unknown(*_: object) -> None:
+    async def unknown(*_: object, **__: object) -> None:
         raise ContractError("authority_unavailable", retryable=True)
 
     with monkeypatch.context() as outage:

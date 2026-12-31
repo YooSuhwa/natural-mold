@@ -14,6 +14,8 @@ from app.conversation_reference.queries import (
     ReferenceUnavailable,
     _files,
     _in_reach,
+    _ordinary,
+    _ready_files,
     _require_on,
 )
 from app.models.conversation import Conversation
@@ -66,16 +68,7 @@ async def capture(
     file = ConversationArtifact
     version = aliased(ArtifactVersion)
     files = await db.execute(
-        select(
-            file.id,
-            file.conversation_id,
-            file.current_version_id,
-            version.sha256,
-            file.display_name,
-            file.logical_path,
-            version.original_filename,
-            version.object_key,
-        )
+        select(file.id, version.sha256, version.object_key)
         .where(
             *_files(bound),
             version.artifact_id == file.id,
@@ -86,13 +79,12 @@ async def capture(
     )
     approved = {"chat/" + k: v for k, v in stamps.items()}
     ids = []
-    for fid, cid, vid, sha, name, path, original, obj in files:
+    for fid, sha, obj in files:
         key = "file/" + str(fid)
         if key in verify and not await matches_object(scope.context.tenant_id, obj, sha):
             continue
-        proof = digest([str(cid), stamps[str(cid)], str(vid), sha, name, path, original, obj])
-        if scope.pinned_files is None or before.get(key) == proof:
-            approved[key] = proof
+        if scope.pinned_files is None or before.get(key) == sha:
+            approved[key] = sha
             ids.append(fid)
     return replace(bound, pinned_files=tuple(ids), stamps=tuple(approved.items()))
 
@@ -132,11 +124,37 @@ async def record(db: AsyncSession, scope: ReferenceScope, keys: list[str]) -> No
 
 
 async def recheck(db: AsyncSession, scope: ReferenceScope, sources: object) -> bool:
+    """Whether all that a run read may still be read. The chats may have another name and may
+    have gone on, but a file has to hold what was read."""
     if not isinstance(sources, dict) or not sources:
         return False
     try:
         await _require_on(db, scope)
-        live = dict((await capture(db, scope, verify=frozenset(sources))).stamps)
     except ReferenceUnavailable:
         return False
-    return all(isinstance(value, str) and live.get(key) == value for key, value in sources.items())
+    chats, files = (
+        [UUID(key.removeprefix(kind)) for key in sources if key.startswith(kind)]
+        for kind in ("chat/", "file/")
+    )
+    mine = select(Conversation.id).where(*_ordinary(scope), Conversation.id.in_(chats))
+    if chats and len((await db.scalars(mine)).all()) != len(chats):
+        return False
+    if not files:
+        return True
+    file, version = ConversationArtifact, aliased(ArtifactVersion)
+    held = await db.execute(
+        select(file.id, version.sha256, version.object_key).where(
+            *_ordinary(scope),
+            *_ready_files(scope),
+            file.id.in_(files),
+            version.artifact_id == file.id,
+            version.id == file.current_version_id,
+            version.sha256 == file.sha256,
+        )
+    )
+    same = [
+        fid
+        for fid, sha, obj in held
+        if sources[f"file/{fid}"] == sha and await matches_object(scope.context.tenant_id, obj, sha)
+    ]
+    return len(same) == len(files)

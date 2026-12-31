@@ -393,6 +393,7 @@ async def test_private_reference_read_cannot_authorize_a_child_or_survive_replac
     assert not await can_read_thread(db, token.tenant, conv.id)
     path.write_bytes(original)
     (await db.get_one(ConversationArtifact, unused)).status = "deleted"
+    artifact.display_name, earlier.title = "renamed.html", "새 이름"
     await db.commit()
     await authorize_boundary(db, token, "model")
     assert not await can_read_thread(db, token.tenant, conv.id, public=True)
