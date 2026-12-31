@@ -109,7 +109,7 @@ async def leave_out(fence: RunFence, run: ConversationRun, *, again: bool) -> Ru
             continue
         async with open_run_session(fence) as db:
             try:
-                found = await unreadable(db, ctx, team, frozenset(map(UUID, items)))
+                found = await unreadable(db, ctx, team, frozenset(map(UUID, items)), active=fence)
             except (ContractError, GateRejected) as exc:
                 raise ExecutionAuthorityUnavailable("Team inputs cannot be checked now") from exc
             except ExecutionProofError as exc:

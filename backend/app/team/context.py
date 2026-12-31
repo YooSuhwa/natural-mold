@@ -105,8 +105,17 @@ async def _messages(db: AsyncSession, ctx: OrgContext, team: Team) -> list[Messa
 class _Reads:
     """Whether single messages of a team may be read now. Members are looked up only once."""
 
-    def __init__(self, db: AsyncSession, ctx: OrgContext, team: Team, rules: GatePolicy | None):
+    def __init__(
+        self,
+        db: AsyncSession,
+        ctx: OrgContext,
+        team: Team,
+        rules: GatePolicy | None,
+        run: RunFence | None,
+    ):
         self.db, self.ctx, self.team, self.rules = db, ctx, team, rules
+        self.version = rules.version if rules else ""
+        self.passed = run.passed if run else set()
         self.actors: dict[UUID, Bound] = {}
         self._ran: set[tuple[UUID, UUID]] = set()
 
@@ -127,13 +136,13 @@ class _Reads:
                     raise deny()
                 self._ran.add((member.task.id, run))
         pair(a, b, answer=bool(row.question_id))
-        safe, egress, ingress = await screen(db, a, b, row.body, self.rules)
-        if (
-            safe != row.body
-            or digest(safe) != row.body_digest
-            or (egress, ingress) != (row.outgoing_policy, row.incoming_policy)
-        ):
+        if digest(row.body) != row.body_digest:
             raise deny()
+        known = (self.version, row.id)
+        if known not in self.passed:
+            if (await screen(db, a, b, row.body, self.rules))[0] != row.body:
+                raise deny()
+            self.passed.add(known)
 
 
 async def check_context(
@@ -170,9 +179,8 @@ async def check_context(
         if active and sender is None and consumer is None
         else frozenset()
     )
-    reads = _Reads(
-        db, ctx, team, await current_web_ingress_policy(db, team.tenant_id) if wanted else None
-    )
+    rules = await current_web_ingress_policy(db, team.tenant_id) if wanted else None
+    reads = _Reads(db, ctx, team, rules, active)
     for row in reversed(rows):
         if row.id not in wanted:
             continue
@@ -189,7 +197,12 @@ async def check_context(
 
 
 async def unreadable(
-    db: AsyncSession, ctx: OrgContext, team: Team, without: frozenset[UUID] = frozenset()
+    db: AsyncSession,
+    ctx: OrgContext,
+    team: Team,
+    without: frozenset[UUID] = frozenset(),
+    *,
+    active: RunFence | None = None,
 ) -> list[Team | Message | Split]:
     """What was read in ``team`` and may not be read any more: the messages, what rests on them,
     and the results of the members that read them. ``team`` itself if nothing can be told.
@@ -202,7 +215,7 @@ async def unreadable(
     except ContractError:
         return [team]
     bad = set(without)
-    reads = _Reads(db, ctx, team, await current_web_ingress_policy(db, team.tenant_id))
+    reads = _Reads(db, ctx, team, await current_web_ingress_policy(db, team.tenant_id), active)
     asked = {row.question_id for row in rows if row.consuming_run_id}
     for row in rows:
         if not row.consuming_run_id and row.id not in asked:

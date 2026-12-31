@@ -16,10 +16,14 @@ from app.agent_runtime import (
     runtime_agent_builder,
     summarization_defaults,
 )
+from app.chat_recovery.fence import withdrawn_by
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.ingress import inspect_text
 from app.models.agent import Agent
-from app.models.organization import Organization
+from app.models.organization import Organization, Tenant
 from app.schemas.conversation_gate import ConversationGateConfig, DetectionAction
+from app.services.tenants.versioning import bump_timestamp
 from app.team import messages
 from app.team.contract import new_reference
 from app.team.settings import TeamPolicy, read_policy, save_policy
@@ -153,21 +157,91 @@ async def test_the_chat_goes_on_after_a_file_of_another_chat_was_deleted(
 
 
 @prepared
-@pytest.mark.parametrize("before", [None, "redact"], ids=["first rules", "stricter rules"])
-async def test_the_chat_goes_on_after_the_rules_of_the_company_changed(
-    team: TeamChat, plain_ids: None, before: DetectionAction | None
+@pytest.mark.parametrize("changed", ["limit", "first rules", "stricter rules"])
+async def test_a_report_that_the_rules_of_now_let_through_stays(
+    team: TeamChat, plain_ids: None, changed: str
 ) -> None:
     chat = team.chat
-    if before:
-        await chat.protect(before)
+    if changed == "stricter rules":
+        await chat.protect("redact")
     team.told(_says(SUMS_UP))
     assert (await chat.ask("시장 조사")).status == "completed"
-    await chat.protect("block" if before else "redact")
+    if changed == "limit":
+        async with TestSession() as db:
+            for company in await db.scalars(select(Tenant)):
+                company.limits = {**(company.limits or {}), "monthly_spend_limit": "1000"}
+                company.updated_at = bump_timestamp(company.updated_at)
+            await db.commit()
+    else:
+        await chat.protect("block" if changed == "stricter rules" else "redact")
     await _ask(chat, "하나", "둘")
 
     later = team.asked[2:]
-    assert not _told(later, REPORT, SUMS_UP)
+    assert _told(later, REPORT) == _told(later, SUMS_UP) == [0, 1]
+    assert _starts_alike(later) and not misfit_thinking(chat.requests)
+
+
+@prepared
+@pytest.mark.parametrize("now", ["redact", "block"])
+async def test_the_chat_goes_on_without_a_report_that_the_rules_of_now_change_or_refuse(
+    team: TeamChat, plain_ids: None, monkeypatch: pytest.MonkeyPatch, now: DetectionAction
+) -> None:
+    chat, report = team.chat, "담당자 번호는 010-1234-5678입니다."
+    monkeypatch.setattr("tests.test_team_in_chats.REPORT", report)
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+    assert _told(team.asked, report) == [1]
+    await chat.protect(now)
+    await _ask(chat, "하나", "둘")
+
+    later = team.asked[2:]
+    assert not _told(later, "담당자", "010-1234-5678", SUMS_UP)
     assert not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+@prepared
+async def test_only_the_run_stops_while_the_rules_do_not_answer(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = team.chat
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+
+    async def silent(*_args: Any, **_kwargs: Any) -> str:
+        raise GateRejected(GateReason.DETECTOR_UNAVAILABLE)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.team.access.inspect_text", silent)
+        await _stops(chat, chat.ask("하나"), "authority_unavailable", shown="DETECTOR_UNAVAIL")
+    await _ask(chat, "둘")
+
+    later = team.asked[2:]
+    assert _told(later, REPORT) == _told(later, SUMS_UP) == list(range(len(later)))
+    assert not any(withdrawn_by(run.metadata_json) for run in await chat.runs())
+
+
+@prepared
+async def test_a_report_is_checked_once_in_a_run(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def not_asked(*_args: Any) -> dict[UUID, UUID | None]:
+        return {}
+
+    monkeypatch.setattr("app.services.returned_turns.unshown", not_asked)
+    chat = team.chat
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+    checked: list[str] = []
+
+    async def inspect(policy: Any, text: str, **kwargs: Any) -> str:
+        checked.append(text)
+        return await inspect_text(policy, text, **kwargs)
+
+    monkeypatch.setattr("app.team.access.inspect_text", inspect)
+    look = [[THINKING, tool_use("current_datetime", {}, f"toolu_look{n}")] for n in range(3)]
+    chat.wire.script = [*look, _says("하나 답")]
+    assert (await chat.ask("하나")).status == "completed"
+    assert _told(team.asked[2:], REPORT) == [0, 1, 2, 3] and checked.count(REPORT) == 1
 
 
 @prepared

@@ -91,6 +91,11 @@ class RunFence:
     reference_input_id: str | None = None
     turn_message_id: str | None = field(default=None, kw_only=True)
     withdrawn: frozenset[uuid.UUID] = field(default=frozenset(), kw_only=True)
+    passed: set[tuple[str, uuid.UUID]] = field(
+        default_factory=set, kw_only=True, compare=False, repr=False
+    )
+    """The messages of the team that went through these rules (``GatePolicy.version``) in this run,
+    so that a text is not checked again for each model call."""
 
     def matches_chat_resume(self, cfg: AgentConfig, run_id: str | None) -> bool:
         """Only the admitted continuation may deliver a decision to its existing thread."""
