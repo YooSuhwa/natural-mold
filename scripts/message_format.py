@@ -14,18 +14,20 @@ from pathlib import Path
 
 from pre_push_checks import changed_files
 
-WRITTEN_BY_GIT = re.compile(r'Merge |Revert "|(?:fixup|squash|amend)! ')
+UNDONE = re.compile(r'(?:Revert|Reapply) "')
+WRITTEN_BY_GIT = re.compile(rf"Merge |{UNDONE.pattern}|(?:fixup|squash|amend)! ")
 BELOW_THE_MESSAGE = "\n# ------------------------ >8 ---"
 SUBJECT = re.compile(r"[a-z]+(?:\([\w./-]+\))?!?: \S.*")
 KOREAN = re.compile("[ㄱ-ㆎ가-힣]")
 CODE_BLOCK = re.compile(r"```.*?```", re.DOTALL)
-QUOTED = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”|\]\([^)\n]*\)")
+QUOTED = re.compile(r"`[^`]*`|\"[^\"]*\"|“[^”]*”|https?://\S+")
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 HEADING = re.compile(r"^## +(.+?) *$", re.MULTILINE)
 SECTIONS = ("Why", "What changed", "Scope", "Tradeoffs", "Blast radius", "Verification")
 OPTIONAL = ("Scope", "Tradeoffs")
 SCREEN = re.compile(
-    r"(?:frontend/src|office/src|packages)/(?!.*\.test\.).*\.(?:tsx|css)|frontend/messages/.*"
+    r"(?:frontend/src|office/src|packages)/(?!.*\.test\.).*\.(?:tsx|css)"
+    r"|(?:frontend|office/src)/messages/.*"
 )
 UPLOADED = "https://github.com/user-attachments/assets/"
 NOTHING_TO_SHOW = "no visible change"
@@ -35,7 +37,8 @@ def text_problems(subject: str, text: str) -> list[str]:
     problems = []
     if not SUBJECT.fullmatch(subject):
         problems.append(f"제목은 fix(chat): keep the draft 형식으로 씁니다: {subject}")
-    prose = QUOTED.sub("", CODE_BLOCK.sub("", text))
+    paragraphs = CODE_BLOCK.sub("", text).split("\n\n")
+    prose = "\n".join(QUOTED.sub("", paragraph) for paragraph in paragraphs)
     if korean := [line.strip() for line in prose.splitlines() if KOREAN.search(line)]:
         problems.append(
             '영어로 씁니다. 화면 문구는 "저장"처럼 따옴표나 백틱으로 감쌉니다: ' + korean[0]
@@ -51,7 +54,7 @@ def commit_problems(message: str) -> list[str]:
 
 
 def pull_request_problems(title: str, body: str, files: Iterable[str]) -> list[str]:
-    if title.startswith('Revert "'):
+    if UNDONE.match(title):
         return []
     body = HTML_COMMENT.sub("", body.replace("\r", ""))
     problems = text_problems(title, f"{title}\n{body}")
@@ -80,7 +83,7 @@ def pull_request_problems(title: str, body: str, files: Iterable[str]) -> list[s
 
 def main() -> int:
     if sys.argv[1] == "commit":
-        problems = commit_problems(Path(sys.argv[2]).read_text(encoding="utf-8"))
+        problems = commit_problems(Path(sys.argv[2]).read_text(encoding="utf-8", errors="replace"))
         fix = "커밋 메시지를 고쳐 다시 커밋합니다."
     else:
         files = changed_files("HEAD^1", "HEAD")

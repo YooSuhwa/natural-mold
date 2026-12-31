@@ -1,5 +1,5 @@
 <!--
-Write in English. Text from the screen may stay as it is in quotation marks, such as "저장".
+Write in English. Text from the screen may stay Korean in double quotes or backticks, such as "저장".
 Title: type(scope): subject, for example fix(chat): keep the draft after a failed send
 Keep these headings in this order and stay under 40 lines.
 You may add "## Scope" (what this leaves out) and "## Tradeoffs" (what you rejected and why) after "What changed".

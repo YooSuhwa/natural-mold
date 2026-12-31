@@ -137,7 +137,7 @@ Each drive writes `runs/<RUN_ID>/evidence/<journey>-<timestamp>/`:
 `result.json` (status, error, output, rev), `NN-<step>.png`, `NN-<step>.aria.yml`,
 `steps.jsonl`, `console.jsonl` (console errors/warnings, page errors, HTTP 5xx),
 `trace.zip` (`cd frontend && bun run playwright show-trace <path>`). `--video` adds
-`video.webm`, which marks every click and leaves out typed values. Exit code 0 requires a successful journey, a Portless health response, the expected
+`video.webm`, which marks every click. Passwords show as dots, but any other text you type is readable. Exit code 0 requires a successful journey, a Portless health response, the expected
 origin and a Secure HttpOnly host-only session cookie. Uncaught page exceptions,
 HTTP 5xx responses, a failed ARIA capture or a missing trace fail the run even
 when the journey assertions complete. Treat traces and state as

@@ -62,8 +62,9 @@ def test_agreed_format(body: str) -> None:
     assert problems(TITLE, body, []) == []
 
 
-def test_a_revert_made_on_github_is_accepted() -> None:
-    assert problems(f'Revert "{TITLE}"', "Reverts YooSuhwa/natural-mold#123", [SCREEN]) == []
+@pytest.mark.parametrize("undo", ["Revert", "Reapply"])
+def test_a_revert_made_on_github_is_accepted(undo: str) -> None:
+    assert problems(f'{undo} "{TITLE}"', "Reverts YooSuhwa/natural-mold#123", [SCREEN]) == []
 
 
 @pytest.mark.parametrize(
@@ -100,7 +101,13 @@ def test_reports_what_to_fix(title: str, body: str, reported: str) -> None:
 
 @pytest.mark.parametrize(
     "file",
-    [SCREEN, "office/src/style.css", "frontend/messages/ko.json", "packages/moldy-character/a.tsx"],
+    [
+        SCREEN,
+        "office/src/style.css",
+        "office/src/messages/ko.json",
+        "frontend/messages/ko.json",
+        "packages/moldy-character/a.tsx",
+    ],
 )
 def test_changed_screen_is_shown_or_explained(file: str) -> None:
     [problem] = problems(TITLE, BODY, ["backend/app/main.py", file])
