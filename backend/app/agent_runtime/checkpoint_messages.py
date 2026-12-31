@@ -55,3 +55,42 @@ async def checkpoint_messages(
     channel = reducer.from_checkpoint(history.get("seed"))
     channel.replay_writes(history["writes"])
     return channel.get()
+
+
+def _root_id(config: RunnableConfig | None, thread_id: str) -> str | None:
+    values = (config or {}).get("configurable", {})
+    if values.get("thread_id") != thread_id or values.get("checkpoint_ns") != "":
+        return None
+    ident = values.get("checkpoint_id")
+    return ident if isinstance(ident, str) and ident else None
+
+
+async def selected_head(
+    saver: BaseCheckpointSaver[Any], thread_id: str, tenant_id: UUID, selected: str | None
+) -> CheckpointTuple | None:
+    """The newest root checkpoint, if ``selected`` is one of those it grew from."""
+    root: RunnableConfig = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+    head = current = await saver.aget_tuple(root)
+    seen: set[str] = set()
+    expected = None
+    while current is not None:
+        ident = _root_id(current.config, thread_id)
+        tenant = current.metadata.get(CHECKPOINT_TENANT_KEY)
+        if (
+            not ident
+            or ident != current.checkpoint.get("id")
+            or ident in seen
+            or (expected is not None and ident != expected)
+            or tenant not in (None, str(tenant_id))
+        ):
+            return None
+        if selected is None or ident == selected:
+            return head
+        seen.add(ident)
+        expected = _root_id(current.parent_config, thread_id)
+        if expected is None:
+            return None
+        current = await saver.aget_tuple(
+            {"configurable": {**root["configurable"], "checkpoint_id": expected}}
+        )
+    return None

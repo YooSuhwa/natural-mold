@@ -13,8 +13,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from langchain_core.runnables import RunnableConfig
-from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
+from langgraph.checkpoint.base import CheckpointTuple
 from langgraph.pregel._task_status import read_task_statuses
 from langgraph.types import _DEFAULT_INTERRUPT_ID, Interrupt
 from sqlalchemy import select
@@ -22,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
 from app.agent_runtime.builder_v3.interrupts import builder_review_payload
+from app.agent_runtime.checkpoint_messages import selected_head
 from app.agent_runtime.conversation_checkpointer import conversation_checkpointer, deferred_saver
 from app.agent_runtime.protocol_events import ProtocolInterrupt as ThreadInterrupt
 from app.agent_runtime.streaming import _interrupt_to_standard_chunk
@@ -37,7 +37,6 @@ from app.models.message_event import MessageEvent
 from app.services import trace_storage
 from app.services.ag_ui_legacy_child_binding import LegacyChildBinding, read_legacy_child_bindings
 from app.services.independent_job_runs import can_read_independent_child_run
-from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -62,44 +61,6 @@ def _unavailable(exc: Exception, run_id: UUID, retry: bool) -> None:
     logger.warning("AG-UI checkpoint unavailable for run %s (%s)", run_id, type(exc).__name__)
     if retry:
         raise CheckpointUnavailable("Unable to read chat checkpoint") from exc
-
-
-def _root_id(config: RunnableConfig | None, thread_id: str) -> str | None:
-    values = (config or {}).get("configurable", {})
-    if values.get("thread_id") != thread_id or values.get("checkpoint_ns") != "":
-        return None
-    ident = values.get("checkpoint_id")
-    return ident if isinstance(ident, str) and ident else None
-
-
-async def _selected_head(
-    saver: BaseCheckpointSaver[Any], thread_id: str, tenant_id: UUID, selected: str | None
-) -> CheckpointTuple | None:
-    root: RunnableConfig = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
-    head = current = await saver.aget_tuple(root)
-    seen: set[str] = set()
-    expected = None
-    while current is not None:
-        ident = _root_id(current.config, thread_id)
-        tenant = current.metadata.get(CHECKPOINT_TENANT_KEY)
-        if (
-            not ident
-            or ident != current.checkpoint.get("id")
-            or ident in seen
-            or (expected is not None and ident != expected)
-            or tenant not in (None, str(tenant_id))
-        ):
-            return None
-        if selected is None or ident == selected:
-            return head
-        seen.add(ident)
-        expected = _root_id(current.parent_config, thread_id)
-        if expected is None:
-            return None
-        current = await saver.aget_tuple(
-            {"configurable": {**root["configurable"], "checkpoint_id": expected}}
-        )
-    return None
 
 
 def _interrupt_value(
@@ -405,7 +366,7 @@ async def read_pending_checkpoint(
         )
         try:
             saver = saver_factory()
-            saved = await _selected_head(saver, thread, context.tenant_id, selected)
+            saved = await selected_head(saver, thread, context.tenant_id, selected)
             if saved is None:
                 return None
         except Exception as exc:

@@ -115,11 +115,11 @@ async def run_branch_head(
 
     Never expose messages or the saver: who may read the thread is decided when it is read.
     """
-    from app.services.ag_ui_pending_checkpoint import _selected_head
+    from app.agent_runtime.checkpoint_messages import selected_head
     from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
     await _owned_thread(db, str(conversation_id), ctx)
-    head = await _selected_head(default_saver(), str(conversation_id), ctx.tenant_id, fork_point)
+    head = await selected_head(default_saver(), str(conversation_id), ctx.tenant_id, fork_point)
     if (
         head is None
         or head.metadata.get("moldy_run_id") != str(run_id)
