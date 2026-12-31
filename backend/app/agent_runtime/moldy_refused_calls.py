@@ -2,12 +2,12 @@
 
 Every run of a chat is sent the same tools. What a run of the main chat may do is decided from
 its owner while it runs: a prepared graph is compiled before the run has one. What a run that
-continues a goal may do is decided by ``GoalRunMiddleware``. A tool that a run is only told of
-is ``shown_only``.
+continues a goal may do is decided by ``GoalRunMiddleware``. A tool that a run, or a subagent of
+it, is only told of is ``shown_only``.
 """
 
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from typing import Any, Final
 
@@ -25,6 +25,7 @@ from app.agent_runtime.write_failure import NOT_STARTED_NOTICE, WriteFailureText
 from app.approvals.moldy_access import DRAFT, reviewed_read
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.runtime_ids import new_model_call_id
+from app.tools.keys import SKILL_TOOL
 
 NEW_QUESTION: Final = "NEW_QUESTION_REQUIRED"
 
@@ -62,6 +63,12 @@ NO_SCRIPT: Final = _content(
     unavailable=True,
 )
 
+NO_CHILD_SCRIPT: Final = _content(
+    "하위 에이전트는 스킬의 스크립트를 실행할 수 없어 실행하지 않았습니다. 실행했다고 말하지 말고, "
+    "실행할 명령과 준비한 내용을 결과로 돌려주세요.",
+    unavailable=True,
+)
+
 
 def _goal_turn(web: str) -> str:
     return (
@@ -84,6 +91,7 @@ _REASONS: Final = frozenset(
         NO_CHILD_DRAFT,
         NOT_ASKED,
         NO_SCRIPT,
+        NO_CHILD_SCRIPT,
         GOAL_TURN,
         GOAL_TURN_OFFLINE,
     }
@@ -115,6 +123,17 @@ def shown_only(tool: BaseTool, reason: str | None = None) -> BaseTool:
 def shown_reason(tool: object) -> str | None:
     """Why the run is only told of ``tool``."""
     return (tool.metadata or {}).get(_SHOWN_ONLY) if isinstance(tool, BaseTool) else None
+
+
+def without_scripts(tools: Sequence[BaseTool]) -> list[BaseTool]:
+    """The tools of a subagent whose run plans each script: only the main agent has a plan, so
+    a card for a script of the subagent could not be answered."""
+    return [
+        shown_only(tool, NO_CHILD_SCRIPT)
+        if tool.name == SKILL_TOOL and shown_reason(tool) is None
+        else tool
+        for tool in tools
+    ]
 
 
 def was_refused(answer: ToolMessage) -> bool:

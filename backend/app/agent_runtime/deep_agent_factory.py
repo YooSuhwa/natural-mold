@@ -343,6 +343,19 @@ def _agent_permissions(
     return permissions
 
 
+def _with_refusals(spec: dict[str, Any], planned: bool) -> dict[str, Any]:
+    from app.agent_runtime.moldy_budget import is_main
+    from app.agent_runtime.moldy_refused_calls import RefusedCalls, shown_reason, without_scripts
+
+    tools = list(spec.get("tools") or [])
+    if planned:
+        tools = without_scripts(tools)
+        spec = {**spec, "tools": tools}
+    if not is_main(tools) and not any(shown_reason(tool) for tool in tools):
+        return spec
+    return {**spec, "middleware": [RefusedCalls(), *(spec.get("middleware") or [])]}
+
+
 def protect_child(
     spec: dict[str, Any],
     policy: GatePolicy,
@@ -701,16 +714,15 @@ def build_agent_impl(
     from app.agent_runtime.child_failures import ChildFailureResult
 
     compatible_middleware = [*compatible_middleware, InterruptedCalls(), ChildFailureResult()]
-    if main:
-        from app.agent_runtime.moldy_refused_calls import RefusedCalls
+    from app.agent_runtime.moldy_refused_calls import RefusedCalls
 
+    if main:
         compatible_middleware.insert(0, RefusedCalls())
-        compatible_subagents = [
-            spec
-            if "runnable" in spec or "graph_id" in spec or not is_main(spec.get("tools"))
-            else {**spec, "middleware": [RefusedCalls(), *(spec.get("middleware") or [])]}
-            for spec in compatible_subagents
-        ]
+    planned = bool(fence and fence.skill_policy_mode == "enforce")
+    compatible_subagents = [
+        spec if "runnable" in spec or "graph_id" in spec else _with_refusals(spec, planned)
+        for spec in compatible_subagents
+    ]
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,
