@@ -259,9 +259,9 @@ def used_names(source: str) -> set[str]:
 
 
 def committed_tests() -> dict[Path, str]:
-    """Read the unit tests from Git at once. Opening them one by one can take half a minute."""
-    tests = [":(glob)backend/tests/**/test_*.py", ":!backend/tests/integration"]
-    archive = subprocess.check_output(["git", "archive", "HEAD", "--", *tests])
+    """Read the tests from Git at once. Opening them one by one can take half a minute."""
+    tests = ":(glob)backend/tests/**/test_*.py"
+    archive = subprocess.check_output(["git", "archive", "HEAD", "--", tests])
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         return {
             Path(member.name): file.read().decode()
@@ -277,7 +277,7 @@ def tests_of_modules(files: set[str]) -> list[set[Path]]:
         for file in files
         if file.startswith(PYTHON_FOLDERS) and file.endswith(".py")
     }
-    for test, source in committed_tests().items() if users else ():
+    for test, source in committed_tests().items():
         for name in used_names(source):
             while name and name not in users:
                 name = name.rpartition(".")[0]
@@ -299,8 +299,9 @@ def related_tests(files: set[str]) -> list[str]:
         if not path.is_relative_to("backend/tests/integration")
     }
     points = dict.fromkeys(named_tests(files, tests), 1.0)
-    for sharing in tests_of_modules(files):
-        for test in sharing & tests:
+    for users in tests_of_modules(files):
+        sharing = users & tests
+        for test in sharing:
             points[test] = points.get(test, 0) + 1 / len(sharing)
 
     def distance(test: Path) -> tuple[bool, float, int, Path]:
@@ -321,28 +322,24 @@ def frontend_sources(files: set[str]) -> list[str]:
 
 def run_related_tests(files: set[str]) -> None:
     """Run the tests closest to the changed files and leave the others to CI."""
-    tests, sources = related_tests(files), frontend_sources(files)
-    suites = []
-    if closest := tests[:MOST_RELATED_TESTS]:
-        workers = "-n 4 --dist worksteal" if len(closest) > MOST_TESTS_FOR_ONE_WORKER else ""
-        pytest = [*shlex.split(f"{UV} pytest -q {workers}"), *closest]
-        suites.append(("backend", pytest, "cd backend && uv run pytest 파일::테스트"))
-    if len(tests) > len(closest):
+    tests, sources, failed = related_tests(files), frontend_sources(files), []
+    if len(tests) > MOST_RELATED_TESTS:
         print(
-            f"관련 테스트 {len(tests)}개 파일 중 가장 가까운 {len(closest)}개만 돌립니다. "
+            f"관련 테스트 {len(tests)}개 파일 중 가장 가까운 {MOST_RELATED_TESTS}개만 돌립니다. "
             "나머지는 CI가 돌립니다.",
             flush=True,
         )
+    if closest := tests[:MOST_RELATED_TESTS]:
+        workers = "-n 4 --dist worksteal" if len(closest) > MOST_TESTS_FOR_ONE_WORKER else ""
+        command = [*shlex.split(f"{UV} pytest -q {workers}"), *closest]
+        if subprocess.run(command, cwd="backend").returncode not in {0, NO_TESTS_RAN}:
+            failed.append("  cd backend && uv run pytest 파일::테스트")
     if len(sources) > MOST_FRONTEND_SOURCES:
         print("바뀐 프론트엔드 파일이 많아 Vitest는 CI가 모두 돌립니다.", flush=True)
     elif sources:
-        vitest = ["bun", "run", "vitest", "related", "--run", "--passWithNoTests", *sources]
-        suites.append(("frontend", vitest, "cd frontend && bun run vitest run 파일"))
-    failed = [
-        f"  {again}"
-        for directory, command, again in suites
-        if subprocess.run(command, cwd=directory).returncode not in {0, NO_TESTS_RAN}
-    ]
+        command = ["bun", "run", "vitest", "related", "--run", "--passWithNoTests", *sources]
+        if subprocess.run(command, cwd="frontend").returncode:
+            failed.append("  cd frontend && bun run vitest run 파일")
     if failed:
         raise SystemExit("\n".join(["고친 뒤 실패한 테스트만 다시 돌리세요", *failed]))
     if not tests and not sources:

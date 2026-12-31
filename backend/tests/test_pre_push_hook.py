@@ -127,11 +127,11 @@ def clone(tmp_path: Path) -> Clone:
     project.git("init", "-q", "-b", "main")
     project.git("config", "user.name", "Test")
     project.git("config", "user.email", "test@example.test")
-    main = project.commit(
+    project.commit_to_main(
         {
             "scripts/pre_push_checks.py": SCRIPT.read_text(),
             "backend/app/sample.py": "answer = 1\n",
-            "backend/tests/test_sample.py": "answer = 1\n",
+            "backend/tests/test_sample.py": "from app.sample import answer\n",
             "backend/tests/test_marketplace_publication_boundary.py": "answer = 1\n",
             "backend/tests/llm_contract/test_recordings.py": "answer = 1\n",
             "backend/tests/llm_contract/test_replay.py": "answer = 1\n",
@@ -140,7 +140,6 @@ def clone(tmp_path: Path) -> Clone:
             "frontend/src/example.ts": "answer = 1\n",
         }
     )
-    project.git("update-ref", "refs/remotes/origin/main", main)
     project.git("checkout", "-q", "-b", "topic")
     return project
 
@@ -149,6 +148,11 @@ def clone(tmp_path: Path) -> Clone:
     ("changes", "expected"),
     [
         pytest.param({"docs/guide.md": "text\n"}, EVERY_FILE, id="document"),
+        pytest.param(
+            {"backend/app/sample.md": "text\n"},
+            EVERY_FILE | {"authz", "rooms", "runtime-dependencies"},
+            id="document beside a module",
+        ),
         pytest.param({"backend/app/sample.py": "answer = 2\n"}, APP | {SAMPLE_TEST}, id="module"),
         pytest.param(
             {"backend/app/marketplace/example.py": "answer = 2\n"},
@@ -214,8 +218,9 @@ def test_push_runs_what_the_changed_files_need(
 ) -> None:
     main = clone.git("rev-parse", "main")
     tip = clone.commit(changes)
-    ran, _ = clone.push(f"refs/heads/topic {tip} refs/heads/topic {ZERO}\n", main)
+    ran, output = clone.push(f"refs/heads/topic {tip} refs/heads/topic {ZERO}\n", main)
     assert ran == expected
+    assert ("관련 테스트가 없습니다" in output) == (ran <= {check.name for check in CHECKS})
 
 
 def test_push_of_nothing_that_is_checked_out_runs_nothing(clone: Clone) -> None:
@@ -238,8 +243,7 @@ def test_trailing_whitespace_stops_the_push_before_the_checks(clone: Clone) -> N
 def test_changes_that_came_from_main_are_not_checked_again(clone: Clone) -> None:
     pushed = clone.commit({"docs/guide.md": "text\n"})
     clone.git("checkout", "-q", "main")
-    main = clone.commit({"backend/app/sample.py": "answer = 2 \n"})
-    clone.git("update-ref", "refs/remotes/origin/main", main)
+    main = clone.commit_to_main({"backend/app/sample.py": "answer = 2 \n"})
     clone.git("checkout", "-q", "topic")
     clone.git("-c", "core.hooksPath=/dev/null", "merge", "-q", "--no-edit", "main")
     merged = clone.git("rev-parse", "HEAD")
@@ -255,16 +259,15 @@ def test_changes_that_came_from_main_are_not_checked_again(clone: Clone) -> None
     [
         pytest.param("backend/app/price.py", "from app.price import total\n", id="module"),
         pytest.param(
-            "backend/app/price.py", "from app import (\n    other,\n    price,\n)\n", id="package"
-        ),
-        pytest.param(
             "backend/app/price.py",
-            "def test_total() -> None:\n    import app.price as renamed\n",
-            id="import inside a test",
+            "def test_total():\n    from app import (\n        other,\n        price,\n    )\n",
+            id="package import inside a test",
         ),
-        pytest.param("backend/app/price.py", 'patch("app.price.total")\n', id="patched name"),
-        pytest.param("backend/scripts/price.py", "from scripts.price import total\n", id="script"),
-        pytest.param("backend/tests/price.py", "from tests.price import total\n", id="helper"),
+        pytest.param("backend/app/price.py", 'patch("app.price.Total.count")\n', id="patched name"),
+        pytest.param("backend/scripts/price.py", 'patch("scripts.price.total")\n', id="script"),
+        pytest.param(
+            "backend/tests/price/__init__.py", 'patch("tests.price.total")\n', id="helper package"
+        ),
         pytest.param("scripts/price.py", "import price\n", id="root script"),
         pytest.param("scripts/price.py", 'load_module("price")\n', id="loaded root script"),
     ],
@@ -289,13 +292,16 @@ def test_push_runs_the_test_that_uses_a_changed_module(
 
 
 def test_the_closest_tests_run_and_ci_runs_the_others(clone: Clone) -> None:
-    common = "from app.common import total\n"
+    common, price = "from app.common import total\n", "from app.price import total\n"
+    closest = [f"test_{name}.py" for name in ("edited", "common", "both", "own", "small")]
     many = HOOK.MOST_RELATED_TESTS + 10
     main = clone.commit_to_main(
         {
             **{f"backend/tests/test_{n}.py": common * 2 for n in range(many)},
             "backend/tests/test_edited.py": "answer = 1\n",
-            "backend/tests/test_own.py": f"{common}from app.price import total\n",
+            "backend/tests/test_common.py": "answer = 1\n",
+            "backend/tests/test_both.py": common * 2 + price,
+            "backend/tests/test_own.py": price * 2,
             "backend/tests/test_small.py": common,
         }
     )
@@ -310,9 +316,9 @@ def test_the_closest_tests_run_and_ci_runs_the_others(clone: Clone) -> None:
     (command,) = ran - APP
     options, *tests = command.split(" tests/")
     assert options.endswith("pytest -q -n 4 --dist worksteal")
-    assert tests[:3] == ["test_edited.py", "test_own.py", "test_small.py"]
+    assert tests[:5] == closest
     assert len(tests) == HOOK.MOST_RELATED_TESTS
-    assert f"{many + 3}개 파일 중" in output
+    assert f"{many + 5}개 파일 중" in output
 
 
 def test_vitest_is_left_to_ci_when_many_pages_change(clone: Clone) -> None:
@@ -344,24 +350,21 @@ def test_related_command_leaves_out_a_deleted_test(clone: Clone) -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "stopped"),
-    [pytest.param(1, True, id="failed"), pytest.param(5, False, id="only PostgreSQL tests")],
+    ("failing", "status", "again"),
+    [
+        pytest.param("pytest", 1, "cd backend && uv run pytest 파일::테스트", id="backend"),
+        pytest.param("vitest", 1, "cd frontend && bun run vitest run 파일", id="frontend"),
+        pytest.param("pytest", 5, "", id="only PostgreSQL tests"),
+    ],
 )
 def test_related_command_fails_only_when_a_test_does(
-    clone: Clone, status: int, stopped: bool
+    clone: Clone, failing: str, status: int, again: str
 ) -> None:
     (clone.root / "backend/app/sample.py").write_text("answer = 2\n")
-    result, _, output = clone.related(failing="pytest", status=status)
-    assert result == stopped
-    assert ("cd backend && uv run pytest" in output) == stopped
-
-
-def test_related_command_says_when_no_test_uses_the_edits(clone: Clone) -> None:
-    (clone.root / "guide.md").write_text("text\n")
-    result, calls, output = clone.related()
-    assert (result, calls) == (0, [])
-    assert "관련 테스트가 없습니다" in output
-    assert "CI가 돌립니다" in output
+    (clone.root / "frontend/src/example.ts").write_text("answer = 2\n")
+    result, _, output = clone.related(failing=failing, status=status)
+    assert result == bool(again)
+    assert output.endswith(f"{again}\n")
 
 
 def test_every_failed_check_is_shown_with_its_fix(clone: Clone) -> None:
