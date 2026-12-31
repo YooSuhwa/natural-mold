@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 import meteorjson
 from sqlalchemy import select
@@ -71,7 +71,8 @@ async def resolve_web_read_policy(
         )
         if profile is not None and web_input_path(conversation.source, profile) != "web_ingress":
             return False, None
-    return True, await current_web_content_policy(db, context.tenant_id)
+    policy = await current_web_content_policy(db, context.tenant_id)
+    return True, policy and replace(policy, own_chat=conversation.id)
 
 
 async def conversation_output_policy(

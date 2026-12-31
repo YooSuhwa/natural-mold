@@ -21,7 +21,11 @@ from app.agent_runtime.message_ids import is_auto_message_id
 from app.agent_runtime.runtime.memory_recall_middleware import RECALL_MESSAGE_NAME
 from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_history_input_id, checked_saved_reference
+from app.conversation_gate.history_ids import (
+    checked_history_input_id,
+    checked_saved_reference,
+    is_delegated_input,
+)
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import Direction, GatePolicy
@@ -255,6 +259,8 @@ async def safe_message(
         message_text(message),
         direction=direction,
         model_system=model_system and type(message) is SystemMessage,
+        own_chat=isinstance(message, AIMessage)
+        or (isinstance(message, HumanMessage) and is_delegated_input()),
     )
     ident = message.id
     if ident is not None:

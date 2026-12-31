@@ -36,6 +36,7 @@ from langgraph.types import Command
 
 from app.agent_runtime.message_ids import is_unnamed
 from app.agent_runtime.moldy_budget import TakenLength, is_main
+from app.agent_runtime.runtime.instructions import with_rule
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
 from app.agent_runtime.runtime.model_response_content import (
     has_cut_tool_call,
@@ -70,6 +71,12 @@ if TYPE_CHECKING:
     from app.authz.room_execution_context import RoomExecutionContext
 
 CACHING_MIDDLEWARE_NAME = "AnthropicPromptCachingMiddleware"
+PLACEHOLDER_GUIDANCE = (
+    "For tool calls, copy numbered privacy placeholders from the user's message "
+    "verbatim into the corresponding argument, including brackets and number. "
+    "Never invent a placeholder or ask for the original value again. The user reviews "
+    "the destination before delivery. Clarify ambiguous choices by number."
+)
 
 _build_scope: ContextVar[tuple[GatePolicy | None, RoomExecutionContext | None]] = ContextVar(
     "conversation_gate_model_build", default=(None, None)
@@ -171,28 +178,17 @@ async def _request(
     if policy.surface == "room_text":
         texts.extend(room_history_tool_texts(readable, names))
     system = request.system_message
+    rule = None
     if provider and web and tools:
-        from app.conversation_gate.tool_tickets import MARKER
-
-        if any(isinstance(item, HumanMessage) and MARKER.search(item.text) for item in readable):
-            guidance = (
-                "For tool calls, copy numbered privacy placeholders from the user's message "
-                "verbatim into the corresponding argument, including brackets and number. "
-                "Never invent a placeholder or ask for the original value again. The user reviews "
-                "the destination before delivery. Clarify ambiguous choices by number."
-            )
-            system = (
-                SystemMessage(content=guidance)
-                if system is None
-                else system.model_copy(update={"content": message_text(system) + "\n\n" + guidance})
-            )
+        rule = PLACEHOLDER_GUIDANCE
     if provider and not web and "ask_user" in names:
-        if system is None:
-            system = SystemMessage(content=ROOM_QUESTION_GUIDANCE)
-        else:
-            system = system.model_copy(
-                update={"content": message_text(system) + "\n\n" + ROOM_QUESTION_GUIDANCE}
-            )
+        rule = ROOM_QUESTION_GUIDANCE
+    if rule is not None:
+        system = (
+            SystemMessage(content=rule)
+            if system is None
+            else system.model_copy(update={"content": with_rule(message_text(system), rule)})
+        )
     if system:
         texts.append(message_text(system))
     await _check_blocks(blocks, texts, "llm_send")

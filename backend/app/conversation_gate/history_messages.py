@@ -102,7 +102,9 @@ async def safe_tool_activity(
         text = (
             PLACEHOLDER
             if blocked
-            else await checked_message_text(policy, message_text(message), direction=direction)
+            else await checked_message_text(
+                policy, message_text(message), direction=direction, own_chat=True
+            )
         )
         return ToolMessage(
             id=ident,
@@ -137,7 +139,7 @@ async def safe_tool_activity(
             {
                 "id": await _identity(policy, call["id"], direction, saved_call=saved),
                 "name": await _identity(policy, call["name"], direction),
-                "args": await checked_json(policy, call["args"], direction=direction)
+                "args": await checked_json(policy, call["args"], direction=direction, own_chat=True)
                 if policy.surface == "web_chat"
                 else {},
                 "type": "tool_call",

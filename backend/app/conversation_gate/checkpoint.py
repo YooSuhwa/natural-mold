@@ -611,7 +611,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             disclosure = key == "_skill_tools_disclosed"
             _require(isinstance(value, dict if disclosure else list))
             _bounded(value)
-            safe = await checked_json(policy, value, direction="ingress")
+            safe = await checked_json(policy, value, direction="ingress", own_chat=True)
             if disclosure:
                 _require(safe == value and all(isinstance(name, str) for name in value.values()))
         elif key == "memory_contents":

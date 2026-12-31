@@ -86,10 +86,16 @@ async def test_policy_publication_during_detached_scan_rejects_then_retries_same
         identifier: bool = False,
         direction: Direction = "ingress",
         source_id: str | None = None,
+        own_chat: bool = False,
     ) -> tuple[str, tuple[tuple[str, int], ...]]:
         assert request_sessions and not request_sessions[-1].in_transaction()
         safe = await inspect(
-            policy, text, identifier=identifier, direction=direction, source_id=source_id
+            policy,
+            text,
+            identifier=identifier,
+            direction=direction,
+            source_id=source_id,
+            own_chat=own_chat,
         )
         if text == marker:
             versions.append(policy.version)
