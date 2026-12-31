@@ -669,16 +669,23 @@ _SUBAGENT_LEFT_OUT = "subagent_left_out"
 SUBSTITUTE_REASONS: frozenset[Reason] = frozenset({"missing", "expired", "scope_upgrade"})
 """The reasons a substitute's call turns into a card the runner answers (3-4)."""
 
+CARDLESS_REASONS: frozenset[Reason] = frozenset({"transient", "owner_repair"})
+"""The reasons a substitute's call answers without a card: the runner cannot fix them."""
+
 
 def substitutable(item: Mapping[str, Any], resource_type: str = "mcp_server") -> bool:
-    """A left-out resource whose connection the requester fixes from the in-run card."""
+    """A left-out resource the model keeps seeing: the runner can use it once its
+    connection works again."""
     resource = item.get("resource")
     connect = item.get("connect")
-    return (
+    if not (
         isinstance(resource, Mapping)
         and resource.get("type") == resource_type
         and bool(resource.get("id"))
-        and item.get("reason") in SUBSTITUTE_REASONS
+    ):
+        return False
+    return item.get("reason") in CARDLESS_REASONS or (
+        item.get("reason") in SUBSTITUTE_REASONS
         and item.get("fixable_by") == "me"
         and isinstance(connect, Mapping)
         and connect.get("kind") in ("oauth", "binding", "api_key")
@@ -729,7 +736,10 @@ def offers_stand_in(items: Iterable[Mapping[str, Any]]) -> bool:
 
 def substituted(item: Mapping[str, Any]) -> bool:
     """Every tool ``item`` left out got a substitute, so the notice leaves it out (3-4).
-    Never for a server a subagent left out too: the subagent answered without it."""
+    Never for a server a subagent left out too: the subagent answered without it. Nor for
+    a connection no card asks for."""
+    if item.get("reason") in CARDLESS_REASONS:
+        return False
     offer = item.get(SUBSTITUTE_KEY)
     if isinstance(offer, Mapping) and offer.get(_SUBAGENT_LEFT_OUT) is True:
         return False

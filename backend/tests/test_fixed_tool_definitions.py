@@ -22,12 +22,14 @@ from app.conversation_runs.sources import AgentSource
 from app.credentials import connection_requirements as requirements
 from app.credentials import service
 from app.credentials.creation import CredentialCreation
+from app.credentials.run_resolution import RunCredentialResolver
 from app.marketplace import skill_execution_profiles
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.credential import Credential
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
@@ -239,6 +241,54 @@ async def test_a_server_that_stopped_answering(chat: ClaudeChat, cards: None) ->
 
     _changed_from(chat)
     assert WIKI in _tools(chat.requests[0])
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+@pytest.mark.parametrize(
+    ("owner", "told"),
+    [("user", "temporarily_unavailable"), ("other", "owner_reconnect_required")],
+)
+async def test_a_connection_the_user_cannot_fix(
+    chat: ClaudeChat,
+    monkeypatch: pytest.MonkeyPatch,
+    cards: None,
+    prepared: bool,
+    owner: str,
+    told: str,
+) -> None:
+    """No card is shown. The model is told why, and the notice under the answer stays."""
+
+    async def fail(self: RunCredentialResolver, row: Any, *_: Any, **__: Any) -> None:
+        key = Credential(id=uuid4(), user_id=TEST_USER_ID, definition_key="http_bearer")
+        if owner == "user":
+            raise self._temporarily_unavailable(row, key)
+        key.user_id = uuid4()
+        raise self._auth_needed(row, key, "refused")
+
+    if prepared:
+        await _use_prepared_runs(chat)
+    await _link_services(chat)
+    await _connect()
+    await chat.protect("block")
+    await chat.ask(SALES)
+    calls = [tool_use(name, {"query": "매출"}, f"toolu_{name}") for name in (BLOG, WIKI)]
+    chat.wire.script = [[THINKING, *calls]]
+    with monkeypatch.context() as patch:
+        patch.setattr(RunCredentialResolver, "_tool", fail)
+        patch.setattr(RunCredentialResolver, "_mcp", fail)
+        asked = await chat.ask(COST)
+    results = _results(chat.requests[-1])
+    await chat.ask(RATE)
+
+    assert asked.status == "completed"
+    assert {name: told in results[f"toolu_{name}"] for name in (BLOG, WIKI)} == {
+        BLOG: True,
+        WIKI: True,
+    }
+    left_out = (asked.metadata_json or {})[requirements.SKIPPED_KEY]
+    assert len(left_out) == 2
+    assert not any(requirements.substituted(item) for item in left_out)
+    _changed_from(chat)
 
 
 async def test_a_skill_names_its_tool_before_the_service_is_connected(

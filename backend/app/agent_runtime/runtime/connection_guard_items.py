@@ -44,6 +44,7 @@ DETAILS = {
     "tool_not_allowed": "this tool is not part of the agent's authorized tools",
     "authz_unavailable": "permission could not be checked; try again later",
     "owner_reconnect_required": "the connection must be repaired by its owner",
+    "temporarily_unavailable": "the service cannot be reached for now; try again later",
     "skipped": "skipped by the user; do not ask for account details or explain how to sign in",
     "cancelled": "the run was cancelled by the user",
     "reconnected": "the connection was updated; call the tool again if it is still needed",

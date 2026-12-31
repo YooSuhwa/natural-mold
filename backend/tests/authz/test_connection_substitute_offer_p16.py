@@ -488,7 +488,7 @@ def _offered(item: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def test_only_a_connection_the_runner_fixes_is_offered() -> None:
+def test_a_connection_the_runner_cannot_fix_is_offered_and_stays_in_the_notice() -> None:
     owners = requirements.requirement(
         reason="expired",
         resource_type="mcp_server",
@@ -501,9 +501,9 @@ def test_only_a_connection_the_runner_fixes_is_offered() -> None:
         tool_names=["search"],
     )
     transient = _item(reason="transient", connect={**_item()["connect"], "kind": "none"})
-    assert requirements.SUBSTITUTE_KEY in _offered(_item())
-    assert requirements.SUBSTITUTE_KEY not in _offered(owners)
-    assert requirements.SUBSTITUTE_KEY not in _offered(transient)
+    offers = [_offered(item) for item in (_item(), owners, transient)]
+    assert all(requirements.SUBSTITUTE_KEY in offer for offer in offers)
+    assert [requirements.substituted(offer) for offer in offers] == [True, False, False]
     assert requirements.SUBSTITUTE_KEY not in _offered(
         _item(resource={"type": "tool", "id": "x", "name": "t"})
     )
