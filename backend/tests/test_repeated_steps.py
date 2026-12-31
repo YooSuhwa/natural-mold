@@ -15,6 +15,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
 from app.agent_runtime.moldy_refused_calls import (
+    GOAL_TURN,
     NO_CHILD_DRAFT,
     NO_DRAFT,
     NO_PROPOSAL,
@@ -262,7 +263,9 @@ REFUSALS = {
 }
 
 
-@pytest.mark.parametrize("reason", [READ_ONLY, RESULT_TURN, NO_PROPOSAL, NO_DRAFT, NO_CHILD_DRAFT])
+@pytest.mark.parametrize(
+    "reason", [READ_ONLY, RESULT_TURN, NO_PROPOSAL, NO_DRAFT, NO_CHILD_DRAFT, GOAL_TURN]
+)
 def test_a_refusal_is_told_by_its_failure_and_its_words(reason: str) -> None:
     assert was_refused(ToolMessage(reason, tool_call_id="c", status="error"))
     assert not was_refused(ToolMessage(reason, tool_call_id="c"))

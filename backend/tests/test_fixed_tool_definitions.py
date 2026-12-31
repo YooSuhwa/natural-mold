@@ -45,6 +45,8 @@ from app.services.conversation_run_queue_worker import dispatch_next_for_convers
 from app.skills.execution import skill_images
 from app.skills.intake import scanner, workflow
 from app.skills.runtime_dict import to_runtime_dict
+from app.tool_gateway.contracts import ToolResult
+from app.tool_gateway.gateway import Gateway
 from tests.anthropic_wire import THINKING, text, tool_use
 from tests.authz.e01_support import add_skill, seed
 from tests.authz.f05_support import identity, loaded, per_user_tool, shared_agent
@@ -188,6 +190,46 @@ async def test_a_service_connected_in_the_middle_of_a_chat(
     assert "do not ask for account details" in str(chat.requests[1]["messages"][-1])
 
 
+@pytest.mark.parametrize(
+    ("called", "protection"), [(BLOG, None), (BLOG, "block"), (WIKI, None), (WIKI, "redact")]
+)
+async def test_a_service_connected_from_its_card(
+    chat: ClaudeChat,
+    monkeypatch: pytest.MonkeyPatch,
+    cards: None,
+    called: str,
+    protection: Any,
+) -> None:
+    """The run goes on with the tool itself, which asks for approval as it always does."""
+    await _link_services(chat)
+    await chat.ask_before(called)
+    if protection:
+        await chat.protect(protection)
+    execute = Gateway.execute
+
+    async def answer(self: Gateway, context: Any, call: Any) -> ToolResult:
+        if call.descriptor.connection_requirement is not None:
+            return await execute(self, context, call)
+        return ToolResult("success", f"{call.descriptor.call_name}: 백만 원")
+
+    monkeypatch.setattr(Gateway, "execute", answer)
+    chat.wire.script = [
+        [THINKING, tool_use(called, {"query": "매출"}, "toolu_card")],
+        [THINKING, tool_use(called, {"query": "매출"}, "toolu_again")],
+    ]
+    await chat.ask(SALES)
+    carded = await chat.resume({"type": "approve"})
+    await _connect()
+    asked = await chat.resume({"type": "respond", "message": "retry", "attempt": 1})
+    done = await chat.resume({"type": "approve"})
+    await chat.ask(COST)
+
+    assert [run.status for run in (carded, asked, done)] == ["interrupted"] * 2 + ["completed"]
+    assert "call the tool again" in _results(chat.requests[1])["toolu_card"]
+    assert f"{called}: 백만 원" in _results(chat.requests[2])["toolu_again"]
+    _changed_from(chat)
+
+
 @pytest.mark.parametrize("protection", [None, "redact", "block"])
 async def test_a_service_the_user_went_on_without(
     chat: ClaudeChat, cards: None, protection: Any
@@ -242,16 +284,36 @@ async def test_a_subagent_that_needs_a_connection(
     )
 
 
-async def test_a_service_with_many_tools_connected_later(chat: ClaudeChat, cards: None) -> None:
+@pytest.mark.parametrize("pinned", [False, True])
+async def test_a_service_with_many_tools_connected_later(
+    chat: ClaudeChat, cards: None, pinned: bool
+) -> None:
     """Its tools are many enough to be searched for, whether it is connected or not."""
     await _link_services(chat, pages=40)
-    await chat.ask(SALES)
+    async with TestSession() as db:
+        page = await db.scalar(select(McpTool.id).where(McpTool.name == WIKI))
+        link = update(AgentMcpToolLink).where(AgentMcpToolLink.mcp_tool_id == page)
+        await db.execute(link.values(pinned=pinned))
+        await db.execute(update(McpTool).where(McpTool.id == page).values(search_text="quarterly"))
+        await db.commit()
+    find = {"query": "quarterly"}
+    chat.wire.script = [[THINKING, tool_use("tool_search", find, "toolu_before")]]
+    asked = await chat.ask(SALES)
     await _connect()
+    chat.wire.script = [[THINKING, tool_use("tool_search", find, "toolu_after")]]
     await chat.ask(COST)
 
     _changed_from(chat)
     assert "tool_search" in _tools(chat.requests[0])
-    assert WIKI not in _tools(chat.requests[0])
+    assert (WIKI in _tools(chat.requests[0])) is pinned
+    for number, call in ((1, "toolu_before"), (3, "toolu_after")):
+        assert f'"{WIKI}"' in _results(chat.requests[number])[call]
+    [offer] = [
+        item[requirements.SUBSTITUTE_KEY]["tools"]
+        for item in (asked.metadata_json or {})[requirements.SKIPPED_KEY]
+        if item["resource"]["type"] == "mcp_server"
+    ]
+    assert {key for tool in offer for key in tool}.isdisjoint({"pinned", "search_text"})
 
 
 async def _install_skill(

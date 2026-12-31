@@ -393,6 +393,29 @@ async def test_a_helper_reads_none_of_the_texts_of_the_chat(chat: ClaudeChat) ->
     assert len(_recalls(mine[-1])) == 3 and len(kept_thinking(mine[-1])) == 5
 
 
+@pytest.mark.parametrize("ordinary", ["regenerate", "resume"])
+async def test_a_chat_with_a_helper_that_leaves_its_prepared_runs(
+    chat: ClaudeChat, ordinary: str
+) -> None:
+    """Only prepared runs have the team tools. No request takes thinking to other tools."""
+    await chat.add_helper()
+    if ordinary == "resume":
+        await chat.ask_before("current_datetime")
+    await chat.ask(SALES)
+    if ordinary == "resume":
+        await chat.resume({"type": "approve"})
+        await chat.ask_before()
+    else:
+        await chat.regenerate(SALES)
+    await chat.ask(COST)
+    await chat.ask(RATE)
+
+    paths = [(run.source, run.llm_path) for run in await chat.runs()]
+    assert paths == [("chat", "lease"), (ordinary, "ordinary"), *[("chat", "lease")] * 2]
+    assert not misfit_thinking(chat.requests)
+    assert kept_thinking(chat.requests[-1])
+
+
 async def test_a_chat_that_no_longer_sends_its_first_pictures(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
