@@ -348,7 +348,7 @@ def build_preparation_inputs(
     ):
         raise unsupported("goal_followup_runtime_restricted")
     builder = SnapshotCatalogBuilder()
-    skills_prefix = _freeze_skills(cfg, builder)
+    skills_prefix = None if cfg.goal_followup else _freeze_skills(cfg, builder)
     memory = _freeze_agents_md(cfg, sources.data_dir, builder)
     prompt = _prompt(cfg.model_system_prompt, cfg, bindings)
     from app.agent_runtime.tools.room_question import (

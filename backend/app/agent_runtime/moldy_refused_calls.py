@@ -112,14 +112,13 @@ async def _show_not_started(answer: ToolMessage) -> None:
 async def answer_refused(
     response: ModelResponse, refuse: Callable[[ToolCall], Awaitable[ToolMessage | None]]
 ) -> ModelResponse:
-    """``response`` with what ``refuse`` answers to its calls that have no answer yet."""
-    answered = {item.tool_call_id for item in response.result if isinstance(item, ToolMessage)}
+    """``response`` with what ``refuse`` answers to its calls."""
     answers = [
         answer
         for message in response.result
         if isinstance(message, AIMessage)
         for call in message.tool_calls
-        if call["id"] not in answered and (answer := await refuse(call))
+        if (answer := await refuse(call))
     ]
     for answer in answers:
         await _show_not_started(answer)
