@@ -6,9 +6,11 @@ LangGraph interrupt()를 사용하여 그래프 실행을 일시정지하고,
 
 from typing import Any, Literal
 
-from langchain_core.tools import tool
+from langchain_core.tools import StructuredTool
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field, model_validator
+
+from app.agent_runtime.runtime.tool_texts import ASK, ASK_SCHEMA
 
 
 class AskUserOption(BaseModel):
@@ -44,7 +46,7 @@ class AskUserInput(BaseModel):
 
     @model_validator(mode="after")
     def _validate_shape(self) -> "AskUserInput":
-        if self.mode is None and not self.question:
+        if self.mode is None and not self.question and not self.questions:
             raise ValueError("ask_user requires question when mode is omitted")
         if self.mode == "question_flow" and not self.questions:
             raise ValueError("question_flow mode requires questions")
@@ -118,8 +120,7 @@ def _build_interrupt_payload(
     return payload
 
 
-@tool(args_schema=AskUserInput)
-def ask_user(
+def _ask(
     question: str | None = None,
     options: list[str | AskUserOption] | None = None,
     mode: Literal["question_flow", "option_list"] | None = None,
@@ -128,27 +129,8 @@ def ask_user(
     minSelections: int | None = None,  # noqa: N803 — mirrors tool schema wire contract
     maxSelections: int | None = None,  # noqa: N803 — mirrors tool schema wire contract
 ) -> str:
-    """사용자에게 질문하고 응답을 기다립니다.
-
-    다음 상황에서만 사용하세요:
-    - 사용자의 요청이 모호하여 2가지 이상 해석이 가능할 때
-    - 중요한 작업 실행 전 최종 확인이 필요할 때
-    - 여러 옵션 중 사용자의 선호를 확인해야 할 때
-
-    다음 상황에서는 사용하지 마세요:
-    - 일반적인 질문에 답변할 때 (바로 답하세요)
-    - 이미 충분한 정보가 있을 때
-    - 단순한 인사나 잡담
-
-    Args:
-        question: 사용자에게 보여줄 단일 질문 (legacy)
-        options: 선택지 목록 (legacy 또는 option_list)
-        mode: question_flow 또는 option_list 렌더 모드
-        title: 확장 모드 카드 제목
-        questions: question_flow 단계 목록
-        minSelections: option_list 최소 선택 수
-        maxSelections: option_list 최대 선택 수
-    """
+    if mode is None and questions and not question:
+        mode = "question_flow"
     response = interrupt(
         _build_interrupt_payload(
             question=question,
@@ -161,3 +143,14 @@ def ask_user(
         )
     )
     return _extract_respond_message(response)
+
+
+class _AskUser(StructuredTool):
+    """The model is offered the short form. A call in an older form still runs."""
+
+    @property
+    def tool_call_schema(self) -> dict[str, Any]:
+        return ASK_SCHEMA
+
+
+ask_user = _AskUser(name="ask_user", description=ASK, args_schema=AskUserInput, func=_ask)

@@ -7,11 +7,11 @@ from typing import Any, Protocol, cast
 
 from deepagents.backends import BackendProtocol
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission, FsToolName
-from langchain.agents.middleware import TodoListMiddleware
 from langchain_core.language_models import BaseChatModel
 
 from app.agent_runtime.filesystem_permission_middleware import MoldyFilesystemMiddleware
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
+from app.agent_runtime.runtime.tool_texts import TODOS, TodoToolMiddleware
 
 
 class _FilesystemMiddlewareBuilder(Protocol):
@@ -70,7 +70,7 @@ def with_moldy_deepagents_compatibility_impl(
     )
     compatibility_middleware: list[Any] = [filesystem]
     if include_todo:
-        compatibility_middleware.append(TodoListMiddleware())
+        compatibility_middleware.append(TodoToolMiddleware(tool_description=TODOS))
     return [*compatibility_middleware, *retained]
 
 

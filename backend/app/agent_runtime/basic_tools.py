@@ -230,19 +230,20 @@ def build_basic(key: str, basis: Basis) -> BaseTool:
     async def calculator(expression: str, scale: int = 12, rounding: str = "half_up") -> str:
         return json.dumps(calculate(expression, scale, rounding))
 
-    reference = "회차 예정" if basis.scheduled else "요청 접수"
+    reference = "회차가 예정된 시각이" if basis.scheduled else "요청을 접수한 시각이"
     fn, schema, summary = {
         "current_datetime": (clock, Empty, "현재 날짜와 요일, 시각을 확인합니다."),
         "resolve_relative_date": (
             period,
             Period,
-            f"{reference} 기준입니다. 지난주 전체는 expression='지난주' 한 번으로 "
-            "시작일과 종료일을 반환합니다. 내일, 이번 달 등도 지원합니다.",
+            "내일, 지난주, 이번 달 같은 상대 날짜는 current_datetime 없이 이 도구로 바로 "
+            f"확인합니다. {reference} 기준입니다. "
+            "지난주 전체는 expression='지난주' 한 번으로 시작일과 종료일을 반환합니다.",
         ),
         "calculator": (
             calculator,
             Calculation,
-            "단위가 같은 십진수의 사칙연산과 백분율을 계산합니다. "
+            "단위와 통화가 같은 십진수의 사칙연산과 백분율을 계산합니다. "
             "증감률은 (새 값-기준값)/기준값*100입니다.",
         ),
     }[key]

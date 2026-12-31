@@ -31,6 +31,7 @@ from app.agent_runtime.prepared_response_variants import canonical_sha as _sha
 from app.agent_runtime.prepared_response_variants import (
     response_variant_id as response_variant_id,
 )
+from app.agent_runtime.runtime.tool_texts import HELPER
 
 ROOT_PATH = "root"
 GENERAL_PURPOSE_NAME: str = GENERAL_PURPOSE_SUBAGENT["name"]
@@ -150,8 +151,10 @@ class _Builder:
         self,
         policy: Mapping[str, PreparedChildPolicy],
         trusted: Mapping[str, TrustedCompiledChild],
+        helper_rules: str,
     ) -> None:
         self._policy = policy
+        self._helper_rules = helper_rules
         self._trusted = trusted
         self.children: dict[str, PreparedChild] = {}
 
@@ -225,6 +228,8 @@ class _Builder:
         if origin != "trusted_compiled":
             clean = {**inherit, **clean}
             clean.setdefault("system_prompt", DEFAULT_SUBAGENT_PROMPT)
+            if implicit and self._helper_rules:
+                clean["system_prompt"] += f"\n\n{self._helper_rules}"
         record = {
             "id": child_id,
             "origin": origin,
@@ -240,7 +245,7 @@ class _Builder:
             child_id=child_id,
             parent_path=parent_path,
             name=str(spec["name"]),
-            description=str(record["description"]),
+            description=HELPER if implicit else str(record["description"]),
             origin=origin,
             model=model,
             tools=tools,
@@ -273,10 +278,12 @@ def build_prepared_child_catalog(
     permissions: Sequence[Any] | None,
     stored_policy: Mapping[str, PreparedChildPolicy],
     trusted_compiled: Mapping[str, TrustedCompiledChild] | None = None,
+    helper_rules: str = "",
 ) -> PreparedChildCatalog:
-    """Normalize the effective child closure into one immutable catalog."""
+    """Normalize the effective child closure into one immutable catalog. ``helper_rules``: what
+    the child that nobody wrote instructions for takes from the root's."""
 
-    builder = _Builder(stored_policy, trusted_compiled or {})
+    builder = _Builder(stored_policy, trusted_compiled or {}, helper_rules)
     from app.agent_runtime.tools.memory import PreparedMemoryTool
     from app.conversation_reference import ConversationReferenceTool
     from app.team.tools import TeamTool

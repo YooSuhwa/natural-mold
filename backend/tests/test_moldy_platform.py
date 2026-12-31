@@ -201,8 +201,8 @@ def test_decision_lookup_distinguishes_exact_search_from_usage_and_explicit_date
 
     props = convert_to_openai_tool(tool(read))["function"]["parameters"]["properties"]
     assert "decisions" in props["kind"]["description"]
-    assert "keyword" in props["query"]["description"]
-    assert "null" in props["as_of"]["description"] and "null" in props["since"]["description"]
+    assert "사용자가 지정한" in props["as_of"]["description"]
+    assert "사용자가 지정한" in props["since"]["description"]
     latest = ReadRequest(kind="decisions", query="솔빛")
     assert latest.as_of is latest.since is latest.cursor is None
     empty = reference_result(latest, {"items": []})

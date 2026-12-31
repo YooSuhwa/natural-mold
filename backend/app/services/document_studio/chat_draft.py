@@ -163,7 +163,13 @@ def composer(kinds: set[str]):
         complete: bool | None = None,
     ) -> dict:
         """Compose a draft in chat for an attached studio. No file writes or execution.
-        For diagram-design PNG, use kind="diagram" with standalone HTML/SVG as code, no inputs.
+        Do not write intermediate code or JSON files for these drafts. Request the returned
+        command with execute_in_skill for review, then separately for publication.
+        For diagram-design PNG, follow the attached design guide and use kind="diagram", title
+        without suffix, standalone HTML with inline SVG as code, no inputs. Keep the user's wording
+        and order and only those steps. Do not add rules, dates, citations or assumptions to fill
+        space. Verify requested supporting text against its source and the step it explains, and
+        resolve discrepancies in the draft before requesting export.
         Its export command performs self_check and geometry checks together before rendering.
         For Python use kind (xlsx, hwpx, pptx), title without extension, inputs (file names), code.
         Common punctuation in title becomes spaces in the filename. Keep the original

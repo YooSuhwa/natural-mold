@@ -235,7 +235,7 @@ async def test_the_summary_call_is_guarded() -> None:
         AIMessage(content="답변"),
         AIMessage(content="답변"),
     )
-    model.profile = {"max_input_tokens": 6000}
+    model.profile = {"max_input_tokens": 5000}
     long_turn = f"상담 기록 주민번호 {RRN} " + "내용 " * 600
     guard = Guard(KR_DEFAULT, uuid.uuid4())
     agent = build_agent(model, [], "You are a test agent.", checkpointer=MemorySaver(), guard=guard)

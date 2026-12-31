@@ -11,6 +11,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.agent_runtime.moldy_refused_calls import NEW_QUESTION
+from app.agent_runtime.runtime import tool_texts
 from app.approvals.moldy_access import DRAFT, DRAFT_RISK, draft_decision
 from app.approvals.tool_modes import ToolApprovalPlan
 from app.chat_recovery.fence import current_run_fence, open_run_session
@@ -150,12 +151,7 @@ def tool() -> DraftTool:
     result = DraftTool.from_function(
         coroutine=save,
         name=DRAFT,
-        description=(
-            "Save a new private text copy in the user's own Moldy inbox only on explicit request. "
-            "Copy any supplied text verbatim, including punctuation and line breaks. "
-            "Call alone once per turn. Never edit, share, run code, or accept paths. "
-            "On success refer to More > My drafts without quoting an internal ID."
-        ),
+        description=tool_texts.DRAFT,
         args_schema=DraftArguments,
         metadata={
             RISK_METADATA_KEY: risk_metadata_dict(

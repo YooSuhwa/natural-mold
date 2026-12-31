@@ -20,6 +20,7 @@ from app.agent_runtime.filesystem_permissions import (
     validate_search_pattern,
 )
 from app.agent_runtime.offload_protocol_string_projection import supplied_result_path
+from app.agent_runtime.runtime.tool_texts import told
 from app.chat_recovery.review_dispatch import refused_before_dispatch
 
 _PATH_ARGUMENTS: Final = {
@@ -278,7 +279,7 @@ class MoldyFilesystemMiddleware(FilesystemMiddleware):
         Deep Agents 0.7.30+ copies the filesystem middleware with the agent's rules
         and rebuilds its tools; guarding only in ``__init__`` lost the guard there.
         """
-        tools = super()._create_tools()
+        tools = told(super()._create_tools())
         permissions = self._moldy_permissions
         if permissions is None:
             return tools
