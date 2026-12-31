@@ -188,6 +188,36 @@ async def test_a_service_connected_in_the_middle_of_a_chat(
     assert "do not ask for account details" in str(chat.requests[1]["messages"][-1])
 
 
+@pytest.mark.parametrize("protection", [None, "redact", "block"])
+async def test_a_service_the_user_went_on_without(
+    chat: ClaudeChat, cards: None, protection: Any
+) -> None:
+    """No other card asks for it until the user's next question."""
+    await _link_services(chat, pages=2)
+    if protection:
+        await chat.protect(protection)
+
+    def calls(number: int, *names: str) -> list[dict[str, Any]]:
+        asks = (tool_use(name, {"query": "매출"}, f"toolu_{number}_{name}") for name in names)
+        return [THINKING, *asks]
+
+    chat.wire.script = [
+        calls(1, BLOG, WIKI),
+        calls(2, BLOG, f"{WIKI}_01"),
+        [text("연결하지 않고 답했습니다.")],
+        calls(3, BLOG),
+    ]
+    assert (await chat.ask(SALES)).status == "interrupted"
+    skipped = await chat.resume({"type": "respond", "message": "skip", "attempt": 1})
+    again = _results(chat.requests[2])
+    asked = await chat.ask(COST)
+
+    assert (skipped.status, asked.status) == ("completed", "interrupted")
+    assert {"do not ask for account details" in told for told in again.values()} == {True}
+    assert len(again) == 2
+    _changed_from(chat)
+
+
 async def test_a_service_with_many_tools_connected_later(chat: ClaudeChat, cards: None) -> None:
     """Its tools are many enough to be searched for, whether it is connected or not."""
     await _link_services(chat, pages=40)

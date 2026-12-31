@@ -225,11 +225,28 @@ _CONNECTION_IDS: Final[ServerIds] = {
     },
 }
 
+_CONNECTION_PROBLEM: Final[ServerIds] = {
+    "connection_guard": NO_IDS,
+    "mcp_auth_error": {
+        "server_id": _is_record_id,
+        "credential_id": _is_record_id,
+        "interrupt": _CONNECTION_IDS,
+    },
+}
+
 
 def connection_ids(request: object) -> ServerIds:
     """A hash or random id can look like a phone number, and a card cannot act on a masked one."""
     asks = isinstance(request, Mapping) and request.get("type") == "auth_required"
     return _CONNECTION_IDS if asks else NO_IDS
+
+
+async def checked_connection_problem(policy: GatePolicy, artifact: object) -> Any:
+    """What a tool result keeps for its connection card. Nothing else of an artifact stays."""
+    if not isinstance(artifact, Mapping):
+        return None
+    kept = {key: artifact[key] for key in _CONNECTION_PROBLEM if key in artifact}
+    return await checked_json(policy, kept, direction="egress", ids=_CONNECTION_PROBLEM) or None
 
 
 async def checked_interrupt(policy: GatePolicy, raw: Any) -> dict[str, Any]:

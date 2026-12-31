@@ -14,7 +14,7 @@ from app.conversation_gate.model_messages import (
 )
 from app.conversation_gate.policy import Direction, GatePolicy
 from app.conversation_gate.stream_text import checked_message_text
-from app.conversation_gate.web_content import checked_json
+from app.conversation_gate.web_content import checked_connection_problem, checked_json
 from app.guardrails.history import BLOCKED_ARGS, BLOCKED_RESULT, PLACEHOLDER
 from app.schemas.conversation_graph_input import CHECKPOINT_TOOL_BLOCK_MARKER
 
@@ -110,6 +110,7 @@ async def safe_tool_activity(
             name=name,
             content=text,
             status=message.status,
+            artifact=await checked_connection_problem(policy, message.artifact),
             additional_kwargs={_PERSON_DECISION: True} if is_person_decision(message) else {},
         )
     if type(message) is AIMessage and message.tool_calls:

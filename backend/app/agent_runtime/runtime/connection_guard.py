@@ -24,19 +24,21 @@ personal runs notify the owner once per (run, credential). Every interrupt carri
 (1, 2, ... within one node execution) because LangGraph derives the interrupt id from the
 task namespace, so a still-broken ``retry`` re-asks under the same id. Resume (11.5):
 ``retry`` re-reads (pre-call) or lets the model call again on the re-resolved run
-(post-call), ``skip`` answers the calls as skipped, ``cancel`` ends the run.
+(post-call), ``skip`` answers the calls as skipped, ``cancel`` ends the run. A skipped
+service's calls are answered the same way, without asking again, until the user's next
+message.
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
 from langchain.agents.middleware.types import ToolCallRequest
-from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
 from langchain_core.tools import BaseTool
 from langgraph.config import get_config
@@ -44,6 +46,8 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from app.agent_runtime.runtime.connection_guard_items import (
+    ARTIFACT_KEY,
+    MCP_AUTH_ARTIFACT_KEY,
     ConnectionBlockedError,
     auth_interrupt_of,
     bundle,
@@ -79,6 +83,11 @@ def _last_step(messages: Sequence[AnyMessage]) -> tuple[AIMessage | None, list[T
 
 
 USABLE = frozenset({"active", "auth_needed"})
+SKIPPED = {"code": "skipped"}
+
+
+def _asks_only(resources: set[object], *items: Mapping[str, Any]) -> bool:
+    return all(item.get("resource_id") in resources for item in items)
 
 
 def _run_key() -> str:
@@ -128,6 +137,9 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         messages: list[ToolMessage] = [*blocked, *refused]
         jump: str | None = None
         problems, attempt, recorded = await self._problems(pending), 0, recorded_answers()
+        skipped = self._skipped(state["messages"])
+        messages += [refusal(c, "skipped") for c, _, item in problems if _asks_only(skipped, item)]
+        problems = [problem for problem in problems if not _asks_only(skipped, problem[2])]
         while problems or attempt < recorded:
             done |= {message.tool_call_id for message in messages}
             owner = [p for p in problems if p[2]["fixable_by"] == "owner"]
@@ -230,13 +242,19 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         ]
         if not asked:
             return None
+        skipped = self._skipped(messages)
+        again = [m for m, p in asked if _asks_only(skipped, *p["items"])]
+        asked = [(m, p) for m, p in asked if not _asks_only(skipped, *p["items"])]
         mine = [(m, p) for m, p in asked if any(i["fixable_by"] != "owner" for i in p["items"])]
         mine_ids = {id(m) for m, _ in mine}
         owner = [i for _, p in asked for i in p["items"] if i["fixable_by"] == "owner"]
         if self.policy.notify_connection_owners:
             await notify_owner(owner, run=_run_key(), tenants=self._tenants)
         owner_only = [m for m, _ in asked if id(m) not in mine_ids]
-        replaced = [resolved(m, "owner_reconnect_required") for m in owner_only]
+        replaced = [
+            *(resolved(m, "skipped") for m in again),
+            *(resolved(m, "owner_reconnect_required") for m in owner_only),
+        ]
         payload = bundle(
             (p["reason"], i) for _, p in mine for i in p["items"] if i["fixable_by"] != "owner"
         )
@@ -272,6 +290,20 @@ class ConnectionGuardMiddleware(AgentMiddleware):
 
     def _resource(self, name: str | None) -> tuple[str, str] | None:
         return self.policy.resources.get(name or "")
+
+    def _skipped(self, messages: Sequence[AnyMessage]) -> set[object]:
+        """The ids of the services the user went on without since their last message."""
+        found: set[object] = set()
+        for message in reversed(messages):
+            if isinstance(message, HumanMessage):
+                break
+            artifact = message.artifact if isinstance(message, ToolMessage) else None
+            if not isinstance(artifact, Mapping) or artifact.get(ARTIFACT_KEY) != SKIPPED:
+                continue
+            auth = artifact.get(MCP_AUTH_ARTIFACT_KEY)
+            resource = self._resource(message.name)
+            found.add(resource[1] if resource else auth and auth.get("server_id"))
+        return found - {None}
 
     async def provider_rejected(
         self, name: str, run_id: str | None
