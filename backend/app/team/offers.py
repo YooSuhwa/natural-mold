@@ -101,6 +101,13 @@ def offer_tools(cfg: AgentConfig, existing: list[BaseTool], *, background: bool 
     return True
 
 
+def withdraw_tools(cfg: AgentConfig) -> None:
+    """A chat works toward a goal without team tools. Its subagents are prepared before the run
+    learns of the goal, and the agent is only offered the tools if one of them has them."""
+    for spec in cfg.subagents_config or ():
+        spec["tools"] = [tool for tool in spec["tools"] if type(tool) is not TeamTool]
+
+
 async def prepared_agents(
     db: AsyncSession, cfg: AgentConfig, children: list[UUID]
 ) -> dict[UUID, int]:
