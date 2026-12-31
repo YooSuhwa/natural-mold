@@ -70,7 +70,7 @@ class ParentChat:
     wire: ChatWire
     fence: RunFence
     saver: InMemorySaver = field(default_factory=InMemorySaver)
-    tools: list[BaseTool] = field(default_factory=lambda: tools(child=False))
+    tools: list[BaseTool] = field(default_factory=lambda: [*tools(child=False)])
 
     @property
     def requests(self) -> list[Request]:
