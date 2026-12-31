@@ -215,7 +215,7 @@ async def registered(
         child_conv.source != INDEPENDENT_JOB_SOURCE
         or child_conv.active_branch_checkpoint_id
         or parent_conv.source != "ui"
-        or (parent_conv.active_branch_checkpoint_id or "default") != team.branch
+        or (not history and (parent_conv.active_branch_checkpoint_id or "default") != team.branch)
         or (await readable_job_conversations(db, ctx, job_ids=[job.id])).get(job.id)
         != child_conv.id
     ):

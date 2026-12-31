@@ -36,6 +36,27 @@ async def checked_body(db: AsyncSession, row: Message, sender: Bound, target: Bo
     return safe
 
 
+async def shown_name(db: AsyncSession, member: Bound, reader: Bound) -> str:
+    return (await screen(db, member, reader, display(member.task)))[0]
+
+
+def shown(row: Message, sender: str, target: str) -> str:
+    """What the receiver's model reads, the same in every request that carries the message."""
+    details = {
+        "message_id": str(row.id),
+        "kind": row.kind,
+        "from": sender,
+        "to": target,
+        "from_id": str(row.sender_id),
+        "to_id": str(row.recipient_id),
+        "expires_at": utc(row.expires_at).isoformat(),
+        "required": "true" if row.required else "false",
+    }
+    if row.question_id or row.kind == "question":
+        details["question_id"] = str(row.question_id or row.id)
+    return render("team_message", row.body, details)
+
+
 async def pending(
     db: AsyncSession, s: TeamSession, mid: UUID, *, batch: frozenset[UUID] = frozenset()
 ) -> tuple[Team, Bound, Message, str, str]:
@@ -75,7 +96,7 @@ async def inspect_pending(
     from app.team.context import check_context
 
     await check_context(db, target.pins.context, team, sender=row.sender_id, before=row)
-    safe = await checked_body(db, row, sender, target)
+    await checked_body(db, row, sender, target)
     now = await clock(db)
     blocked, until = await blockers(db, target)
     if blocked or utc(row.expires_at) <= now or (until and until <= now):
@@ -117,21 +138,7 @@ async def inspect_pending(
     )
     if prior and mode != "resume":
         raise deny()
-    from_label, _, _ = await screen(db, sender, target, display(sender.task))
-    to_label, _, _ = await screen(db, target, target, display(task))
-    details = {
-        "message_id": str(mid),
-        "kind": row.kind,
-        "from": from_label,
-        "to": to_label,
-        "from_id": str(sender.task.id),
-        "to_id": str(task.id),
-        "expires_at": utc(row.expires_at).isoformat(),
-        "required": "true" if row.required else "false",
-    }
-    if q or row.kind == "question":
-        details["question_id"] = str(q.id if q else mid)
-    body = render("team_message", safe, details)
+    body = shown(row, await shown_name(db, sender, target), await shown_name(db, target, target))
     plan = digest(
         [
             task.runtime_digest,

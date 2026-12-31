@@ -8,7 +8,7 @@ bytes of the request before it.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 from uuid import UUID
@@ -34,7 +34,7 @@ class PlacedRecall:
     )
 
 
-def _branch(request: ModelRequest) -> Sequence[AnyMessage]:
+def branch(request: ModelRequest) -> Sequence[AnyMessage]:
     """The whole branch, the messages that a summary replaced in the request included."""
     return (getattr(request, "state", None) or {}).get("messages") or request.messages
 
@@ -46,7 +46,7 @@ def _is_summary(message: BaseMessage) -> bool:
 def _summaries(request: ModelRequest) -> int:
     """How many messages at the start stand for the turns that were left out. The main chat
     does not mark its one: it is an answer that the branch does not have."""
-    stored = {message.id for message in _branch(request)}
+    stored = {message.id for message in branch(request)}
     told = (
         at
         for at, message in enumerate(request.messages)
@@ -55,8 +55,18 @@ def _summaries(request: ModelRequest) -> int:
     return next(told, len(request.messages))
 
 
+def without_placed(request: ModelRequest) -> list[AnyMessage]:
+    """The messages of ``request`` that the chat keeps, and its summary."""
+    kept = {message.id for message in branch(request)}
+    return [
+        message
+        for message in request.messages
+        if not isinstance(message, HumanMessage) or message.id in kept or _is_summary(message)
+    ]
+
+
 def current_question(request: ModelRequest) -> str | None:
-    return latest_question(_branch(request))
+    return latest_question(branch(request))
 
 
 def latest_question(messages: Sequence[BaseMessage]) -> str | None:
@@ -75,11 +85,11 @@ def latest_question(messages: Sequence[BaseMessage]) -> str | None:
 def still_told[T](
     request: ModelRequest, placed: Iterable[tuple[str | None, T]]
 ) -> list[tuple[str | None, T]]:
-    """``placed`` of this branch, in its order. Of the ones whose question a summary replaced
-    only the last is left, and its question is ``None``. A question that was withdrawn takes
+    """``placed`` of this branch, in its order. Of the ones whose question or answer a summary
+    replaced only the last is left, and its id is ``None``. A question that was withdrawn takes
     its text along."""
     order: dict[str | None, int] = {None: -1}
-    order |= {message.id: at for at, message in enumerate(_branch(request)) if message.id}
+    order |= {message.id: at for at, message in enumerate(branch(request)) if message.id}
     sent = {message.id for message in request.messages if message.id}
     summed_up = _summaries(request) > 0
     first = min((order[ident] for ident in sent if ident in order), default=len(order))
@@ -95,21 +105,30 @@ def still_told[T](
     ]
 
 
+def in_front[T: AnyMessage](
+    messages: Iterable[T], placed: Mapping[str | None, Sequence[T]]
+) -> list[T]:
+    """``messages`` with the ``placed`` ones each in front of the message of that id."""
+    return [item for message in messages for item in (*placed.get(message.id, ()), message)]
+
+
+def put_in(
+    request: ModelRequest, placed: Iterable[tuple[str | None, Sequence[AnyMessage]]]
+) -> ModelRequest:
+    """Each in front of the message of its id; the ones of ``None`` right after the summary."""
+    at = dict(placed)
+    after_summary = at.pop(None, [])
+    start = _summaries(request)
+    head, tail = request.messages[:start], request.messages[start:]
+    return request.override(messages=[*head, *after_summary, *in_front(tail, at)])
+
+
 def put_back(
     request: ModelRequest, texts: Iterable[tuple[str | None, str]], name: str
 ) -> ModelRequest:
-    """Each text in front of its question; the one of ``None`` right after the summary."""
-    at = dict(texts)
-    after_summary = at.pop(None, None)
-    start = _summaries(request)
-    messages = list(request.messages[:start])
-    if after_summary is not None:
-        messages.append(HumanMessage(content=after_summary, name=name))
-    for message in request.messages[start:]:
-        if (text := at.get(message.id)) is not None:
-            messages.append(HumanMessage(content=text, name=name))
-        messages.append(message)
-    return request.override(messages=messages)
+    return put_in(
+        request, ((ident, [HumanMessage(content=text, name=name)]) for ident, text in texts)
+    )
 
 
 class RootContextMiddleware(AgentMiddleware):
@@ -160,8 +179,12 @@ class RootContextMiddleware(AgentMiddleware):
 __all__ = [
     "PlacedRecall",
     "RootContextMiddleware",
+    "branch",
     "current_question",
+    "in_front",
     "latest_question",
     "put_back",
+    "put_in",
     "still_told",
+    "without_placed",
 ]

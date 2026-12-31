@@ -61,13 +61,13 @@ async def test_unpriced_active_batch_never_leaves_database(db, priced, monkeypat
 
 
 async def test_batch_changed_during_checkpoint_read_cannot_be_confirmed(db, priced, monkeypatch):
-    from app.team import live
+    from app.agent_runtime import delegated_child_checkpoint as saving
 
     root, a, b = priced
     one = await send(db, a, "first", "report", "first", to=root.task_id)
     two = await send(db, b, "second", "report", "second", to=root.task_id)
     await db.commit()
-    read = live.checkpoint_messages
+    read = saving.checkpoint_messages
 
     async def change(saver, saved):
         messages = await read(saver, saved)
@@ -77,7 +77,7 @@ async def test_batch_changed_during_checkpoint_read_cannot_be_confirmed(db, pric
         await db.commit()
         return messages
 
-    monkeypatch.setattr(live, "checkpoint_messages", change)
+    monkeypatch.setattr(saving, "checkpoint_messages", change)
 
     class Model(FakeMessagesListChatModel):
         def bind_tools(self, tools, **kwargs):
@@ -157,11 +157,11 @@ async def test_active_graph_receives_and_answers_once(db, priced):
             },
             durability="sync",
         )
-    assert len(inputs) == 2 and sum("대상 지역?" in text for batch in inputs for text in batch) == 1
+    assert len(inputs) == 2 and inputs[1] == inputs[0] and len(inputs[0]) == 3
     assert str(q.id) in inputs[0][-2] and "추가 자료" in inputs[0][-1]
-    assert len(inputs[1]) == 1
-    assert offered[0] == {"reply_team_message", "request_user_decision"}
-    assert not any(offered[1:])
+    assert offered and all(
+        names == {"reply_team_message", "request_user_decision"} for names in offered
+    )
     await db.refresh(r)
     assert r.state == "consumed" and r.model_event_id
     assert all("대상 지역?" not in str(m.content) for m in output["messages"])

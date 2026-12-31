@@ -9,6 +9,7 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.chat_recovery.fence import ExecutionPermissionChanged, RunFence
 from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.policy import current_web_ingress_policy
 from app.models.conversation import Conversation
 from app.models.team import Message, Split, Task, Team
 from app.services.execution_contract.identity import ContractError, digest
@@ -84,7 +85,8 @@ async def check_context(
     before: Message | None = None,
     consumer: UUID | None = None,
     active: RunFence | None = None,
-) -> None:
+) -> dict[UUID, Bound]:
+    """The members behind the messages that were proved, by task."""
     if not consumer:
         await returned_outputs(db, ctx, team)
     snapshot = (
@@ -122,6 +124,8 @@ async def check_context(
         else frozenset()
     )
     actors: dict[UUID, Bound] = {}
+    ran: set[tuple[UUID, UUID]] = set()
+    rules = await current_web_ingress_policy(db, team.tenant_id) if wanted else None
     for row in reversed(rows):
         if row.id not in wanted:
             continue
@@ -135,12 +139,13 @@ async def check_context(
         a, b = actors[row.sender_id], actors[row.recipient_id]
         from app.team.independent import same_member
 
-        if not await same_member(db, a, row.source_run_id) or (
-            row.consuming_run_id and not await same_member(db, b, row.consuming_run_id)
-        ):
-            raise deny()
+        for member, run in ((a, row.source_run_id), (b, row.consuming_run_id)):
+            if run and (member.task.id, run) not in ran:
+                if not await same_member(db, member, run):
+                    raise deny()
+                ran.add((member.task.id, run))
         pair(a, b, answer=bool(row.question_id))
-        safe, egress, ingress = await screen(db, a, b, row.body)
+        safe, egress, ingress = await screen(db, a, b, row.body, rules)
         if (
             safe != row.body
             or digest(safe) != row.body_digest
@@ -152,6 +157,7 @@ async def check_context(
         wanted.update(dependencies(rows, row.sender_id, row, batch=batch))
     if wanted:
         raise deny()
+    return actors
 
 
 async def authorize_conversations(db: AsyncSession, ctx: OrgContext, teams: list[Team]) -> None:

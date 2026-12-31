@@ -89,6 +89,47 @@ async def team_wait_position(
     return saved.checkpoint["id"], item.id
 
 
+async def run_answers(
+    db: AsyncSession,
+    ctx: TenantScoped,
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    child: tuple[str, str] | None,
+) -> tuple[str, set[str | None]] | None:
+    """``saved_answers`` of a run that ends, asked while holding terminal locks. Never expose
+    messages or the saver."""
+    from app.agent_runtime.delegated_child_checkpoint import saved_answers
+
+    await _owned_thread(db, str(conversation_id), ctx)
+    return await saved_answers(default_saver(), conversation_id, run_id, ctx.tenant_id, child)
+
+
+async def run_branch_head(
+    db: AsyncSession,
+    ctx: TenantScoped,
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    fork_point: str,
+) -> str | None:
+    """Where a run ended the branch it began at ``fork_point``, asked while holding terminal locks.
+
+    Never expose messages or the saver: who may read the thread is decided when it is read.
+    """
+    from app.agent_runtime.checkpoint_messages import selected_head
+    from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
+
+    await _owned_thread(db, str(conversation_id), ctx)
+    head = await selected_head(default_saver(), str(conversation_id), ctx.tenant_id, fork_point)
+    if (
+        head is None
+        or head.metadata.get("moldy_run_id") != str(run_id)
+        or head.metadata.get(CHECKPOINT_TENANT_KEY) != str(ctx.tenant_id)
+        or head.checkpoint["id"] == fork_point
+    ):
+        return None
+    return head.checkpoint["id"]
+
+
 async def require_conversation_thread(db: AsyncSession, thread_id: str, ctx: TenantScoped) -> None:
     row = await _owned_thread(db, thread_id, ctx)
     conversation_id = _thread_uuid(thread_id)

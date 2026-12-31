@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
+from app.agent_runtime.checkpoint_messages import selected_head
 from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
 from app.approvals import service
 from app.approvals.room_native_connection import from_native_connection, require_product_connection
@@ -38,7 +39,6 @@ from app.models.room_work import RoomAssignment
 from app.models.room_work_wait import RoomQuestionWait
 from app.services.ag_ui_pending_checkpoint import (
     _journal_namespaces,
-    _selected_head,
     decode_pending_checkpoint,
 )
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
@@ -124,7 +124,7 @@ async def _paused_cells(
         return []
     selected, snapshot = coordinates
     saver = await conversation_checkpointer(thread, room_context, db=db)
-    saved = await _selected_head(saver, thread, room_context.tenant_id, selected)
+    saved = await selected_head(saver, thread, room_context.tenant_id, selected)
     if (
         saved is None
         or saved.metadata.get("moldy_run_id") != str(run.id)
