@@ -29,11 +29,11 @@ def _lines() -> frozenset[str]:
 
 
 def in_shipped_guide(text: str, finding: Finding) -> bool:
-    """Whether a name or a major was found in a line copied unchanged from a shipped skill.
+    """Whether a name, a major or a date was found in a line copied unchanged from a shipped skill.
 
     ``read_file`` and ``grep`` number the lines and the skill list puts a name before them.
     """
-    if finding.entity not in ("PERSON", "MAJOR"):
+    if finding.entity not in ("PERSON", "MAJOR", "DT_BIRTH"):
         return False
     before = text[max(0, finding.start - _MAX_LENGTH) : finding.start].rpartition("\n")[2]
     after = text[finding.start : finding.end + _MAX_LENGTH].partition("\n")[0]
