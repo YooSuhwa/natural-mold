@@ -71,11 +71,17 @@ async def open_questions(
 
 
 async def restore_inputs(
-    db: AsyncSession, ctx: OrgContext, team: Team, receiver: UUID, history: History
+    db: AsyncSession,
+    ctx: OrgContext,
+    team: Team,
+    receiver: UUID,
+    history: History,
+    without: frozenset[UUID] = frozenset(),
 ) -> None:
     """Put what ``receiver`` read back in front of the answer that first saw it.
 
     Nothing is delivered a second time. The words are those of the first request.
+    ``without``: what the chat leaves out (``withdrawn``), with the answers that read it.
     """
     from app.team.context import check_context
 
@@ -89,7 +95,7 @@ async def restore_inputs(
     ).all()
     if not rows:
         return
-    people = await check_context(db, ctx, team, consumer=receiver)
+    people = await check_context(db, ctx, team, consumer=receiver, without=without)
     names = {
         member: await shown_name(db, people[member], people[receiver])
         for member in {receiver, *(row.sender_id for row in rows)}
@@ -105,9 +111,11 @@ async def restore_chat_inputs(
     """The same for the agent that this chat belongs to, or for the subagent of ``delegation``,
     whichever run read the messages.
 
-    A team whose messages may not be read any more is left out.
+    A team whose messages may not be read any more is left out. An answer that read one of those
+    and is still here stops the run.
     """
     from app.authz.execution_lock_cursor import ExecutionProofError
+    from app.chat_recovery.fence import ExecutionPermissionChanged
     from app.team.context import authorize_conversations
 
     ctx = fence.tenant
@@ -116,6 +124,12 @@ async def restore_chat_inputs(
         reader = Task.delegation_id == delegation
     readers = select(Message.recipient_id).where(Message.model_output_id.in_(history.keys()))
     async with open_run_session(fence) as db:
+        if fence.withdrawn and await db.scalar(
+            select(Message.id)
+            .where(Message.id.in_(fence.withdrawn), Message.model_output_id.in_(history.keys()))
+            .limit(1)
+        ):
+            raise ExecutionPermissionChanged("Team input permission changed")
         teams = (
             await db.execute(
                 select(Team, Task.id)
@@ -131,7 +145,7 @@ async def restore_chat_inputs(
             return
         for team, receiver in teams:
             try:
-                await restore_inputs(db, ctx, team, receiver, history)
+                await restore_inputs(db, ctx, team, receiver, history, fence.withdrawn)
             except (ContractError, ExecutionProofError):
                 continue
 

@@ -20,6 +20,7 @@ from app.agent_runtime.conversation_checkpointer import loaded_conversation_chec
 from app.agent_runtime.protocol_events import protocol_interrupts_from_event
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
+from app.chat_recovery.fence import withdrawn_by
 from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
@@ -339,7 +340,9 @@ async def read_tool_continuations(
         if prefixes is not None and key in prefixes:
             return prefixes[key]
         try:
-            saver = await loaded_conversation_checkpointer(conversation, context, db=db)
+            saver = await loaded_conversation_checkpointer(
+                conversation, context, db=db, without=withdrawn_by(run.metadata_json)
+            )
             chain, pending = await _predecessors(
                 db, conversation, context, run, checkpoint_id, saver, prefixes
             )

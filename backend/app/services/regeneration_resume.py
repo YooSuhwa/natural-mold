@@ -50,7 +50,7 @@ async def continue_regeneration(
     if answer_id := source.get("answer_id"):
         thread_id = str(run.conversation_id)
         answer = await saved_answer(
-            await conversation_checkpointer(thread_id, cfg.org_context, db=db),
+            await conversation_checkpointer(thread_id, cfg.org_context, db=db, goes_on=True),
             thread_id=thread_id,
             tenant_id=cfg.org_context.tenant_id,
             checkpoint_id=str(source.get("checkpoint_id")),

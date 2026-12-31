@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from langgraph.errors import GraphBubbleUp
 from sqlalchemy import Select, select
@@ -31,6 +31,11 @@ logger = logging.getLogger(__name__)
 APPROVAL_STEP_KEY = "approval_step_v1"
 """Run metadata: a run split with team members asked on the ``GuardedApprovalMiddleware``
 node, so the runs that carry the person's answer ask there too (``connection_guard_order``)."""
+
+
+WITHDRAWN_KEY = "team_withdrawn_v1"
+"""Run metadata: what the chat's team said that this run and the later ones leave out
+(``app.team.withdrawn``)."""
 
 
 class RunOwnershipLost(GraphBubbleUp, RuntimeError):
@@ -85,6 +90,7 @@ class RunFence:
     turn_input_id: str | None = None
     reference_input_id: str | None = None
     turn_message_id: str | None = field(default=None, kw_only=True)
+    withdrawn: frozenset[uuid.UUID] = field(default=frozenset(), kw_only=True)
 
     def matches_chat_resume(self, cfg: AgentConfig, run_id: str | None) -> bool:
         """Only the admitted continuation may deliver a decision to its existing thread."""
@@ -226,6 +232,11 @@ def current_main_view() -> RunFence | None:
     return current_run_fence() or _unowned_view.get()
 
 
+def withdrawn_by(metadata: Mapping[str, Any] | None) -> frozenset[uuid.UUID]:
+    mark = (metadata or {}).get(WITHDRAWN_KEY) or {}
+    return frozenset(uuid.UUID(item) for item in mark.get("items", ()))
+
+
 def fence_for_run(run: ConversationRun) -> RunFence:
     from app.services.ag_ui_fork_branch import tracks_fork_branch
     from app.services.moldy_access_run import draft_mode
@@ -257,6 +268,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         if (run.metadata_json or {}).get("moldy_turn_instructions")
         else None,
         turn_message_id=metadata.get("moldy_fork_question"),
+        withdrawn=withdrawn_by(metadata),
         selection_input_id=(run.metadata_json or {}).get("moldy_selection_input"),
         retry_origin=MainRetry(current, origin[0], origin[1])
         if isinstance(origin, list)
@@ -579,7 +591,9 @@ async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
         branch = conversation.active_branch_checkpoint_id
         fork_point = await _fork_point(db, fence) if fence.fork_source else None
         with own_history():
-            history = await load_snapshot_history(db, conversation, ctx, fork_point=fork_point)
+            history = await load_snapshot_history(
+                db, conversation, ctx, fork_point=fork_point, without=fence.withdrawn
+            )
         visible: set[str] = set()
         tainted = False
         for ref in history.messages:

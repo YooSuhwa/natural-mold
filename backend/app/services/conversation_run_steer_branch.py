@@ -108,7 +108,7 @@ async def _pin(
     steer: ConversationRunSteer,
     context: OrgContext,
 ) -> bool:
-    saver = await conversation_checkpointer(str(conversation.id), context, db=db)
+    saver = await conversation_checkpointer(str(conversation.id), context, db=db, goes_on=True)
     source = await run_checkpoint_for_steers(
         conversation.id, steer.run_id, saver=saver, tenant_id=context.tenant_id
     )

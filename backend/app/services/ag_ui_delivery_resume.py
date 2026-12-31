@@ -155,7 +155,12 @@ async def prepare_resume_delivery(
     ):
         raise _stale()
     pending = await read_pending_checkpoint(
-        db, conversation=conversation, context=context, parent_run=parent, raise_on_unavailable=True
+        db,
+        conversation=conversation,
+        context=context,
+        parent_run=parent,
+        raise_on_unavailable=True,
+        goes_on=True,
     )
     if pending is None or pending.checkpoint_id != checkpoint_id:
         raise _stale()

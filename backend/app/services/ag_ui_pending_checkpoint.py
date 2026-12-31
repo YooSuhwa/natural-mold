@@ -29,6 +29,7 @@ from app.approvals.service import approval_actions, args_digest, aware
 from app.authz.conversation_steer_scope import steer_run_actor_scope
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.chat_recovery.fence import withdrawn_by
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import AGENT_BUILDER_SOURCE, INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
@@ -313,11 +314,13 @@ async def read_pending_checkpoint(
     context: OrgContext,
     parent_run: ConversationRun,
     raise_on_unavailable: bool = False,
+    goes_on: bool = False,
 ) -> PendingCheckpoint | None:
     """Read an authenticated live root, even after its resume child has been admitted.
 
     None means unavailable, unowned or stale. An authenticated idle root returns an
     empty list. No product state is changed; decision/expiry claims are separate.
+    ``goes_on``: to answer it, not to show it. A run is shown if all that it was told may be read.
     """
     with db.no_autoflush:
         row = (
@@ -329,6 +332,7 @@ async def read_pending_checkpoint(
                     ConversationRun.source,
                     ConversationRun.parent_run_id,
                     ConversationRun.interrupt_id,
+                    ConversationRun.metadata_json,
                 )
                 .join(ConversationRun, ConversationRun.conversation_id == Conversation.id)
                 .where(
@@ -344,7 +348,7 @@ async def read_pending_checkpoint(
         ).one_or_none()
         if row is None:
             return None
-        selected, source, agent_id, run_source, predecessor, legacy_interrupt_id = row
+        selected, source, agent_id, run_source, predecessor, legacy_interrupt_id, metadata = row
         if agent_id is None or (run_source != "resume" and predecessor is not None):
             return None
         cid, rid = conversation.id, parent_run.id
@@ -362,7 +366,12 @@ async def read_pending_checkpoint(
                 return None
         thread = str(cid)
         saver_factory = await conversation_checkpointer(
-            thread, context, db=db, saver=deferred_saver
+            thread,
+            context,
+            db=db,
+            saver=deferred_saver,
+            goes_on=goes_on,
+            without=withdrawn_by(metadata),
         )
         try:
             saver = saver_factory()

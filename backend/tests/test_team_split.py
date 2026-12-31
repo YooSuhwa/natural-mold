@@ -398,7 +398,7 @@ async def required_roundtrip(
 
         restore = live.restore_inputs
 
-        async def check_revocation(db, ctx, team, receiver, history):
+        async def check_revocation(db, ctx, team, receiver, history, without=frozenset()):
             if completed == ["verify"] and child_scope.get():
                 consumer = asyncio.current_task()
 
@@ -414,10 +414,10 @@ async def required_roundtrip(
                 with monkeypatch.context() as patch:
                     patch.setattr(access, "settings", RevokedForConsumer())
                     with pytest.raises(ContractError):
-                        await restore(db, ctx, team, receiver, history)
+                        await restore(db, ctx, team, receiver, history, without)
                     assert not any(history.values())
                 completed.append("denied")
-            await restore(db, ctx, team, receiver, history)
+            await restore(db, ctx, team, receiver, history, without)
 
         monkeypatch.setattr(live, "restore_inputs", check_revocation)
     completed = []
