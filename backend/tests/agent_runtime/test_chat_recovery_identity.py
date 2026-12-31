@@ -127,6 +127,7 @@ def test_a_taken_over_run_keeps_its_pin_once_its_question_is_recorded() -> None:
         room_instructions_placed=(("q1", "earlier instructions"),),
         regeneration_note="again",
         regenerated_question="q1",
+        unplanned_skills=True,
     )
 
     assert recovery_runtime_digest(told) == recovery_runtime_digest(

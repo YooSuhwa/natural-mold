@@ -122,6 +122,25 @@ async def test_a_skipped_service_is_not_asked_for_again_until_the_next_message()
     assert ledger.ran == []
 
 
+async def test_a_service_that_was_connected_is_asked_for_when_it_fails_again() -> None:
+    ledger = Ledger()
+    tools = {name: replace(guarded(name, "slack"), resource_id="1") for name in ("read", "send")}
+    middleware = guard(ledger, guarded=tools, resources=dict.fromkeys(tools, ("mcp_server", "1")))
+    run = run_graph(
+        [calls("read"), calls("send"), DONE],
+        [auth_failing_tool(ledger, name, "slack", resource_id="1") for name in tools],
+        [middleware],
+    )
+    assert len(interrupts(await run.start())) == 1
+
+    asked_again = await run.resume(respond("retry"))
+
+    done = tool_messages(asked_again)["call-read"]
+    assert done.artifact["connection_guard"] == {"code": "reconnected"}
+    assert len(interrupts(asked_again)) == 1
+    assert ledger.ran == ["read", "send"]
+
+
 async def test_cancel_answers_every_call_and_ends_the_run() -> None:
     ledger = Ledger()
     _broken(ledger, "c1")

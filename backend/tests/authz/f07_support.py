@@ -60,13 +60,16 @@ def plain_tool(ledger: Ledger, name: str) -> BaseTool:
     return StructuredTool.from_function(coroutine=run, name=name, description=f"{name} tool")
 
 
-def auth_failing_tool(ledger: Ledger, name: str, credential_id: str, owner: str = "me") -> BaseTool:
+def auth_failing_tool(
+    ledger: Ledger, name: str, credential_id: str, owner: str = "me", resource_id: str | None = None
+) -> BaseTool:
     """Behaves like F-12's ``MCPToolWithRetry`` on a 401 (artifact with an 11.5 payload)."""
 
     async def run(q: str) -> tuple[str, dict[str, Any]]:
         ledger.ran.append(name)
         item = {
             "resource_type": "mcp_server",
+            "resource_id": resource_id,
             "resource_name": "Slack",
             "tool_names": [name],
             "credential_id": credential_id,

@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
 import pytest
+from langchain_core.messages import ToolMessage
 from sqlalchemy import select, update
 
 from app.agent_runtime.mcp_auth_context import McpAuthContext, auth_error_result
 from app.agent_runtime.mcp_auth_errors import McpAuthError
+from app.agent_runtime.runtime.connection_guard_items import auth_interrupt_of
+from app.conversation_gate.history_messages import safe_history_message
+from app.conversation_gate.policy import GatePolicy
 from app.credentials.mcp_oauth_step_up import ScopeChallenge
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
@@ -174,3 +179,33 @@ async def test_a_server_that_asks_for_another_permission(
     assert "kim@" not in await _on_screen(chat)
     assert "kim@" not in await _in_checkpoints(chat) or protection[1]
     _changed_from(chat)
+
+
+async def test_a_saved_connection_problem_keeps_the_card_without_personal_data() -> None:
+    server = "deadcafe-abcd-4bad-8fac-a01012345678"
+    item = {
+        "resource_type": "mcp_server",
+        "resource_id": server,
+        "resource_name": "위키 010-1234-5678",
+        "tool_names": [WIKI],
+        "fixable_by": "me",
+        "connect": {"kind": "oauth"},
+    }
+    card = {"type": "auth_required", "reason": "expired", "items": [item]}
+    problem = {"server_id": server, "reason": "kim@example.com", "interrupt": card}
+    saved = ToolMessage(
+        "연결할 수 없습니다.",
+        id="result",
+        name=WIKI,
+        tool_call_id="toolu_wiki",
+        artifact={"mcp_auth_error": problem, "answer": "kim@example.com"},
+    )
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat")
+    checked = await safe_history_message(policy, saved, direction="egress")
+
+    assert isinstance(checked, ToolMessage) and list(checked.artifact) == ["mcp_auth_error"]
+    assert not [part for part in ("1234-5678", "kim@") if part in repr(checked)]
+    asked = auth_interrupt_of(checked)
+    assert asked and asked["reason"] == "expired"
+    assert asked["items"][0]["resource_id"] == checked.artifact["mcp_auth_error"]["server_id"]
+    assert asked["items"][0]["resource_id"] == server
