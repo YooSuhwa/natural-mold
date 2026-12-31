@@ -33,9 +33,9 @@ from typing import Any
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from sqlalchemy import select
 
-from app.agent_runtime.runtime.memory_context import MEMORY_USE_RULES
+from app.agent_runtime.runtime import instructions
 from app.agent_runtime.runtime.memory_recall_middleware import recall_text
-from app.agent_runtime.runtime.prompts import _memory_tool_instruction_prompt
+from app.agent_runtime.temporal import DEFAULT_TIMEZONE
 from app.agent_runtime.tools.memory import MEMORY_TOOL_NAMES, build_memory_tools
 from app.exceptions import ValidationError
 from app.models.memory import MemoryProposal, UserMemorySettings
@@ -108,8 +108,13 @@ def _tools() -> list[dict[str, Any]]:
 
 
 def _system(agent: str) -> str:
-    return "\n\n".join(
-        [f"너는 {agent}다. 한국어로 답한다.", _memory_tool_instruction_prompt(), MEMORY_USE_RULES]
+    return instructions.joined(
+        [
+            f"너는 {agent}다. 한국어로 답한다.",
+            instructions.COMMON,
+            instructions.memory_section(reads=True, search=False, saves=True),
+        ],
+        instructions.chat_section(zone=DEFAULT_TIMEZONE, reads="both", saves="both"),
     )
 
 

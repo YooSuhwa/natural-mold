@@ -20,6 +20,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from PIL import Image
 
 from app.agent_runtime.e2e_scripted_model import TOKEN_USAGE_METADATA, E2EScriptedChatModel
+from app.agent_runtime.ui_data_projection import PICTURE_NOTE
 from app.config import settings
 from app.credentials.tenant_encryption import seal
 from app.database import async_session
@@ -372,8 +373,8 @@ def generate(self, messages, *args, **kwargs):
             if name == "export_saved_pdf":
                 value = {"file": str(inputs["filename"]).split(".")[0] + ".pdf"}
                 assert value["file"] in raw
-            elif raw.startswith("OUTPUT_FILES:"):
-                value = {"file": raw.split(": ", 1)[1]}
+            elif raw.startswith(("OUTPUT_FILES:", PICTURE_NOTE)):
+                value = {"file": raw.rpartition("OUTPUT_FILES: ")[2]}
             else:
                 value = json.loads(raw.split("\n\nOUTPUT_FILES:")[0])
             name, inputs, n = stream.send(value)

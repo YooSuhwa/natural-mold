@@ -1110,12 +1110,14 @@ class E2EScriptedChatModel(BaseChatModel):
             from langchain_core.messages import SystemMessage
             from langchain_core.messages.utils import count_tokens_approximately
 
-            from app.agent_runtime.tool_manifest_text import HEADING
+            from app.agent_runtime.tool_manifest_text import HEADING, SERVICES
 
             tokens = self.bound_tool_tokens
             for message in messages:
-                if isinstance(message, SystemMessage) and HEADING in message.text:
-                    block = HEADING + message.text.split(HEADING, 1)[1].split("\n\n", 1)[0]
+                for heading in (HEADING, SERVICES):
+                    if not isinstance(message, SystemMessage) or heading not in message.text:
+                        continue
+                    block = heading + message.text.split(heading, 1)[1].split("\n\n", 1)[0]
                     if target in block:
                         return AIMessage("검색할 도구가 첫 요청의 지침에 표시됐습니다.")
                     tokens += count_tokens_approximately([SystemMessage(block)])

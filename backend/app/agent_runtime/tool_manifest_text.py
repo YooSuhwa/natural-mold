@@ -3,6 +3,7 @@
 from typing import Final
 
 HEADING: Final = "## 사용할 수 있는 도구"
+SERVICES: Final = "## 연결한 서비스"
 INTRO: Final = (
     "아래 목록은 이번 실행 구성에서 몰디가 자동으로 만든 정보입니다. "
     "업무 순서와 판단은 위의 지침을 따르세요. "

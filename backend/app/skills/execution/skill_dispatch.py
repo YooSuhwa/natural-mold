@@ -477,6 +477,12 @@ async def invoke(fence, call, request, handler):
         ) from exc
 
 
+def _saved(thread_id: str, name: str) -> str:
+    from app.agent_runtime.skill_executor import picture_note
+
+    return picture_note(thread_id, [name]) + "OUTPUT_FILES: " + name
+
+
 async def run_claimed(fence, call, request, handler, job, db):
     from app.agent_runtime.recovery_tool_middleware import _stored_result
     from app.skills.execution.skill_publication import publish
@@ -491,7 +497,9 @@ async def run_claimed(fence, call, request, handler, job, db):
 
             name = await relay(fence, job, job.stage)
             result = ToolMessage(
-                content="OUTPUT_FILES: " + name, name=job.name, tool_call_id=job.call_id
+                content=_saved(str(fence.conversation_id), name),
+                name=job.name,
+                tool_call_id=job.call_id,
             )
         else:
             result = await handler(request)
@@ -587,4 +595,4 @@ async def execute(ctx, directory, command):
             result = await bundled_documents.run(target, root, directory=ctx.output_dir)
         else:
             result = await isolated.run(current_run_fence(), target, root)
-    return "OUTPUT_FILES: " + result if result else "스킬 실행을 마쳤습니다."
+    return _saved(ctx.thread_id, result) if result else "스킬 실행을 마쳤습니다."

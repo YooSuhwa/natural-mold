@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.agent_runtime.skill_executor import picture_note
 from app.agent_runtime.ui_data_projection import (
     DEMO_UI_DATA_TOOL_NAME,
     UI_DATA_TOOL_NAMES,
@@ -177,6 +178,15 @@ def test_execute_in_skill_strips_output_files_suffix() -> None:
     payloads = ui_data_from_tool_result("execute_in_skill", result, tool_call_id="c")
 
     assert payloads[0]["props"] == {"lines": "stdout 본문"}
+
+
+def test_execute_in_skill_keeps_the_picture_address_out_of_the_card() -> None:
+    result = "차트를 저장했습니다.\n\n" + picture_note("chat", ["chart.png"])
+    result += "OUTPUT_FILES: chart.png"
+    payloads = ui_data_from_tool_result("execute_in_skill", result, tool_call_id="c")
+
+    assert "/files/chart.png" in result
+    assert payloads[0]["props"] == {"lines": "차트를 저장했습니다."}
 
 
 def test_execute_in_skill_empty_output_projects_nothing() -> None:

@@ -48,7 +48,7 @@ from app.agent_runtime.prepared_run_transaction import materialize_and_activate
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.tool_access_policy import ToolOrigin
 from app.agent_runtime.tool_factory import create_builtin_tool
-from app.agent_runtime.tool_manifest import build_tool_manifest_prompt
+from app.agent_runtime.tool_manifest import build_services_prompt, build_tool_manifest_prompt
 from app.authz.runtime_access_planner import RuntimeAccessPlan
 from app.chat_recovery.fence import RunFence, claim_run_owner, lock_run_fence, run_fence_scope
 from app.chat_recovery.identity import PREPARATION_DIGEST
@@ -359,6 +359,27 @@ def test_the_block_names_each_tool_and_a_substitute_like_any_other() -> None:
     )
     without = build_tool_manifest_prompt([_web_search(), drive], tools[:-1])
     assert without == "\n".join([HEADING, INTRO, "- drive_search: Google Drive", WEB_SEARCH])
+
+
+def test_the_shared_instructions_name_only_the_service_behind_an_mcp_tool() -> None:
+    """A tool's own description says the rest. A service still to connect has the same line."""
+    drive = {
+        "definition_key": "mcp",
+        "mcp_server_url": "https://drive.example.test/mcp",
+        "mcp_server_id": CHAT_ID,
+        "mcp_server_name": "Google\n\n## Drive",
+    }
+    own = [create_builtin_tool("builtin:web_search"), _platform("ask_user")]
+    tools = [_mcp_tool("drive_search", CHAT_ID, "Google Drive", INJECTED), *own, _substitute()]
+    off = ToolRiskPolicy({}, tools={f"mcp_server:{CHAT_ID}": ToolPolicy(enabled=False)})
+
+    assert build_services_prompt([_web_search(), drive], tools) == "\n".join(
+        ["## 연결한 서비스", "- confluence_search: Confluence", "- drive_search: Google ## Drive"]
+    )
+    assert build_services_prompt([_web_search(), drive], tools, tool_risk=off) == "\n".join(
+        ["## 연결한 서비스", "- confluence_search: Confluence"]
+    )
+    assert build_services_prompt([_web_search()], own) == ""
 
 
 def test_no_tool_of_the_runs_own_means_no_block() -> None:
