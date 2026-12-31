@@ -24,6 +24,7 @@ from app.agent_runtime.mcp_tool_loader import (
     substitute_configs,
 )
 from app.agent_runtime.memory_paths import memory_access
+from app.agent_runtime.moldy_refused_calls import NO_SCRIPT, shown_only
 from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 from app.agent_runtime.runtime import memory_context
 from app.agent_runtime.runtime.connection_guard import (
@@ -129,10 +130,11 @@ async def prepare_runtime_components_impl(
         async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
             await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills)
 
-    from app.chat_recovery.fence import current_run_fence
+    from app.chat_recovery.fence import current_main_view, current_run_fence
     from app.marketplace.skill_execution_profiles import SkillReader
 
     fence = current_run_fence()
+    viewer = current_main_view()
     planned = bool(
         fence
         and fence.contract_version == 1
@@ -235,25 +237,23 @@ async def prepare_runtime_components_impl(
         (held if connection_requirement(tool) is not None else langchain_tools).append(tool)
     before_builtin_helpers = len(langchain_tools)
     if (
-        fence
-        and (main_agent := fence.main_tool_owner or fence.main_view) is not None
-        and fence.contract_version == 1
+        viewer
+        and (main_agent := viewer.main_tool_owner or viewer.main_view) is not None
         and include_agent_memory_file
         and not is_trigger_mode
         and cfg.run_path == "chat"
         and not cfg.independent_job
-        and not cfg.goal_followup
         and not cfg.room_execution
         and not cfg.usage_root_agent_id
         and cfg.agent_id == str(main_agent)
-        and cfg.user_id == str(fence.tenant.user_id)
-        and fence.matches_thread(cfg, run_id)
+        and cfg.user_id == str(viewer.tenant.user_id)
+        and viewer.matches_thread(cfg, run_id)
     ):
         from app.agent_runtime import moldy_draft_tool, moldy_proposals
         from app.agent_runtime.moldy_platform import NAME, PROMPT, bound_reader
         from app.agent_runtime.prepared_run_tool_inputs import append_main_tools
 
-        if reader := bound_reader(fence):
+        if reader := bound_reader(viewer):
             available = append_main_tools(
                 langchain_tools,
                 reader,
@@ -261,6 +261,7 @@ async def prepare_runtime_components_impl(
                 cfg.tool_risk,
                 main_proposals=True,
                 main_draft=True,
+                usable=viewer.contract_version == 1 and not cfg.goal_followup,
             )
             if any(origin.name == NAME for origin in available):
                 system_prompt += "\n\n" + PROMPT
@@ -402,25 +403,25 @@ async def prepare_runtime_components_impl(
         from app.agent_runtime.runtime_policy import resolve_runtime_policy
         from app.authz.moldy_documents import documents_allowed
 
-        managed = False
+        documents = False
         if (
-            planned
-            and fence
-            and fence.matches_thread(cfg, run_id)
+            viewer
+            and (planned or viewer.main_view is not None and cfg.unplanned_skills)
+            and viewer.matches_thread(cfg, run_id)
             and cfg.runtime_policy == resolve_runtime_policy({"version": 1})
             and cfg.runtime_profile == "standard"
             and not is_trigger_mode
-            and not cfg.goal_followup
-            and not cfg.goal_context
             and cfg.agent_id
-            and cfg.user_id == str(fence.tenant.user_id)
+            and cfg.user_id == str(viewer.tenant.user_id)
         ):
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-                managed = await documents_allowed(
-                    runtime_db, fence.tenant, UUID(cfg.agent_id), cfg.agent_skills
+                documents = await documents_allowed(
+                    runtime_db, viewer.tenant, UUID(cfg.agent_id), cfg.agent_skills
                 )
+        managed = documents and planned and not cfg.goal_followup and not cfg.goal_context
+        scripts_run = not stored_policy or managed
 
-        execute_skills = (not stored_policy or managed) and (
+        execute_skills = (scripts_run or documents) and (
             cfg.room_execution is None or settings.skill_sandbox_enabled
         )
         skill_ctx = await finish_then_cancel(
@@ -432,7 +433,7 @@ async def prepare_runtime_components_impl(
             )
         )
         if (
-            (not stored_policy or managed)
+            scripts_run
             and cfg.room_execution is None
             and not is_trigger_mode
             and cfg.run_path == "chat"
@@ -462,7 +463,7 @@ async def prepare_runtime_components_impl(
         evidence_guard = SkillEvidenceGuard(check_mounted)
         middleware.insert(0, evidence_guard)
         skill_ctx.recheck = check_mounted
-        if cfg.user_id and execute_skills and not planned:
+        if cfg.user_id and execute_skills and scripts_run and not planned:
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await bindings.resolve_runtime_credentials(skill_ctx, db=runtime_db, cfg=cfg)
             bindings.add_skill_secrets_to_run(skill_ctx, cfg)
@@ -486,6 +487,9 @@ async def prepare_runtime_components_impl(
             if managed:
                 evidence_guard.executor = executor
                 evidence_guard.owner = fence
+            if not scripts_run:
+                executor = shown_only(executor, NO_SCRIPT)
+            if documents:
                 document_executor = executor
             langchain_tools.append(executor)
             if (

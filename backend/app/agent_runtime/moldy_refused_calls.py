@@ -2,13 +2,13 @@
 
 Every run of a chat is sent the same tools. What a run of the main chat may do is decided from
 its owner while it runs: a prepared graph is compiled before the run has one. What a run that
-continues a goal may do is decided by ``GoalRunMiddleware``.
+continues a goal may do is decided by ``GoalRunMiddleware``. A tool that a run is only told of
+is ``shown_only``.
 """
 
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from functools import partial
 from typing import Any, Final
 
 from langchain.agents.middleware import AgentMiddleware
@@ -16,6 +16,7 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
 from langchain_core.runnables.config import ensure_config, get_async_callback_manager_for_config
+from langchain_core.tools import BaseTool, StructuredTool, ToolException
 
 from app.agent_runtime.moldy_access import READ_ONLY, read_only
 from app.agent_runtime.moldy_proposals import NAME as PROPOSE
@@ -49,15 +50,70 @@ NO_CHILD_DRAFT: Final = _content(
     "하위 에이전트는 글을 저장할 수 없어 저장하지 않았습니다. 저장할 글을 결과로 돌려주세요.",
     saved=False,
 )
-GOAL_TURN: Final = (
-    "Tool call denied: goal_followup_tool_restricted. 목표를 자동으로 이어 가는 차례라 이 호출은 "
-    "실행하지 않았습니다. 이번 차례에는 도구 목록에 있는 web_search, web_scraper, "
-    "current_datetime, resolve_relative_date와 이 대화의 파일을 읽고 쓰는 도구만 쓸 수 있습니다. "
-    "사용자가 해야 할 일이 남으면 답에 적으세요."
+NOT_ASKED: Final = _content(
+    "사용자가 새로 묻지 않아도 이어지는 차례라 이 도구를 쓸 수 없습니다. 이 도구 없이 이어 가고, "
+    "필요하면 새 질문으로 요청하도록 안내하세요.",
+    unavailable=True,
 )
+NO_SCRIPT: Final = _content(
+    "이번 답변에서는 스킬의 스크립트를 실행할 수 없어 실행하지 않았습니다. 실행했다고 말하지 말고 "
+    "답을 이어 쓰세요. 스크립트는 목표가 없는 대화에서 새 질문으로 요청할 수 있습니다.",
+    unavailable=True,
+)
+
+
+def _goal_turn(web: str) -> str:
+    return (
+        "Tool call denied: goal_followup_tool_restricted. 목표를 자동으로 이어 가는 차례라 이 "
+        f"호출은 실행하지 않았습니다. 이번 차례에는 도구 목록에 있는 {web}current_datetime, "
+        "resolve_relative_date와 이 대화의 파일을 읽고 쓰는 도구만 쓸 수 있습니다. "
+        "사용자가 해야 할 일이 남으면 답에 적으세요."
+    )
+
+
+GOAL_TURN: Final = _goal_turn("web_search, web_scraper, ")
+GOAL_TURN_OFFLINE: Final = _goal_turn("")
+"""For a run that is only told of the web tools."""
 _REASONS: Final = frozenset(
-    {READ_ONLY, RESULT_TURN, NO_PROPOSAL, NO_DRAFT, NO_CHILD_DRAFT, GOAL_TURN}
+    {
+        READ_ONLY,
+        RESULT_TURN,
+        NO_PROPOSAL,
+        NO_DRAFT,
+        NO_CHILD_DRAFT,
+        NOT_ASKED,
+        NO_SCRIPT,
+        GOAL_TURN,
+        GOAL_TURN_OFFLINE,
+    }
 )
+_SHOWN_ONLY: Final = "moldy_shown_only"
+
+
+def shown_only(tool: BaseTool, reason: str | None = None) -> BaseTool:
+    """The definition of ``tool`` without what it does: a call only gets the reason. The readers
+    of the main chat keep their type, which tells that a chat is one."""
+    from app.agent_runtime.moldy_platform import PlatformRead
+
+    told = reason or {PROPOSE: NO_PROPOSAL, DRAFT: NO_DRAFT}.get(tool.name, NOT_ASKED)
+
+    async def answer(**_: Any) -> str:
+        raise ToolException(told)
+
+    kind = PlatformRead if isinstance(tool, PlatformRead) else StructuredTool
+    return kind(
+        name=tool.name,
+        description=tool.description,
+        args_schema=tool.args_schema or tool.get_input_schema(),
+        coroutine=answer,
+        handle_tool_error=True,
+        metadata={**(tool.metadata or {}), _SHOWN_ONLY: told},
+    )
+
+
+def shown_reason(tool: object) -> str | None:
+    """Why the run is only told of ``tool``."""
+    return (tool.metadata or {}).get(_SHOWN_ONLY) if isinstance(tool, BaseTool) else None
 
 
 def was_refused(answer: ToolMessage) -> bool:
@@ -74,15 +130,17 @@ def refusal(call: ToolCall, content: str) -> ToolMessage:
     )
 
 
-async def refused(call: ToolCall, *, saves: bool = True) -> ToolMessage | None:
+async def refused(
+    call: ToolCall, tool: BaseTool | None = None, *, saves: bool = True
+) -> ToolMessage | None:
     """The answer to a call that the current run, or this agent of it, cannot make."""
     fence = current_run_fence()
-    if fence is None:
-        return None
     name = call["name"]
-    if fence.result_notice is not None:
+    if fence and fence.result_notice is not None:
         content = RESULT_TURN
-    elif not fence.main_tool_owner:
+    elif reason := shown_reason(tool):
+        content = reason
+    elif fence is None or not fence.main_tool_owner:
         return None
     elif name == PROPOSE and not fence.main_proposals:
         content = NO_PROPOSAL
@@ -112,13 +170,16 @@ async def _show_not_started(answer: ToolMessage) -> None:
 async def answer_refused(
     response: ModelResponse, refuse: Callable[[ToolCall], Awaitable[ToolMessage | None]]
 ) -> ModelResponse:
-    """``response`` with what ``refuse`` answers to its calls."""
+    """``response`` with what ``refuse`` answers to the calls that have no answer yet."""
+    answered = {
+        message.tool_call_id for message in response.result if isinstance(message, ToolMessage)
+    }
     answers = [
         answer
         for message in response.result
         if isinstance(message, AIMessage)
         for call in message.tool_calls
-        if (answer := await refuse(call))
+        if call["id"] not in answered and (answer := await refuse(call))
     ]
     for answer in answers:
         await _show_not_started(answer)
@@ -139,4 +200,9 @@ class RefusedCalls(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelResponse:
-        return await answer_refused(await handler(request), partial(refused, saves=self.saves))
+        tools = {tool.name: tool for tool in request.tools if isinstance(tool, BaseTool)}
+
+        async def refuse(call: ToolCall) -> ToolMessage | None:
+            return await refused(call, tools.get(call["name"]), saves=self.saves)
+
+        return await answer_refused(await handler(request), refuse)

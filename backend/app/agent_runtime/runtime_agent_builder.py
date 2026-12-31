@@ -242,6 +242,7 @@ def build_agent(
         normalize_subagents=runtime_attr("_normalize_declarative_subagents"),
     )
     if runtime_policy is not None and runtime_policy.source == "stored":
+        from app.agent_runtime.moldy_refused_calls import shown_reason
         from app.agent_runtime.skill_evidence_guard import SkillEvidenceGuard
         from app.conversation_gate.room_plan import room_write_todos
 
@@ -249,6 +250,7 @@ def build_agent(
             tool
             for tool in tools
             if tool.name not in STORED_RESERVED_TOOL_NAMES
+            or shown_reason(tool)
             or (tool is room_write_todos and runtime_policy.effective.todo.enabled)
             or any(
                 type(item) is SkillEvidenceGuard and item.binds(tool, runtime_policy)

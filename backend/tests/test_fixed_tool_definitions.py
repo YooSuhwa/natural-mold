@@ -446,16 +446,19 @@ async def _set_up(chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, agent: str)
 async def test_the_runs_that_continue_a_goal(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, cards: None, agent: str, prepared: bool
 ) -> None:
-    """They are started like the user's runs, on the same path."""
+    """They are started like the user's runs, on the same path. An agent with helpers works with
+    them only without a goal, so its question before the goal is no part of this."""
     set_company_default(monkeypatch, "chat.goals", True)
     if prepared:
         await _use_prepared_runs(chat)
     await _set_up(chat, monkeypatch, agent)
+    if agent != "helper":
+        await chat.ask(COST)
     await _tell_goal(chat, "보고서 완성", 0)
     await chat.ask(SALES)
     await _goal_given_up()
 
-    asked, *automatic = await chat.runs()
+    asked, *automatic = (await chat.runs())[-3:]
     assert [run.llm_path for run in automatic] == [asked.llm_path] * 2
     assert (asked.llm_path == "lease") is (prepared and agent == "alone")
     _changed_from(chat)

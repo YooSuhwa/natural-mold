@@ -262,12 +262,12 @@ async def prepare(request: ModelRequest) -> ModelRequest:
     from app.chat_recovery.fence import (
         ExecutionPermissionChanged,
         boundary_recorded,
-        current_run_fence,
+        current_main_view,
         earlier_materials,
         visible_main_messages,
     )
 
-    fence = current_run_fence()
+    fence = current_main_view()
     if fence and (visible := await visible_main_messages(fence)) is not None:
         latest = current_inputs(request.messages)
         if not latest or any(msg.id not in visible for _, msg in latest):
@@ -329,9 +329,9 @@ async def prepare(request: ModelRequest) -> ModelRequest:
         raise sending.refusal
     sending.sent = selection.request
     verified = False
-    if selection.topics and fence and fence.contract_version == 1:
+    if selection.topics and fence and (fence.contract_version == 1 or fence.main_view):
         boundary = Boundary(selection.cutoff, selection.topics)
-        if fence.result_notice:
+        if fence.result_notice or fence.contract_version != 1:
             verified = await boundary_recorded(fence, boundary)
         else:
             for tool in request.tools:

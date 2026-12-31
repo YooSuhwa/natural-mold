@@ -168,6 +168,61 @@ def run_fence_scope(fence: RunFence | None) -> Iterator[None]:
         _current.reset(token)
 
 
+_unowned_view: ContextVar[RunFence | None] = ContextVar("unowned_main_view", default=None)
+
+
+def _view_without_owner(run: ConversationRun) -> RunFence | None:
+    from app.services.tool_request_plan import MAIN_VIEW
+
+    metadata = run.metadata_json or {}
+    if (
+        metadata.get(MAIN_VIEW) is not True
+        or run.run_source != "CHAT"
+        or run.execution_contract_version is not None
+        or run.owner_generation
+        or run.org_id is None
+        or run.tenant_id is None
+    ):
+        return None
+    sources = metadata.get("moldy_return_sources")
+    return RunFence(
+        run.id,
+        "",
+        0,
+        uuid.uuid4(),
+        OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id),
+        run.conversation_id,
+        main_view=run.agent_id,
+        return_sources=None if sources is None else tuple(sources),
+    )
+
+
+@contextmanager
+def main_view_scope(run: ConversationRun, cfg: AgentConfig) -> Iterator[None]:
+    """Let a run of the main chat that has no contract read the chat as its other runs do.
+
+    What it reads with is no owner: its generation and token are no run's, so it can lock and
+    write nothing."""
+    from app.agent_runtime.moldy_platform import main_tools_scope
+    from app.services.moldy_platform import read
+
+    if (view := _view_without_owner(run)) is None:
+        yield
+        return
+    view = view.with_config(cfg)
+    token = _unowned_view.set(view)
+    try:
+        with main_tools_scope(view, read):
+            yield
+    finally:
+        _unowned_view.reset(token)
+
+
+def current_main_view() -> RunFence | None:
+    """The current owner, or what a run without one reads the main chat with."""
+    return current_run_fence() or _unowned_view.get()
+
+
 def fence_for_run(run: ConversationRun) -> RunFence:
     from app.services.ag_ui_fork_branch import tracks_fork_branch
     from app.services.moldy_access_run import draft_mode
@@ -608,7 +663,9 @@ async def boundary_recorded(fence: RunFence, boundary: Boundary) -> bool:
 async def earlier_materials(
     fence: RunFence, questions: Collection[str]
 ) -> dict[str, tuple[list[str], str]]:
-    """Skills and references that these questions were sent with. The run is locked last."""
+    """Skills and references that these questions were sent with. The run is locked last.
+
+    Reading them again takes a request of the person's own."""
     from fastapi import HTTPException
 
     from app.exceptions import AppError
@@ -616,7 +673,11 @@ async def earlier_materials(
     from app.services.execution_contract.identity import ContractError
     from app.skills.execution import execution_plans
 
-    if not questions or not (fence.main_tool_owner or fence.main_view):
+    if (
+        not questions
+        or fence.contract_version != 1
+        or not (fence.main_tool_owner or fence.main_view)
+    ):
         return {}
     async with open_run_session(fence) as db:
         try:

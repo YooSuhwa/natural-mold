@@ -25,7 +25,11 @@ from app.agent_runtime.streaming import StreamErrorRecord
 from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import persist_completed_outputs, settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
-from app.chat_recovery.fence import ExecutionAuthorityUnavailable, ExecutionPermissionChanged
+from app.chat_recovery.fence import (
+    ExecutionAuthorityUnavailable,
+    ExecutionPermissionChanged,
+    main_view_scope,
+)
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.history_ids import historical_input_scope, saved_history_scope
 from app.conversation_runs.commands import is_legacy
@@ -197,6 +201,7 @@ async def _run_conversation(
             from app.agent_runtime.basic_tools import basic_tools_scope
 
             owner_context.enter_context(basic_tools_scope(run.metadata_json))
+            owner_context.enter_context(main_view_scope(run, cfg))
         if started and run is not None and run.owner_generation > 0:
             fence = fence_for_run(run)
             if fence.contract_version is not None:

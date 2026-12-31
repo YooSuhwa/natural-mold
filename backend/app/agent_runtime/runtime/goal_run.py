@@ -14,7 +14,13 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.types import Command
 
 from app.agent_runtime.filesystem_permissions import UnsafeFilesystemPath, canonicalize_virtual_path
-from app.agent_runtime.moldy_refused_calls import GOAL_TURN, answer_refused, refusal
+from app.agent_runtime.moldy_refused_calls import (
+    GOAL_TURN,
+    GOAL_TURN_OFFLINE,
+    answer_refused,
+    refusal,
+    shown_reason,
+)
 from app.agent_runtime.runtime.placed_context import RootContextMiddleware
 from app.config import settings
 from app.storage.artifact_paths import ArtifactPathError, validate_artifact_relative_path
@@ -101,7 +107,9 @@ class GoalRunMiddleware(RootContextMiddleware):
         super().__init__(context, placed, keep_question)
         self.automatic = automatic
         self.prefix = f"/conversations/{thread_id}/"
-        self._read_tools = tuple(read_tools)
+        readers = tuple(read_tools)
+        self._read_tools = tuple(tool for tool in readers if shown_reason(tool) is None)
+        self._denied = GOAL_TURN if len(self._read_tools) == len(readers) else GOAL_TURN_OFFLINE
 
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
@@ -112,8 +120,10 @@ class GoalRunMiddleware(RootContextMiddleware):
         tools = {tool.name: tool for tool in request.tools if isinstance(tool, BaseTool)}
 
         async def refuse(call: ToolCall) -> ToolMessage | None:
-            allowed = self._allowed(tools.get(call["name"]), call)
-            return None if allowed else refusal(call, GOAL_TURN)
+            tool = tools.get(call["name"])
+            if self._allowed(tool, call):
+                return None
+            return refusal(call, shown_reason(tool) or self._denied)
 
         return await answer_refused(response, refuse)
 
@@ -151,11 +161,11 @@ class GoalRunMiddleware(RootContextMiddleware):
     ) -> ToolResult:
         if self._allowed(request.tool, request.tool_call):
             return handler(request)
-        return refusal(request.tool_call, GOAL_TURN)
+        return refusal(request.tool_call, self._denied)
 
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolResult]]
     ) -> ToolResult:
         if self._allowed(request.tool, request.tool_call):
             return await handler(request)
-        return refusal(request.tool_call, GOAL_TURN)
+        return refusal(request.tool_call, self._denied)

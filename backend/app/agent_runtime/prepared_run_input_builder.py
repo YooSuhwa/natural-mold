@@ -111,6 +111,7 @@ class PreparedRunSources:
     main_tools: bool = False
     main_proposals: bool = False
     main_draft: bool = False
+    main_usable: bool = True
 
 
 def _guardrails(sources: PreparedRunSources) -> PreparedGuardrails | None:
@@ -436,7 +437,7 @@ def build_preparation_inputs(
     if sources.main_read:
         from app.agent_runtime.moldy_platform import PROMPT
 
-        if not interactive or cfg.run_path != "chat" or cfg.goal_followup:
+        if not interactive or cfg.run_path != "chat" or (cfg.goal_followup and sources.main_usable):
             raise unsupported("moldy_main")
         prompt += "\n\n" + PROMPT
     root_tools = prepared_tool_set(
@@ -446,6 +447,7 @@ def build_preparation_inputs(
         main_tools=sources.main_tools,
         main_proposals=sources.main_proposals,
         main_draft=sources.main_draft,
+        main_usable=sources.main_usable,
         company_policy=cfg.tool_risk,
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
