@@ -3,17 +3,20 @@
 CHECKS is the only list of them: which changed files need a check, how it runs and how to fix what
 it finds. A row without a pattern is too slow for every push. The pre-push hook runs the rows that
 match the pushed files and then the related tests, `bun run check` runs every row, and a CI step
-whose id is the name of a row gets the fix of that row in the run summary.
+whose id is the name of a row gets the fix of that row in the run summary. `bun run test:related`
+runs only the related tests, for the changes that are not committed yet.
 """
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tarfile
 import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -23,7 +26,13 @@ from typing import NamedTuple
 RELATED_GUARDS = {
     "backend/app/marketplace/": "tests/test_marketplace_publication_boundary.py",
 }
-MOST_RELATED_FILES = 60
+MOST_RELATED_TESTS = 30
+MOST_FRONTEND_SOURCES = 60
+MOST_TESTS_FOR_ONE_WORKER = 10
+NO_TESTS_RAN = 5
+PYTHON_FOLDERS = ("backend/app/", "backend/scripts/", "backend/tests/", "scripts/")
+IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+)?import[ \t]+(\([^)]*\)|.+)", re.M)
+MODULE_IN_TEXT = re.compile(r"\b(?:app|scripts|tests)(?:\.\w+)+|(?<=load_module\(\")\w+")
 UV = "uv run --locked --extra dev"
 PYTHON = r"\.pyi?$"
 FRONTEND = r"^(frontend|office|packages)/"
@@ -156,10 +165,23 @@ def git(*arguments: str) -> str:
     return subprocess.check_output(["git", *arguments], text=True).strip()
 
 
-def changed_files(old: str, new: str) -> set[str]:
-    """Name every file that differs, including deleted files and both names of a moved one."""
-    names = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", old, new])
+def file_names(*arguments: str) -> set[str]:
+    names = subprocess.check_output(["git", *arguments, "-z"])
     return {os.fsdecode(name) for name in names.split(b"\0") if name}
+
+
+def changed_files(old: str, *new: str) -> set[str]:
+    """Name every file that differs, including deleted files and both names of a moved one."""
+    return file_names("diff", "--name-only", "--no-renames", old, *new)
+
+
+def edited_files() -> set[str]:
+    """Name the files that are not committed yet, or those of the branch when there are none."""
+    files = changed_files("HEAD") | file_names("ls-files", "--others", "--exclude-standard")
+    if not files:
+        print("커밋하지 않은 변경이 없어 브랜치에서 바뀐 파일을 모두 봅니다.", flush=True)
+        files = changed_files(branch_start("origin", "HEAD"), "HEAD")
+    return files
 
 
 def branch_start(remote: str, tip: str) -> str:
@@ -188,9 +210,9 @@ def pushed_files(remote: str) -> tuple[str, set[str]]:
     return base, files
 
 
-def related_tests(files: Iterable[str]) -> list[str]:
-    """Return the changed backend tests and the tests of a changed module or model recording."""
-    unit, integration = Path("backend/tests"), Path("backend/tests/integration")
+def named_tests(files: set[str], tests: Iterable[Path]) -> set[Path]:
+    """Return the changed tests and those named after a changed module or model recording."""
+    unit = Path("backend/tests")
     contracts = unit / "llm_contract"
     shared = {
         Path("backend/scripts/record_llm_contract.py"),
@@ -202,7 +224,7 @@ def related_tests(files: Iterable[str]) -> list[str]:
         contracts / "skill_cases.py",
         contracts / "skill_replay.py",
     }
-    tests, names = set(), set()
+    paths, names = set(), set()
     for path in map(Path, files):
         recording = path.is_relative_to(contracts) and path.suffix == ".json"
         skill = path.is_relative_to(contracts / "recorded/skill_evaluation")
@@ -210,22 +232,118 @@ def related_tests(files: Iterable[str]) -> list[str]:
             names |= {"test_recordings.py", "test_replay.py"}
         if path in shared or path in skills or (recording and skill):
             names |= {"test_skill_recordings.py", "test_skill_replay.py"}
-        if path.suffix != ".py" or path.is_relative_to(integration):
+        if path.suffix != ".py":
             continue
         for prefix, guard in RELATED_GUARDS.items():
             if path.is_relative_to(prefix):
-                tests.add(Path("backend") / guard)
+                paths.add(Path("backend") / guard)
         if path.is_relative_to(unit):
-            if path.name.startswith("test_") and path.is_file():
-                tests.add(path)
+            paths.add(path)
         elif path.is_relative_to("backend/app") or path.is_relative_to("scripts"):
             names.add(f"test_{path.name}")
-    tests.update(
-        test
-        for test in unit.rglob("test_*.py")
-        if test.name in names and not test.is_relative_to(integration)
+    return {test for test in tests if test in paths or test.name in names}
+
+
+def module_name(path: Path) -> str:
+    """Return the name that a test imports a Python file by."""
+    root = "backend" if path.is_relative_to("backend") else "scripts"
+    return ".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__")
+
+
+def used_names(source: str) -> set[str]:
+    """Return the dotted names that a test imports, patches or loads."""
+    names = set(MODULE_IN_TEXT.findall(source))
+    for package, imported in IMPORT.findall(source):
+        names |= {f"{package}.{name}".strip(".") for name in re.findall(r"[\w.]+", imported)}
+    return names
+
+
+def committed_tests() -> dict[Path, str]:
+    """Read the tests from Git at once. Opening them one by one can take half a minute."""
+    tests = ":(glob)backend/tests/**/test_*.py"
+    archive = subprocess.check_output(["git", "archive", "HEAD", "--", tests])
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        return {
+            Path(member.name): file.read().decode()
+            for member in tar
+            if (file := tar.extractfile(member))
+        }
+
+
+def tests_of_modules(files: set[str]) -> list[set[Path]]:
+    """Return the tests that use each changed Python file."""
+    users: dict[str, set[Path]] = {
+        module_name(Path(file)): set()
+        for file in files
+        if file.startswith(PYTHON_FOLDERS) and file.endswith(".py")
+    }
+    for test, source in committed_tests().items():
+        for name in used_names(source):
+            while name and name not in users:
+                name = name.rpartition(".")[0]
+            if name:
+                users[name].add(test)
+    return list(users.values())
+
+
+def related_tests(files: set[str]) -> list[str]:
+    """Return the backend tests that use the changed files, the closest ones first.
+
+    Edited tests come first. Then a changed module shares one point among the tests that use it, so
+    its own test comes before the hundreds of tests that only pass through a common module. Small
+    files win a tie: they tend to test that module alone, and they are quick.
+    """
+    tests = {
+        path
+        for path in Path("backend/tests").rglob("test_*.py")
+        if not path.is_relative_to("backend/tests/integration")
+    }
+    points = dict.fromkeys(named_tests(files, tests), 1.0)
+    for users in tests_of_modules(files):
+        sharing = users & tests
+        for test in sharing:
+            points[test] = points.get(test, 0) + 1 / len(sharing)
+
+    def distance(test: Path) -> tuple[bool, float, int, Path]:
+        return str(test) not in files, -points[test], test.stat().st_size, test
+
+    return [str(test.relative_to("backend")) for test in sorted(points, key=distance)]
+
+
+def frontend_sources(files: set[str]) -> list[str]:
+    return sorted(
+        str(path.relative_to("frontend"))
+        for path in map(Path, files)
+        if path.is_relative_to("frontend")
+        and path.suffix in {".ts", ".tsx", ".js", ".jsx", ".mjs"}
+        and path.is_file()
     )
-    return sorted(str(test.relative_to("backend")) for test in tests)
+
+
+def run_related_tests(files: set[str]) -> None:
+    """Run the tests closest to the changed files and leave the others to CI."""
+    tests, sources, failed = related_tests(files), frontend_sources(files), []
+    if len(tests) > MOST_RELATED_TESTS:
+        print(
+            f"관련 테스트 {len(tests)}개 파일 중 가장 가까운 {MOST_RELATED_TESTS}개만 돌립니다. "
+            "나머지는 CI가 돌립니다.",
+            flush=True,
+        )
+    if closest := tests[:MOST_RELATED_TESTS]:
+        workers = "-n 4 --dist worksteal" if len(closest) > MOST_TESTS_FOR_ONE_WORKER else ""
+        command = [*shlex.split(f"{UV} pytest -q {workers}"), *closest]
+        if subprocess.run(command, cwd="backend").returncode not in {0, NO_TESTS_RAN}:
+            failed.append("  cd backend && uv run pytest 파일::테스트")
+    if len(sources) > MOST_FRONTEND_SOURCES:
+        print("바뀐 프론트엔드 파일이 많아 Vitest는 CI가 모두 돌립니다.", flush=True)
+    elif sources:
+        command = ["bun", "run", "vitest", "related", "--run", "--passWithNoTests", *sources]
+        if subprocess.run(command, cwd="frontend").returncode:
+            failed.append("  cd frontend && bun run vitest run 파일")
+    if failed:
+        raise SystemExit("\n".join(["고친 뒤 실패한 테스트만 다시 돌리세요", *failed]))
+    if not tests and not sources:
+        print("여기서 돌릴 관련 테스트가 없습니다. 전체 테스트는 PR의 CI가 돌립니다.")
 
 
 def run_checks(checks: Iterable[Check], base: str) -> None:
@@ -261,26 +379,11 @@ def check_push(remote: str) -> None:
         for check in CHECKS
         if check.changed is not None and any(re.search(check.changed, file) for file in files)
     ]
-    sources = sorted(
-        str(path.relative_to("frontend"))
-        for path in map(Path, files)
-        if path.is_relative_to("frontend")
-        and path.suffix in {".ts", ".tsx", ".js", ".jsx", ".mjs"}
-        and path.is_file()
-    )
-    if sources:
+    if sources := frontend_sources(files):
         command = shlex.join(["bun", "run", "eslint", "--", *sources])
         checks.append(ESLINT._replace(command=command))
     run_checks(checks, base)
-    tests = related_tests(files)
-    if len(tests) + len(sources) > MOST_RELATED_FILES:
-        print("관련 테스트가 많아 push 전에는 정적 검사만 했습니다. 테스트는 CI가 모두 돌립니다.")
-        return
-    if tests:
-        subprocess.run([*shlex.split(UV), "pytest", "-q", *tests], cwd="backend", check=True)
-    if sources:
-        related = ["bun", "run", "vitest", "related", "--run", "--passWithNoTests", *sources]
-        subprocess.run(related, cwd="frontend", check=True)
+    run_related_tests(files)
 
 
 def print_fixes() -> None:
@@ -292,13 +395,16 @@ def print_fixes() -> None:
 
 
 def main(argument: str) -> None:
-    os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+    for name in ("PYTHONDONTWRITEBYTECODE", "PYTHONHOME", "VIRTUAL_ENV"):
+        os.environ.pop(name, None)
     if argument == "--fixes":
         print_fixes()
     elif argument == "--all":
         run_checks([GUARDS, *CHECKS], branch_start("origin", "HEAD"))
     elif argument == "--full":
         run_checks([*FULL_SUITES, *CHECKS], branch_start("origin", "HEAD"))
+    elif argument == "--related":
+        run_related_tests(edited_files())
     else:
         check_push(argument)
 

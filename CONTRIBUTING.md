@@ -38,9 +38,9 @@ cd frontend && bun install && bun run dev
 - [ ] PR 본문에 변경 의도 + 검증 결과 명시
 - [ ] 관련 이슈 번호 연결 (있을 경우)
 
-공통 코드를 크게 고쳤으면 `bun run check:full`로 백엔드 단위 테스트, 타입 검사, Vitest까지 돌린다. 소스 파일이나 API 경로 전체를 훑는 테스트를 새로 쓰면 [guards.txt](backend/tests/guards.txt)에 이름을 더한다.
+개발하는 동안에는 `bun run test:related`로 고친 파일과 관련된 테스트만 돌린다. 전체 테스트는 PR에 push할 때마다 CI가 돌리므로, 리뷰와 수정을 마친 뒤 PR을 열고 고칠 것은 모아서 한 번에 push한다. 소스 파일이나 API 경로 전체를 훑는 테스트를 새로 쓰면 [guards.txt](backend/tests/guards.txt)에 이름을 더한다.
 
-CI가 실패하면 `scripts/ci-failures.sh PR번호`로 이유를 본다. 끝난 잡의 실패를 보여 주므로 나머지 잡을 기다리지 않아도 된다.
+CI가 실패하면 `scripts/ci-failures.sh PR번호`로 이유를 본다. 끝난 잡의 실패부터 보여 주므로 나머지 잡이 도는 동안 고치기 시작할 수 있다. push는 나머지 결과까지 확인한 뒤 한 번만 한다.
 
 PR은 `bash scripts/merge-when-green.sh PR번호`로 병합한다. 마지막 커밋에서 필수 체크가 모두 통과했을 때만 병합하고, 그렇지 않으면 통과하지 않은 체크와 주소를 보여 준다.
 
