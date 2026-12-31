@@ -98,7 +98,7 @@ async def test_the_script_runs_once_it_is_approved(writer: ClaudeChat, path: str
     assert await documents() == ["report.docx"]
 
 
-async def test_a_script_asked_for_with_its_input_runs_once_the_input_is_saved(
+async def test_a_script_asked_for_with_its_input_waits_for_approval_once_the_input_is_saved(
     writer: ClaudeChat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(settings, "conversation_output_dir", str(tmp_path / "data/conversations"))

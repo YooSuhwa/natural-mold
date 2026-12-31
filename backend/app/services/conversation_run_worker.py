@@ -219,12 +219,12 @@ async def start_conversation_run(
             conversation.source == INDEPENDENT_JOB_SOURCE
         ):
             raise conversation_not_found()
-        from app.services.conversation_goal_worker import configure_goal_runtime
+        from app.services.conversation_goal_worker import configure_goal_runtime, works_toward_goal
         from app.services.regeneration_resume import continue_regeneration
         from app.team.offers import withdraw_tools
 
         await configure_goal_runtime(session, run, cfg)
-        if cfg.goal_context or cfg.goal_followup:
+        if cfg.subagents_config and await works_toward_goal(session, run):
             withdraw_tools(cfg)
         cfg = await continue_regeneration(session, run, cfg)
         task_registry = registry or get_run_task_registry()

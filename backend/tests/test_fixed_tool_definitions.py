@@ -465,6 +465,31 @@ async def test_the_runs_that_continue_a_goal(
     _changed_from(chat)
 
 
+@pytest.mark.parametrize("prepared", [False, True])
+@pytest.mark.parametrize("change", ["edited", "canceled"])
+async def test_a_goal_that_changed_while_the_run_waited(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, change: str, prepared: bool
+) -> None:
+    """The run goes on with the tools of the question that it answers."""
+    set_company_default(monkeypatch, "chat.goals", True)
+    if prepared:
+        await _use_prepared_runs(chat)
+    await _set_up(chat, monkeypatch, "helper")
+    await _tell_goal(chat, "보고서 완성", 0)
+    chat.wire.script = [[THINKING, tool_use("ask_user", {"question": "몇 쪽인가요?"}, "toolu_ask")]]
+    assert (await chat.ask(SALES)).status == "interrupted"
+    now = (await chat.client.get(f"/api/conversations/{chat.id}/goal")).json()["goal"]
+    if change == "canceled":
+        end = {"expected_revision": now["revision"], "action": "cancel"}
+        sent = await chat.client.post(f"/api/conversations/{chat.id}/goal/actions", json=end)
+        assert sent.status_code == 200, sent.text
+    else:
+        await _tell_goal(chat, "두 쪽 보고서", now["revision"])
+    await chat.resume({"type": "respond", "message": "두 쪽"})
+
+    _changed_from(chat)
+
+
 async def _every_job(db: AsyncSession, *_: Any, job_ids: set[UUID], **__: Any) -> dict[UUID, UUID]:
     jobs = await db.scalars(select(IndependentChatJob).where(IndependentChatJob.id.in_(job_ids)))
     return {job.id: job.child_conversation_id for job in jobs}

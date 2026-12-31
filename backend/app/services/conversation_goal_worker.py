@@ -159,6 +159,16 @@ async def configure_goal_runtime(db: AsyncSession, run: ConversationRun, cfg: Ag
         )
 
 
+async def works_toward_goal(db: AsyncSession, run: ConversationRun) -> bool:
+    """A run that goes on after an answer still does, even if the goal ended or changed while
+    it waited."""
+    while not {ATTEMPT_KEY, INPUT_KEY} & (run.metadata_json or {}).keys():
+        if run.source != "resume" or not run.parent_run_id:
+            return False
+        run = await db.get_one(ConversationRun, run.parent_run_id)
+    return True
+
+
 async def _told_goals(
     db: AsyncSession, run: ConversationRun, context: OrgContext
 ) -> tuple[tuple[str, str], ...]:
