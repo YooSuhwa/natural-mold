@@ -4227,6 +4227,7 @@
         "skill_provider_unknown": "The payment is unconfirmed. We did not send the request again.",
         "skill_save_pending": "Payment was confirmed but saving is pending. Do not request the image again.",
         "skill_engine_unavailable": "Check the isolation settings and make sure the file engine is installed.",
+        "skill_input_missing": "The input file is missing. Create it and ask again.",
         "skill_review_changed": "Nothing was saved. Review the updated draft.",
         "skill_version_conflict": "Another change was saved first. Check the latest file.",
         "skill_lookup_failed": "We could not check the connection.",

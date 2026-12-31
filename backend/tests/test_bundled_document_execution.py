@@ -78,7 +78,7 @@ async def test_private_work_input_is_pinned_without_saving_content(marker, tmp_p
     work = tmp_path / ".moldy-work"
     work.mkdir()
     source = work / "자료.json"
-    with pytest.raises(ContractError):
+    with pytest.raises(ContractError, match="input_missing"):
         await bundled_documents.bind_input(cmd, tmp_path)
     source.write_text('{"title":"내부 시험"}')
     one = await bundled_documents.bind_input(cmd, tmp_path)

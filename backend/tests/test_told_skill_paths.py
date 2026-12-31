@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
 
+from app.config import settings
 from app.credentials.creation import CredentialCreation
 from app.models.agent import Agent
 from app.models.conversation_artifact import ConversationArtifact
@@ -94,6 +96,31 @@ async def test_the_script_runs_once_it_is_approved(writer: ClaudeChat, path: str
 
     assert "OUTPUT_FILES: report.docx" in told(writer.requests[-1])
     assert await documents() == ["report.docx"]
+
+
+async def test_a_script_asked_for_with_its_input_runs_once_the_input_is_saved(
+    writer: ClaudeChat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings, "conversation_output_dir", str(tmp_path / "data/conversations"))
+    folder = await told_folder(writer)
+    draft = f"/conversations/{writer.id}/.moldy-work/report.json"
+    saved = {"file_path": draft, "content": '{"title": "보고서"}'}
+    run = {
+        "skill_directory": folder,
+        "command": COMMAND.replace(
+            "examples/e2e-docx.json", '"$OUTPUTS_DIR/.moldy-work/report.json"'
+        ),
+    }
+    both = [
+        {**tool_use("write_file", saved), "id": "toolu_save"},
+        {**tool_use("execute_in_skill", run), "id": "toolu_early"},
+    ]
+    writer.wire.script = [both, [{**tool_use("execute_in_skill", run), "id": "toolu_again"}], SAID]
+    assert (await writer.ask("보고서를 문서로 만들어 주세요")).status == "interrupted"
+    asked = await writer.resume({"type": "approve"})
+
+    assert "입력 파일이 아직 없어요" in told(writer.requests[-1])
+    assert asked.status == "interrupted"
 
 
 async def test_no_other_folder_is_taken(writer: ClaudeChat) -> None:

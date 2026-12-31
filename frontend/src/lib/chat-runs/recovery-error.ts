@@ -9,6 +9,7 @@ const recoveryErrorCodes = [
   'skill_provider_unknown',
   'skill_save_pending',
   'skill_engine_unavailable',
+  'skill_input_missing',
   'skill_review_changed',
   'skill_version_conflict',
   'skill_lookup_failed',

@@ -291,7 +291,7 @@ async def test_a_declined_document_is_not_made(chat):
     ("change", "code"),
     [
         ("draft", "skill_plan_changed"),
-        ("draft_missing", "skill_review_changed"),
+        ("draft_missing", "skill_input_missing"),
         ("engine", "skill_plan_changed"),
         ("engine_off", "skill_engine_unavailable"),
         ("script", "skill_plan_changed"),
@@ -438,7 +438,7 @@ async def test_an_unusable_draft_is_refused_before_approval(chat, tmp_path, prob
         )
     refusal = await chat.ask()
     assert isinstance(refusal, ToolMessage) and refusal.status == "error"
-    assert "초안" in refusal.content
+    assert ("입력 파일이 아직 없어요" if problem == "missing" else "초안") in refusal.content
     assert not await chat.db.scalar(select(SkillPlan))
 
 

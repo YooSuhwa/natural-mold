@@ -9,6 +9,7 @@ MESSAGES = {
     "skill_provider_unknown": "처리 결과를 확인하고 있어요. 같은 요청을 다시 보내지 않았어요.",
     "skill_save_pending": "결제됐지만 저장이 끝나지 않았어요. 사진을 다시 요청하지 마세요.",
     "skill_engine_unavailable": "파일 실행 엔진과 격리 환경이 설치돼 있는지 확인해 주세요.",
+    "skill_input_missing": "입력 파일이 아직 없어요. 저장이 끝난 뒤 이 도구를 다시 불러 주세요.",
     "skill_review_changed": "아직 저장하지 않았어요. 수정된 초안을 다시 검토해 주세요.",
     "skill_version_conflict": "다른 변경이 먼저 저장됐어요. 최신 파일을 확인해 주세요.",
     "skill_lookup_failed": "연결 상태를 확인하지 못했어요.",
