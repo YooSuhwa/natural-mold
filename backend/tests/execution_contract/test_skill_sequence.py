@@ -22,6 +22,7 @@ from sqlalchemy import select
 
 from app.agent_runtime.runtime_policy import ToolApprovalPolicyV1
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
+from app.agent_runtime.ui_data_projection import PICTURE_NOTE
 from app.approvals import service as approval
 from app.approvals.tool_modes import ToolApprovalPlan
 from app.chat_recovery.fence import run_fence_scope
@@ -426,8 +427,8 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
                     if name == "export_saved_pdf":
                         response = {"file": args["filename"].split(".")[0] + ".pdf"}
                         assert response["file"] in raw
-                    elif raw.startswith("OUTPUT_FILES:"):
-                        response = {"file": raw.split(": ", 1)[1]}
+                    elif raw.startswith(("OUTPUT_FILES:", PICTURE_NOTE)):
+                        response = {"file": raw.rpartition("OUTPUT_FILES: ")[2]}
                     else:
                         response = json.loads(raw.split("\n\nOUTPUT_FILES:")[0])
             messages.append(ToolMessage(content=raw, name=name, tool_call_id=call_id))
@@ -603,7 +604,10 @@ async def test_diagram_independent_engine(db, monkeypatch, tmp_path, sandbox, co
                 SimpleNamespace(tool_call=call, tool=tool, state=state),
                 handler,
             )
-            assert reply.content == "OUTPUT_FILES: 운영절차.png"
+            assert reply.content == (
+                f"{PICTURE_NOTE}![image](/api/conversations/{ctx.thread_id}/files/운영절차.png)"
+                "\n\nOUTPUT_FILES: 운영절차.png"
+            )
         file = await db.scalar(select(ConversationArtifact).filter_by(tool_call_id="png"))
         assert file and file.sha256
         version = await db.get_one(ArtifactVersion, file.current_version_id)

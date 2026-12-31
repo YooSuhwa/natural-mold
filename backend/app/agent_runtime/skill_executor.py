@@ -6,10 +6,11 @@ import os
 import re
 import shlex
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import PrivateAttr
@@ -34,6 +35,7 @@ from app.agent_runtime.skill_executor_audit import (
     record_sandbox_run,
 )
 from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
+from app.agent_runtime.ui_data_projection import PICTURE_NOTE
 from app.config import settings
 from app.exceptions import AppError
 from app.marketplace.diagram_export import export_png
@@ -56,6 +58,19 @@ __all__ = [
 
 
 _DOCUMENT_HELPERS = {"diagram-design", "chester-korean-style", "humanize-korean"}
+_PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
+
+
+def picture_note(thread_id: str, names: Iterable[str]) -> str:
+    """What an answer has to write to show the pictures among ``names``."""
+    links = [
+        f"![image](/api/conversations/{thread_id}/files/"
+        + re.sub(r"[\s()<>%#?\\]", lambda found: quote(found[0]), name)
+        + ")"
+        for name in names
+        if Path(name).suffix.lower() in _PICTURES
+    ]
+    return f"{PICTURE_NOTE}{' '.join(links)}\n\n" if links else ""
 
 
 def _output_signatures(root: Path) -> dict[str, tuple[int, int, int]]:
@@ -506,10 +521,9 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             and len(args) > 1
             and Path(args[1]).name == "export_png.py"
         )
+        earlier = await asyncio.to_thread(_output_signatures, output_dir) if output_dir else {}
         prior_outputs = (
-            await asyncio.to_thread(_output_signatures, output_dir)
-            if output_dir and (document_helper or descriptor.slug == "image-generation")
-            else None
+            earlier if document_helper or descriptor.slug == "image-generation" else None
         )
         if studio_draft:
             run = SkillRunResult(stdout=args[3], stderr="", returncode=0)
@@ -605,7 +619,13 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         else:
             files = await asyncio.to_thread(_collect_outputs)
         if files:
-            result += "\n\nOUTPUT_FILES: " + ", ".join(files)
+            result += "\n\n"
+            if output_dir is not None and ctx.thread_id:
+                made = await asyncio.to_thread(_output_signatures, output_dir)
+                result += picture_note(
+                    ctx.thread_id, (n for n in files if made.get(n) != earlier.get(n))
+                )
+            result += "OUTPUT_FILES: " + ", ".join(files)
 
         if injected_env:
             from app.marketplace.redaction import redact_credential_values

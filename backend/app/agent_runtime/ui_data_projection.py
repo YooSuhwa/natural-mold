@@ -9,8 +9,8 @@ Two producer paths:
 2. **Transformers (W2-4)** — tools in ``UI_DATA_TOOL_TRANSFORMERS`` whose raw
    results are NOT ui_data-shaped get an adapter that builds the payload. First
    real producer: ``execute_in_skill`` → ``terminal`` (stdout in a terminal
-   card; the OUTPUT_FILES contract suffix is stripped — the skill pill renders
-   file chips separately).
+   card; the picture addresses for the model and the OUTPUT_FILES contract suffix
+   are stripped — the skill pill renders file chips separately).
 
 Contract: at most ONE payload per (tool_call, ui_type). The frontend dedup keys
 on ``tc:<tool_call_id>:<type>`` (data-ui-events.ts) to collapse the same event
@@ -42,13 +42,13 @@ def demo_ui_data_tool_name() -> str:
 _TERMINAL_MAX_CHARS: Final = 6000
 
 _OUTPUT_FILES_MARKER: Final = "\n\nOUTPUT_FILES:"
+PICTURE_NOTE: Final = "답변에 이미지를 보여 줄 때는 다음을 그대로 적습니다: "
 
 
 def _terminal_payload_from_execute_in_skill(result: str) -> list[dict[str, Any]]:
     text = result or ""
-    marker_index = text.find(_OUTPUT_FILES_MARKER)
-    if marker_index != -1:
-        text = text[:marker_index]
+    for marker in (PICTURE_NOTE, _OUTPUT_FILES_MARKER):
+        text = text.partition(marker)[0]
     text = text.strip("\n")
     if not text.strip():
         return []
