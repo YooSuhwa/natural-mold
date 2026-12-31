@@ -99,7 +99,9 @@ async def test_results_between_ninety_turns_keep_the_start_of_the_chat(monkeypat
     from app.agent_runtime.moldy_platform import PlatformRead, tool
     from app.chat_recovery import fence
 
-    run = SimpleNamespace(contract_version=1, turn_input_id=None, reference_input_id=None)
+    run = SimpleNamespace(
+        contract_version=1, turn_input_id=None, reference_input_id=None, main_access=False
+    )
     kept = []
 
     async def record(_, boundary):
@@ -220,7 +222,11 @@ async def test_overflow_records_rotation_only_if_latest_will_fit(monkeypatch, to
     from app.chat_recovery import fence
 
     stub = SimpleNamespace(
-        contract_version=1, turn_input_id=None, reference_input_id=None, result_notice=False
+        contract_version=1,
+        turn_input_id=None,
+        reference_input_id=None,
+        result_notice=False,
+        main_access=False,
     )
     monkeypatch.setattr(fence, "current_run_fence", lambda: stub)
     monkeypatch.setattr(fence, "earlier_materials", AsyncMock(return_value={}))

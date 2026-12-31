@@ -268,11 +268,7 @@ async def _launch_claimed_input(
             if not (model_decided or returning) and await needs_choice(db, input_id):
                 raise _ModelUndecided
             resolve_options: dict[str, Any] = {}
-            if (
-                returning
-                or queued.source == "goal_followup"
-                or (command is not None and command.restricted)
-            ):
+            if returning:
                 resolve_options["include_subagents"] = False
             if gate is not None and gate.surface == "room_text":
                 resolve_options["room_text_policy"] = gate

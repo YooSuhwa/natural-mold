@@ -1026,7 +1026,9 @@ async def test_execute_stream_runtime_tool_called_per_entry(
     mock_model_factory.return_value = MagicMock()
     mock_convert.return_value = []
     mock_build.return_value = MagicMock()
-    mock_factory.return_value = MagicMock()
+    mock_factory.side_effect = lambda config: SimpleNamespace(
+        name=config["definition_key"], description=config["description"]
+    )
 
     async def fake_stream(*args, **kwargs):
         yield "done"

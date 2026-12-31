@@ -443,6 +443,58 @@ async def test_the_runs_company_policy_drops_a_substitute_it_hides(
     assert [t.name for t in _substitutes(components)] == (["search_pages"] if kept else [])
 
 
+def _own_left_out(definition_key: str) -> dict[str, Any]:
+    """A tool of Moldy's own that the run left out, with its offer."""
+    item = requirements.requirement(
+        reason="missing",
+        resource_type="tool",
+        resource_id=TOOL_ID,
+        resource_name="Search",
+        subject_user_id=TEST_USER_ID,
+        requester_user_id=TEST_USER_ID,
+        connect_kind="binding",
+        required=False,
+        tool_names=["search"],
+    )
+    config = {"tool_id": TOOL_ID, "definition_key": definition_key, "name": "Search"}
+    return requirements.offer_builtin(item, {TOOL_ID: config})
+
+
+@pytest.mark.parametrize(
+    ("policy", "kept"),
+    [
+        (None, True),
+        (COMPANY["other_tool_off"], True),
+        (
+            policy_from_actions(None, tools={f"tool:{TOOL_ID}": ToolPolicy(enabled=False)}),
+            False,
+        ),
+    ],
+)
+async def test_the_runs_company_policy_drops_a_built_in_substitute_it_hides(
+    monkeypatch: pytest.MonkeyPatch, policy: Any, kept: bool
+) -> None:
+    conversation_id, agent_id, fence = await _running_run()
+    cfg = _cfg(conversation_id, agent_id, [_own_left_out("naver_search_blog")])
+    cfg.tool_risk = policy
+
+    components = await _prepare(monkeypatch, cfg, fence, _model(AIMessage(content="done")))
+
+    assert len(_substitutes(components)) == kept
+
+
+async def test_a_left_out_tool_that_would_run_anyway_is_not_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The web page reader needs no connection, so its config gives a tool that works."""
+    conversation_id, agent_id, fence = await _running_run()
+    cfg = _cfg(conversation_id, agent_id, [_own_left_out("builtin:web_scraper")])
+
+    components = await _prepare(monkeypatch, cfg, fence, _model(AIMessage(content="done")))
+
+    assert "web_scraper" not in {tool.name for tool in components.tools}
+
+
 @pytest.mark.parametrize("name", ["search_pages", "post", "execute", "write_file", "edit_file"])
 @pytest.mark.parametrize("case", sorted(COMPANY))
 def test_every_substitute_the_run_builds_is_one_the_model_sees(case: str, name: str) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
-from app.authz.conversation_run_scope import owned_run_predicate
+from app.authz.conversation_run_scope import owned_run_predicate, private_run_predicate
 from app.authz.execution_pins import CredentialPin
 from app.authz.org_context import OrgContext
 from app.database import async_session, tenant_session
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from app.agent_runtime.moldy_platform import Boundary
     from app.agent_runtime.runtime_config import AgentConfig
 
+logger = logging.getLogger(__name__)
 
 APPROVAL_STEP_KEY = "approval_step_v1"
 """Run metadata: a run split with team members asked on the ``GuardedApprovalMiddleware``
@@ -168,6 +170,62 @@ def run_fence_scope(fence: RunFence | None) -> Iterator[None]:
         _current.reset(token)
 
 
+_unowned_view: ContextVar[RunFence | None] = ContextVar("unowned_main_view", default=None)
+
+
+def _view_without_owner(run: ConversationRun) -> RunFence | None:
+    from app.services.tool_request_plan import MAIN_VIEW
+
+    metadata = run.metadata_json or {}
+    if (
+        metadata.get(MAIN_VIEW) is not True
+        or run.run_source != "CHAT"
+        or run.execution_contract_version is not None
+        or run.owner_generation
+        or run.org_id is None
+        or run.tenant_id is None
+    ):
+        return None
+    sources = metadata.get("moldy_return_sources")
+    return RunFence(
+        run.id,
+        "",
+        0,
+        uuid.uuid4(),
+        OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id),
+        run.conversation_id,
+        main_view=run.agent_id,
+        main_access=True,
+        return_sources=None if sources is None else tuple(sources),
+    )
+
+
+@contextmanager
+def main_view_scope(run: ConversationRun, cfg: AgentConfig) -> Iterator[None]:
+    """Let a run of the main chat that has no contract read the chat as its other runs do.
+
+    What it reads with is no owner: its generation and token are no run's, so it can lock and
+    write nothing."""
+    from app.agent_runtime.moldy_platform import main_tools_scope
+    from app.services.moldy_platform import read
+
+    if (view := _view_without_owner(run)) is None:
+        yield
+        return
+    view = view.with_config(cfg)
+    token = _unowned_view.set(view)
+    try:
+        with main_tools_scope(view, read):
+            yield
+    finally:
+        _unowned_view.reset(token)
+
+
+def current_main_view() -> RunFence | None:
+    """The current owner, or what a run without one reads the main chat with."""
+    return current_run_fence() or _unowned_view.get()
+
+
 def fence_for_run(run: ConversationRun) -> RunFence:
     from app.services.ag_ui_fork_branch import tracks_fork_branch
     from app.services.moldy_access_run import draft_mode
@@ -231,7 +289,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
             run.agent_id
             if metadata.get("moldy_main_view_v1") is True
             and run.run_source == "CHAT"
-            and run.execution_contract_version == 1
+            and run.execution_contract_version in (None, 1)
             else None
         ),
         skill_policy_mode=(run.metadata_json or {}).get("skill_policy_mode", "legacy"),
@@ -561,6 +619,21 @@ async def main_read_only(
     return (await live(db, fence.tenant, run, lock=lock)).mode == "read_only"
 
 
+async def view_read_only(view: RunFence) -> bool:
+    """``main_read_only`` for a run that nobody asked for. What cannot be told is read-only."""
+    try:
+        async with open_run_session(view) as db:
+            run = await db.scalar(
+                select(ConversationRun).where(
+                    private_run_predicate(view.tenant), ConversationRun.id == view.run_id
+                )
+            )
+            return run is None or await main_read_only(db, view, run)
+    except Exception:
+        logger.warning("main chat access cannot be told run_id=%s", view.run_id, exc_info=True)
+        return True
+
+
 async def current_instructions(fence: RunFence) -> list[str]:
     from app.exceptions import AppError
     from app.services.execution_contract.identity import ContractError
@@ -608,7 +681,9 @@ async def boundary_recorded(fence: RunFence, boundary: Boundary) -> bool:
 async def earlier_materials(
     fence: RunFence, questions: Collection[str]
 ) -> dict[str, tuple[list[str], str]]:
-    """Skills and references that these questions were sent with. The run is locked last."""
+    """Skills and references that these questions were sent with. The run is locked last.
+
+    Reading them again takes a request of the person's own."""
     from fastapi import HTTPException
 
     from app.exceptions import AppError
@@ -616,7 +691,11 @@ async def earlier_materials(
     from app.services.execution_contract.identity import ContractError
     from app.skills.execution import execution_plans
 
-    if not questions or not (fence.main_tool_owner or fence.main_view):
+    if (
+        not questions
+        or fence.contract_version != 1
+        or not (fence.main_tool_owner or fence.main_view)
+    ):
         return {}
     async with open_run_session(fence) as db:
         try:

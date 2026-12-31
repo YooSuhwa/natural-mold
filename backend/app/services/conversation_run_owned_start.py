@@ -148,6 +148,7 @@ async def prepare_owned_start(
         from app.authz.execution_mode import available
         from app.models.conversation_run import ConversationRun
         from app.models.execution_contract import Participant
+        from app.services.moldy_context import pin_unasked_run
 
         async with _tenant_session(cfg.org_context) as session:
             version = await session.scalar(
@@ -173,6 +174,9 @@ async def prepare_owned_start(
                     )
                 if not decision.allowed:
                     raise ExecutionPermissionChanged("Execution permission changed")
+            elif cfg.run_path == "chat" and cfg.org_context:
+                await pin_unasked_run(session, cfg.org_context, run_id)
+                await session.commit()
     conversation = WorkerConversationTarget(conversation_id, cfg.org_context)
     if cfg.room_text_only:
         if attachment_ids or moldy_source not in {"chat", "start", "resume"}:

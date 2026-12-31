@@ -17,11 +17,14 @@ from langchain_core.tools import BaseTool
 from sqlalchemy import select
 
 from app.agent_runtime.mcp_tool_loader import (
+    built_substitutes,
+    builtin_substitute_configs,
     connection_requirement,
     free_substitutes,
     substitute_configs,
 )
 from app.agent_runtime.memory_paths import memory_access
+from app.agent_runtime.moldy_refused_calls import NO_SCRIPT, shown_only
 from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 from app.agent_runtime.runtime import memory_context
 from app.agent_runtime.runtime.connection_guard import (
@@ -30,7 +33,11 @@ from app.agent_runtime.runtime.connection_guard import (
     with_connection_guard,
 )
 from app.agent_runtime.runtime.gateway_chat import limits_for
-from app.agent_runtime.runtime.goal_run import GoalRunMiddleware, readable_goal_tool_configs
+from app.agent_runtime.runtime.goal_run import (
+    GOAL_READ_BUILTINS,
+    GoalRunMiddleware,
+    readable_goal_tool_configs,
+)
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_catalog import middleware_catalog
 from app.agent_runtime.runtime.model_refusal import (
@@ -116,16 +123,18 @@ async def prepare_runtime_components_impl(
 ) -> RuntimeComponents:
     """Build standard or trigger components before Deep Agents graph creation."""
     assert_pre_marker("prepare_runtime_components_impl")
-    cfg.agent_skills = [] if cfg.goal_followup else skills_on(cfg.tool_risk, cfg.agent_skills)
+    cfg.agent_skills = skills_on(cfg.tool_risk, cfg.agent_skills)
     from app.skills.intake.evidence import guard_runtime
 
     if cfg.agent_skills:
         async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
             await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills)
 
-    from app.chat_recovery.fence import current_run_fence
+    from app.chat_recovery.fence import current_main_view, current_run_fence
+    from app.marketplace.skill_execution_profiles import SkillReader
 
     fence = current_run_fence()
+    viewer = current_main_view()
     planned = bool(
         fence
         and fence.contract_version == 1
@@ -134,12 +143,15 @@ async def prepare_runtime_components_impl(
         and cfg.room_execution is None
         and not cfg.usage_root_agent_id
     )
+    skill_reader = (
+        SkillReader(cfg.org_context) if cfg.unplanned_skills else fence if planned else None
+    )
     withheld_skills = False
-    if planned and fence and cfg.agent_skills:
+    if skill_reader and cfg.agent_skills:
         from app.marketplace.skill_execution_profiles import checked_mounts
 
         async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-            checked = await checked_mounts(cfg, fence, runtime_db)
+            checked = await checked_mounts(cfg, skill_reader, runtime_db)
             withheld_skills = len(checked) < len(cfg.agent_skills)
             cfg.agent_skills = checked
     last_mark = bindings.perf_counter()
@@ -191,8 +203,6 @@ async def prepare_runtime_components_impl(
         tenant_id=str(cfg.org_context.tenant_id),
         evaluation=cfg.provider == "evaluation",
     )
-    if cfg.goal_followup:
-        runtime_tool_configs = readable_goal_tool_configs(runtime_tool_configs)
     for tool_config in runtime_tool_configs:
         if tool_config.get("mcp_server_url"):
             mcp_configs.append(tool_config)
@@ -200,7 +210,7 @@ async def prepare_runtime_components_impl(
         tool = bindings.create_tool_for_runtime(tool_config)
         if tool is not None:
             langchain_tools.append(tool)
-            if cfg.goal_followup:
+            if readable_goal_tool_configs([tool_config]):
                 goal_read_tools.append(tool)
 
     mode = (
@@ -212,34 +222,38 @@ async def prepare_runtime_components_impl(
         if mode == "interrupt"
         else []
     )
-    if substitutes:
+    own_substitutes = (
+        builtin_substitute_configs(cfg.connection_skipped, company=cfg.tool_risk)
+        if mode == "interrupt"
+        else []
+    )
+    held: list[BaseTool] = []
+    if substitutes or own_substitutes:
         installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
         if installed:
             mcp_configs.extend(substitutes)
-    held: list[BaseTool] = []
+            held.extend(built_substitutes(own_substitutes, bindings.create_tool_for_runtime))
     for tool in await bindings.build_mcp_tools(mcp_configs):
         (held if connection_requirement(tool) is not None else langchain_tools).append(tool)
     before_builtin_helpers = len(langchain_tools)
     if (
-        fence
-        and (main_agent := fence.main_tool_owner or fence.main_view) is not None
-        and fence.contract_version == 1
+        viewer
+        and (main_agent := viewer.main_tool_owner or viewer.main_view) is not None
         and include_agent_memory_file
         and not is_trigger_mode
         and cfg.run_path == "chat"
         and not cfg.independent_job
-        and not cfg.goal_followup
         and not cfg.room_execution
         and not cfg.usage_root_agent_id
         and cfg.agent_id == str(main_agent)
-        and cfg.user_id == str(fence.tenant.user_id)
-        and fence.matches_thread(cfg, run_id)
+        and cfg.user_id == str(viewer.tenant.user_id)
+        and viewer.matches_thread(cfg, run_id)
     ):
         from app.agent_runtime import moldy_draft_tool, moldy_proposals
         from app.agent_runtime.moldy_platform import NAME, PROMPT, bound_reader
         from app.agent_runtime.prepared_run_tool_inputs import append_main_tools
 
-        if reader := bound_reader(fence):
+        if reader := bound_reader(viewer):
             available = append_main_tools(
                 langchain_tools,
                 reader,
@@ -247,6 +261,7 @@ async def prepare_runtime_components_impl(
                 cfg.tool_risk,
                 main_proposals=True,
                 main_draft=True,
+                usable=viewer.contract_version == 1 and not cfg.goal_followup,
             )
             if any(origin.name == NAME for origin in available):
                 system_prompt += "\n\n" + PROMPT
@@ -257,8 +272,11 @@ async def prepare_runtime_components_impl(
     bindings.append_temporal_tools(langchain_tools)
     bindings.append_e2e_scripted_search_tool(langchain_tools)
     bindings.append_e2e_ui_data_demo_tool(langchain_tools)
-    if cfg.goal_followup:
-        goal_read_tools.extend(langchain_tools[before_builtin_helpers:])
+    goal_read_tools += [
+        tool
+        for tool in langchain_tools[before_builtin_helpers:]
+        if f"builtin:{tool.name}" in GOAL_READ_BUILTINS
+    ]
 
     memory_write_policy = await bindings.memory_write_policy_for_run(
         cfg,
@@ -385,25 +403,25 @@ async def prepare_runtime_components_impl(
         from app.agent_runtime.runtime_policy import resolve_runtime_policy
         from app.authz.moldy_documents import documents_allowed
 
-        managed = False
+        documents = False
         if (
-            planned
-            and fence
-            and fence.matches_thread(cfg, run_id)
+            viewer
+            and (planned or viewer.main_view is not None and cfg.unplanned_skills)
+            and viewer.matches_thread(cfg, run_id)
             and cfg.runtime_policy == resolve_runtime_policy({"version": 1})
             and cfg.runtime_profile == "standard"
             and not is_trigger_mode
-            and not cfg.goal_followup
-            and not cfg.goal_context
             and cfg.agent_id
-            and cfg.user_id == str(fence.tenant.user_id)
+            and cfg.user_id == str(viewer.tenant.user_id)
         ):
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-                managed = await documents_allowed(
-                    runtime_db, fence.tenant, UUID(cfg.agent_id), cfg.agent_skills
+                documents = await documents_allowed(
+                    runtime_db, viewer.tenant, UUID(cfg.agent_id), cfg.agent_skills
                 )
+        managed = documents and planned and not cfg.goal_followup and not cfg.goal_context
+        scripts_run = not stored_policy or managed
 
-        execute_skills = (not stored_policy or managed) and (
+        execute_skills = (scripts_run or documents) and (
             cfg.room_execution is None or settings.skill_sandbox_enabled
         )
         skill_ctx = await finish_then_cancel(
@@ -415,7 +433,7 @@ async def prepare_runtime_components_impl(
             )
         )
         if (
-            (not stored_policy or managed)
+            scripts_run
             and cfg.room_execution is None
             and not is_trigger_mode
             and cfg.run_path == "chat"
@@ -426,10 +444,10 @@ async def prepare_runtime_components_impl(
         async def check_mounted():
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills, skill_ctx)
-                if planned:
+                if skill_reader:
                     from app.marketplace.skill_execution_profiles import check_mounted_access
 
-                    await check_mounted_access(runtime_db, cfg, fence, skill_ctx)
+                    await check_mounted_access(runtime_db, cfg, skill_reader, skill_ctx)
                     if managed and (
                         not skill_ctx.agent_id
                         or not cfg.agent_skills
@@ -445,7 +463,7 @@ async def prepare_runtime_components_impl(
         evidence_guard = SkillEvidenceGuard(check_mounted)
         middleware.insert(0, evidence_guard)
         skill_ctx.recheck = check_mounted
-        if cfg.user_id and execute_skills and not planned:
+        if cfg.user_id and execute_skills and scripts_run and not planned:
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await bindings.resolve_runtime_credentials(skill_ctx, db=runtime_db, cfg=cfg)
             bindings.add_skill_secrets_to_run(skill_ctx, cfg)
@@ -469,10 +487,13 @@ async def prepare_runtime_components_impl(
             if managed:
                 evidence_guard.executor = executor
                 evidence_guard.owner = fence
+            if not scripts_run:
+                executor = shown_only(executor, NO_SCRIPT)
+            if documents:
                 document_executor = executor
             langchain_tools.append(executor)
             if (
-                planned
+                skill_reader
                 and settings.skill_image_consent
                 and "image-generation" in skill_ctx.descriptors
                 and any(
@@ -483,7 +504,7 @@ async def prepare_runtime_components_impl(
                 from app.skills.execution.skill_images import batch_tool, provider_available
 
                 async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-                    if await provider_available(runtime_db, fence, skill_ctx.agent_id):
+                    if await provider_available(runtime_db, skill_reader, skill_ctx.agent_id):
                         langchain_tools.append(batch_tool(skill_ctx))
             system_prompt += (
                 "\n\n## 스킬 사용 규칙\n"
@@ -618,13 +639,14 @@ async def prepare_runtime_components_impl(
             from app.team.live import TeamModelMiddleware
 
             middleware.append(TeamModelMiddleware())
+    langchain_tools.sort(key=lambda tool: tool.name)
     if include_agent_memory_file:
         manifest = await pinned_tool_manifest(
             cfg,
             run_id,
             partial(
                 build_tool_manifest_prompt,
-                runtime_tool_configs,
+                [*runtime_tool_configs, *own_substitutes],
                 langchain_tools,
                 tool_risk=cfg.tool_risk,
                 model=model,

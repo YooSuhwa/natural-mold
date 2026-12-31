@@ -19,6 +19,7 @@ from langchain_core.tools import BaseTool
 from app.agent_runtime.archive_summarization import chat_archive_build
 from app.agent_runtime.chat_steer_middleware import root_steer_middleware
 from app.agent_runtime.message_utils import RuntimeMessage
+from app.agent_runtime.moldy_budget import is_main
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.omitted_media import OmittedMediaMiddleware
 from app.agent_runtime.run_secrets import add_run_secrets, collect_secret_values
@@ -460,6 +461,7 @@ async def _prepare_agent(
         )
     if isinstance(saver, ProtectedCheckpointSaver):
         saver.bind_graph(agent, memory_sources=components.memory_sources)
+    if isinstance(saver, ProtectedCheckpointSaver) or is_main(components.tools):
         agent = agent.bind(durability="sync")
     timings["build_agent_ms"] = int((time.perf_counter() - build_started) * 1000)
     last_mark = time.perf_counter()

@@ -405,22 +405,25 @@ class PreparedRunResolver:
             )
         from app.agent_runtime.basic_tools import basic_tools_scope
         from app.services.moldy_platform import authorized_source, read
+        from app.services.tool_request_plan import MAIN_VIEW
 
         meta = run.metadata_json or {}
-        notice = meta.get("moldy_main_view_v1") is True
-        main_shown = notice or meta.get("moldy_main_tools_v1") is True
+        view = meta.get(MAIN_VIEW) is True
+        main_shown = view or meta.get("moldy_main_tools_v1") is True
+        asked = run.execution_contract_version == 1 and not cfg.goal_followup
         with basic_tools_scope(run.metadata_json):
             prepared = build_preparation_inputs(
                 PreparedRunSources(
                     main_draft=main_shown,
                     main_proposals=main_shown,
                     main_tools=main_shown,
+                    main_usable=asked,
                     main_read=read
                     if (
-                        (notice or meta.get("moldy_platform_read") and authorized_source(run))
+                        (view or meta.get("moldy_platform_read") and authorized_source(run))
                         and run.run_source == "CHAT"
-                        and run.execution_contract_version == 1
-                        and not (trigger or room or cfg.independent_job or cfg.goal_followup)
+                        and (asked or view)
+                        and not (trigger or room or cfg.independent_job)
                         and any(
                             item.id == run.agent_id and item.is_moldy_managed
                             for item in executable.agents

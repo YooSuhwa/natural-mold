@@ -1,3 +1,4 @@
+import re
 from typing import Any
 
 import pytest
@@ -11,7 +12,9 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.prebuilt.tool_node import ToolCallRequest
 
 from app.agent_runtime.lease_middleware_policy import unsupported_middleware
+from app.agent_runtime.moldy_refused_calls import GOAL_TURN
 from app.agent_runtime.runtime.goal_run import (
+    GOAL_READ_BUILTINS,
     GoalRunMiddleware,
     goal_setup_allowed,
     readable_goal_tool_configs,
@@ -27,6 +30,12 @@ def test_only_safe_sources_can_be_initialized_for_an_automatic_run() -> None:
         {"definition_key": "email_send", "name": "read_file"},
     ]
     assert readable_goal_tool_configs(configs) == [configs[0]]
+
+
+def test_a_refused_call_is_told_which_tools_are_left() -> None:
+    told = set(re.findall("[a-z]+_[a-z_]+", GOAL_TURN)) - {"goal_followup_tool_restricted"}
+    usable = {key.removeprefix("builtin:") for key in GOAL_READ_BUILTINS}
+    assert told == {name for name in usable if not name.startswith("e2e_")}
     assert goal_setup_allowed("standard", [{"type": "pii"}, {"type": "human_in_the_loop"}])
     for kind in ("shell_tool", "anthropic_bash_tool", "llm_tool_emulator", "unreviewed_plugin"):
         assert not goal_setup_allowed("standard", [{"type": kind}])
@@ -146,8 +155,5 @@ async def test_graph_refuses_delegation_and_external_effects_even_when_model_emi
     result = await graph.ainvoke({"messages": [HumanMessage(content="go")]})
     replies = kit.tool_messages(result)
     assert effects == [] and admission.calls == []
-    assert replies == {
-        "effect": "Tool call denied: goal_followup_tool_restricted",
-        "child-call": "Tool call denied: goal_followup_tool_restricted",
-    }
+    assert replies == {"effect": GOAL_TURN, "child-call": GOAL_TURN}
     assert "goal v2" not in [m.content for m in result["messages"]]

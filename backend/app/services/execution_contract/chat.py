@@ -15,6 +15,7 @@ from app.authz.execution_mode import bind_org, enroll_new_chat, require_enabled
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import live_proof
 from app.config import settings
+from app.conversation_runs.automatic import INBOX_SOURCE_KEY
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -180,7 +181,7 @@ async def enqueue(
     if result.created:
         from app.services.tool_request_plan import pin_tools
 
-        await pin_tools(db, result.request)
+        await pin_tools(db, result.request, conversation_id=conv.id if returning else None)
     item.execution_request_id = result.request_id
     await db.flush()
 
@@ -292,7 +293,8 @@ async def bind_chat(db: AsyncSession, run: ConversationRun, ctx: OrgContext) -> 
     if result.created:
         from app.services.tool_request_plan import pin_tools
 
-        await pin_tools(db, result.request)
+        by_itself = INBOX_SOURCE_KEY in metadata
+        await pin_tools(db, result.request, conversation_id=conv.id if by_itself else None)
     await bind_participant(db, result.request_id, run)
 
 

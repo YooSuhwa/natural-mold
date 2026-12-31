@@ -387,16 +387,22 @@ async def auth_error_result(
 
 
 _SUBSTITUTE_REASONS = {"missing": "auth_needed", "expired": "expired"}
+_CARDLESS = {"transient": "temporarily_unavailable", "owner_repair": "owner_reconnect_required"}
 
 
 def substitute_result(requirement: dict[str, Any], tool_name: str) -> tuple[str, dict[str, Any]]:
     """The auth error result of a connection substitute's call (3-4): the ``mcp_auth_error``
     artifact asks for the left-out server's requirement (its reason and connect kind, as an
-    optional item), the call never reached a server and nothing is written."""
+    optional item), the call never reached a server and nothing is written. One the runner
+    cannot fix is only told to the model."""
 
     resource = requirement.get("resource") or {}
     connect = requirement.get("connect") or {}
     reason = str(requirement.get("reason") or "missing")
+    if code := _CARDLESS.get(reason):
+        from app.agent_runtime.runtime.connection_guard_items import DETAILS
+
+        return f"[Connection Guard] {tool_name}: {code}: {DETAILS[code]}", {}
     item: dict[str, Any] = {
         "resource_type": resource.get("type") or "mcp_server",
         "resource_id": resource.get("id"),
@@ -429,7 +435,8 @@ def substitute_result(requirement: dict[str, Any], tool_name: str) -> tuple[str,
     }
     content = (
         f"[MCP Auth Error] {tool_name}: auth_required: the connection this tool needs is not "
-        "set up for this run"
+        "set up for this run. Only the main agent can ask the user for it. A subagent must not try "
+        "again: it reports that the main agent has to call this tool itself"
     )
     return content, {ARTIFACT_KEY: payload}
 

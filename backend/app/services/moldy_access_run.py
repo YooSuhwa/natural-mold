@@ -222,6 +222,42 @@ async def guard_resume(
             return
 
 
+async def continued(db: AsyncSession, run: ConversationRun) -> Ceiling | None:
+    """What a run that no question started may do at most; ``None`` when nothing was asked yet.
+
+    An instruction keeps the access of the run it was written to. The others keep that of the
+    last question, which the notice of a result is not.
+    """
+    from app.models.conversation_run_input import ConversationRunInput
+    from app.models.conversation_run_steer import ConversationRunSteer
+
+    before = await db.scalar(
+        select(ConversationRun)
+        .join(ConversationRunSteer, ConversationRunSteer.run_id == ConversationRun.id)
+        .join(ConversationRunInput, ConversationRunInput.id == ConversationRunSteer.queued_input_id)
+        .where(ConversationRunInput.run_id.in_((run.id, run.parent_run_id)))
+    )
+    if before is None or ceiling(before).preference is None:
+        before = await db.scalar(
+            select(ConversationRun)
+            .where(
+                ConversationRun.conversation_id == run.conversation_id,
+                ConversationRun.execution_contract_version.is_not(None),
+                ConversationRun.metadata_json["moldy_result_notice"].as_string().is_(None),
+            )
+            .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
+            .limit(1)
+        )
+    if before is None:
+        return None
+    bound = ceiling(before)
+    return Ceiling(
+        preference=bound.preference,
+        epoch=bound.epoch,
+        mode="read_only" if bound.mode == "read_only" else "standard",
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Live:
     mode: Mode

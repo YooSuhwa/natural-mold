@@ -3,7 +3,12 @@ from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
 from app.approvals.moldy_access import observe, reviewed_read
-from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
+from app.chat_recovery.fence import (
+    current_main_view,
+    current_run_fence,
+    lock_run_fence,
+    open_run_session,
+)
 
 READ_ONLY = '{"code":"ACCESS_READ_ONLY","executed":false}'
 READ_RULE = (
@@ -15,11 +20,13 @@ READ_RULE = (
 
 
 async def read_only() -> bool:
-    fence = current_run_fence()
-    if not fence or not fence.main_access:
+    view = current_main_view()
+    if not view or not view.main_access:
         return False
-    from app.chat_recovery.fence import main_read_only
+    from app.chat_recovery.fence import main_read_only, view_read_only
 
+    if (fence := current_run_fence()) is None or fence.contract_version is None:
+        return await view_read_only(view)
     async with open_run_session(fence) as db:
         run = await lock_run_fence(db, fence)
         return await main_read_only(db, fence, run)
@@ -44,8 +51,8 @@ def limit_model(request: ModelRequest) -> ModelRequest:
 
 
 async def denial(request: ToolCallRequest) -> ToolMessage | None:
-    fence = current_run_fence()
-    if not fence or not fence.main_access:
+    view = current_main_view()
+    if not view or not view.main_access:
         return None
     tool = request.tool
     call = request.tool_call

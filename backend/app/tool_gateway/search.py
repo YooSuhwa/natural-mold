@@ -116,12 +116,12 @@ class FoundToolMiddleware(AgentMiddleware):
 
 
 class VisibleToolSearchMiddleware(ToolSearchMiddleware[Any, Any]):
-    """Keep pinned and recent tools in the model's list, still within reach of ``call_tool``."""
+    """Keep pinned tools in the model's list, still within reach of ``call_tool``."""
 
     def prepare_request(
         self, request: ModelRequest[Any], catalog: Mapping[str, BaseTool]
     ) -> ModelRequest[Any]:
-        hidden = ToolCatalog(tuple(catalog.values())).hidden(request.state)
+        hidden = ToolCatalog(tuple(catalog.values())).unpinned
         return super().prepare_request(request, {n: t for n, t in catalog.items() if n in hidden})
 
     async def awrap_tool_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:

@@ -167,11 +167,12 @@ async def materialize_prepared_lease(
             *inputs.tool_origins,
             *(ToolOrigin(item.tool_name, "mcp", item.descriptor_id) for item in mcp.tools),
         ]
+        listed = sorted(tools, key=lambda tool: tool.name)
         root_model = models[ROOT_PATH][0]
         if pin_tool_manifest:
             tool_manifest = build_tool_manifest_prompt(
                 lease_tool_configs(inputs.mcp_configs, inputs.tool_origins),
-                tools,
+                listed,
                 model=root_model,
                 tool_risk=inputs.guardrails.tool_risk if inputs.guardrails is not None else None,
             )
@@ -200,7 +201,7 @@ async def materialize_prepared_lease(
         root_common = {
             **common,
             "model": root_model,
-            "tools": tools,
+            "tools": listed,
             "system_prompt": system_prompt,
             "catalog": catalog,
             "memory": inputs.memory,

@@ -190,13 +190,16 @@ async def bind_authorized_runtime(
     allowed: list[dict[str, Any]] | None = None
     for raw in descriptors:
         if (raw.get("execution_profile") or {}).get("tool_dependencies"):
-            from app.skills.catalog_bindings import name_bindings, without_blocked
+            from app.skills.catalog_bindings import name_bindings, stand_ins, without_blocked
 
             ctx = plan.subject.context
             if allowed is None:
                 profile = plan.agent.runtime_profile
                 allowed, _ = await without_blocked(db, ctx, profile, tools_config)
             raw["tool_bindings"] = await name_bindings(db, ctx, raw, allowed)
+            if waiting := stand_ins(skipped, plan.mcp_tool_links):
+                found = await name_bindings(db, ctx, raw, [*allowed, *waiting])
+                raw["tool_bindings"] = {**found, **raw["tool_bindings"]}
         if raw.get("id") in proofs:
             raw["inspection"] = proofs[raw["id"]]
             if pin := definitions.get(raw["id"]):

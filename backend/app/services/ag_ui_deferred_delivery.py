@@ -211,7 +211,6 @@ async def _prepare(
     )
     if conversation.source not in DEDICATED_CHAT_SOURCES and not ends:
         await require_agent_ready(db, context, row.agent_id)
-    restricted = bool((run.metadata_json or {}).get("goal_followup_input_id"))
     cancels = (
         run.source == "resume"
         and isinstance(answers, dict)
@@ -233,7 +232,6 @@ async def _prepare(
             checkpoint_id=checkpoint_id,
             contract_chat=run.execution_contract_version == 1,
             routed_model_id=await routed_model_id(db, run.id),
-            include_subagents=not restricted,
             connection_mode="collect" if cancels else "raise",
             run_path=await origin_run_path(db, run) if run.source == "resume" else "chat",
         )

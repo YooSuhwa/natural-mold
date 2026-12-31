@@ -118,17 +118,13 @@ async def test_400_tools_show_a_small_first_request_and_approve_the_real_name(de
         Command(resume={"decisions": [{"type": decision}]}), config, durability="sync"
     )
     assert ran == ([NAME] if decision == "approve" else [])
+    assert len(offered) == 3 and all(set(names) == first for names in offered)
 
 
-async def test_recent_tools_are_visible_and_disabled_search_keeps_every_tool(monkeypatch):
+async def test_disabled_search_keeps_every_tool(monkeypatch):
     from app.agent_runtime.middleware_registry import with_tool_search
-    from app.tool_gateway.catalog import ToolCatalog
 
     tools = [_entry(f"entry_{i}", []) for i in range(10)]
-    messages = [
-        ToolMessage("완료", name=tool.name, tool_call_id=str(i)) for i, tool in enumerate(tools)
-    ]
-    assert ToolCatalog(tools).hidden({"messages": messages}) == {t.name for t in tools[:-5]}
     large = SimpleNamespace(profile={"max_input_tokens": 200_000})
     small = SimpleNamespace(profile={"max_input_tokens": 1_000})
     assert not with_tool_search(large, tools, [])
@@ -154,8 +150,7 @@ async def test_exact_limit_and_provider_metadata_keep_the_registered_tools_separ
     assert catalog is not None
     assert provider.metadata and provider.metadata["server_name"] == "calendar"
     assert provider.metadata["search_text"] == "일정에 초대합니다."
-    failed = ToolMessage("실패", tool_call_id="1", name=provider.name, status="error")
-    assert catalog.hidden({"messages": [failed]}) == {"calendar_invite"}
+    assert catalog.unpinned == {"calendar_invite"}
 
 
 @pytest.mark.parametrize("profile", [{"max_input_tokens": 200_000}, None], ids=["large", "unknown"])
@@ -172,7 +167,7 @@ async def test_search_starts_above_ten_thousand_tokens_for_a_large_or_unknown_co
     estimate.return_value = 10_001
     selected = catalog.selected_catalog(model, tools)
     assert selected is not None
-    assert selected.hidden({"messages": []}) == {"lookup"}
+    assert selected.unpinned == {"lookup"}
 
 
 async def test_runtime_builder_preserves_dispatch_until_an_explicit_approval(monkeypatch):

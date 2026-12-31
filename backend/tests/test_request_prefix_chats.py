@@ -64,6 +64,11 @@ MEMORIES = {
 }
 
 
+def _working_runs() -> list[asyncio.Task[Any]]:
+    """A run looks for the next one after it has ended, and still reads the database then."""
+    return [task for task in asyncio.all_tasks() if task.get_name().startswith("conversation-run-")]
+
+
 @pytest.fixture
 async def chat(
     client: AsyncClient,
@@ -79,6 +84,9 @@ async def chat(
             await _save(db, memory)
         await db.commit()
         yield opened
+        async with asyncio.timeout(30):
+            while tasks := _working_runs():
+                await asyncio.wait(tasks)
 
 
 def _recalls(request: Request) -> list[str]:
@@ -393,6 +401,29 @@ async def test_a_helper_reads_none_of_the_texts_of_the_chat(chat: ClaudeChat) ->
     assert len(_recalls(mine[-1])) == 3 and len(kept_thinking(mine[-1])) == 5
 
 
+@pytest.mark.parametrize("ordinary", ["regenerate", "resume"])
+async def test_a_chat_with_a_helper_that_leaves_its_prepared_runs(
+    chat: ClaudeChat, ordinary: str
+) -> None:
+    """Only prepared runs have the team tools. No request takes thinking to other tools."""
+    await chat.add_helper()
+    if ordinary == "resume":
+        await chat.ask_before("current_datetime")
+    await chat.ask(SALES)
+    if ordinary == "resume":
+        await chat.resume({"type": "approve"})
+        await chat.ask_before()
+    else:
+        await chat.regenerate(SALES)
+    await chat.ask(COST)
+    await chat.ask(RATE)
+
+    paths = [(run.source, run.llm_path) for run in await chat.runs()]
+    assert paths == [("chat", "lease"), (ordinary, "ordinary"), *[("chat", "lease")] * 2]
+    assert not misfit_thinking(chat.requests)
+    assert kept_thinking(chat.requests[-1])
+
+
 async def test_a_chat_that_no_longer_sends_its_first_pictures(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -568,8 +599,7 @@ async def _goal_given_up() -> int:
 async def test_a_goal_that_was_edited(
     chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, protection: DetectionAction | None
 ) -> None:
-    """The runs that continue the goal still have fewer tools and another system text. A chat
-    that checks personal data has no such runs."""
+    """A chat that checks personal data has no runs that continue the goal."""
     set_company_default(monkeypatch, "chat.goals", True)
     if protection:
         await chat.protect(protection)
@@ -580,10 +610,8 @@ async def test_a_goal_that_was_edited(
     await chat.ask(COST)
     await _goal_given_up()
 
-    assert not misfit_thinking(chat.requests)
-    asked = [texts(request) for request in chat.requests]
-    assert all(after[: len(before)] == before for before, after in pairwise(asked))
-    said = asked[-1]
+    _changed_from(chat)
+    said = texts(chat.requests[-1])
     goals = [at for at, text in enumerate(said) if text.startswith('{"goal"')]
     assert ["두 쪽으로" in said[at] for at in goals] == [False, True]
     assert goals[0] < said.index(SALES) < goals[1] < said.index(COST)

@@ -37,20 +37,20 @@ async def own_thread(db: AsyncSession, thread_id: str, ctx: TenantScoped) -> Thr
     """The reader of a thread whose company and owner ``ctx`` was checked against."""
     from app.agent_runtime.checkpointer import committed_thread
     from app.authz.moldy_lineage import predecessors
-    from app.chat_recovery.fence import current_run_fence
+    from app.chat_recovery.fence import current_main_view
 
-    fence = current_run_fence()
-    if not _reading.get() or fence is None or active_lease_run() != str(fence.run_id):
+    view = current_main_view()
+    if not _reading.get() or view is None or active_lease_run() != str(view.run_id):
         return None
-    owner = fence.tenant
+    owner = view.tenant
     if (getattr(ctx, "org_id", None), ctx.tenant_id, ctx.user_id) != (
         owner.org_id,
         owner.tenant_id,
         owner.user_id,
     ):
         return None
-    if UUID(thread_id) != fence.conversation_id:
-        earlier = await db.scalars(predecessors(owner, fence.conversation_id))
+    if UUID(thread_id) != view.conversation_id:
+        earlier = await db.scalars(predecessors(owner, view.conversation_id))
         if UUID(thread_id) not in {main.execution_conversation_id for main in earlier}:
             return None
     return committed_thread(thread_id)

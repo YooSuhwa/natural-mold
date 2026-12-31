@@ -296,6 +296,14 @@ async def claim_next_input(
         from app.services.conversation_goal_worker import INPUT_KEY
 
         run.metadata_json = {**(run.metadata_json or {}), INPUT_KEY: str(queued.id)}
+    if (
+        queued.source != "chat"
+        and run.execution_contract_version is None
+        and not isinstance(context, RoomExecutionContext)
+    ):
+        from app.services.tool_request_plan import continue_request
+
+        await continue_request(db, queued, run, context)
     queued.run_id = run.id
     queued.status = "claimed"
     queued.claimed_at = utc_now_naive()

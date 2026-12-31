@@ -25,7 +25,11 @@ from app.agent_runtime.streaming import StreamErrorRecord
 from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import persist_completed_outputs, settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
-from app.chat_recovery.fence import ExecutionAuthorityUnavailable, ExecutionPermissionChanged
+from app.chat_recovery.fence import (
+    ExecutionAuthorityUnavailable,
+    ExecutionPermissionChanged,
+    main_view_scope,
+)
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.history_ids import historical_input_scope, saved_history_scope
 from app.conversation_runs.commands import is_legacy
@@ -75,6 +79,7 @@ from app.services.room_work_budget import RoomBudgetExceeded
 from app.services.run_feature_settings import PROMPT_CACHE, configure_run_steering, run_feature
 from app.services.stream_attempt_owner import stream_attempt_owner
 from app.services.tool_connection_wait_open import record_checkpoint_wait
+from app.services.tool_request_plan import UNPLANNED
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -192,12 +197,14 @@ async def _run_conversation(
         )
         protected = protect_chat_observability(cfg, source=moldy_source)
         run, started = start.run, start.started
-        if started and run is not None and run.owner_generation > 0:
+        if started and run is not None:
             from app.agent_runtime.basic_tools import basic_tools_scope
 
             owner_context.enter_context(basic_tools_scope(run.metadata_json))
+            owner_context.enter_context(main_view_scope(run, cfg))
+        if started and run is not None and run.owner_generation > 0:
             fence = fence_for_run(run)
-            if fence.contract_version is not None:
+            if fence.contract_version is not None or fence.main_view is not None:
                 fence = fence.with_config(cfg)
             owner_context.enter_context(run_fence_scope(fence))
             if fence.main_tool_owner is not None or fence.main_view is not None:
@@ -285,6 +292,7 @@ async def _run_conversation(
             output_dir=prepared_start.lease_output_dir(start),
         )
         configure_run_steering(run, cfg)
+        cfg.unplanned_skills = (run.metadata_json or {}).get("skill_policy_mode") == UNPLANNED
         cache_enabled = run_feature(run, PROMPT_CACHE)
         with (
             conversation_prompt_cache(

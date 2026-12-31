@@ -176,13 +176,15 @@ def draft_context(thread_id: str, messages):
     return chat(thread_id, messages)
 
 
-def reference_tools(skills: list[dict] | None):
+def reference_tools(skills: list[dict] | None, *, checked: bool = False):
     from app.chat_recovery.fence import current_run_fence
     from app.services.document_studio import publish
     from app.services.document_studio.chat_draft import composer
 
     fence = current_run_fence()
-    planned = bool(fence and fence.contract_version == 1 and fence.skill_policy_mode == "enforce")
+    planned = checked or bool(
+        fence and fence.contract_version == 1 and fence.skill_policy_mode == "enforce"
+    )
     entries = [s for s in skills or [] if isinstance(s, dict)]
     allowed = {
         slug

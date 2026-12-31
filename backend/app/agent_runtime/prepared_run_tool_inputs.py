@@ -71,9 +71,12 @@ def append_main_tools(
     *,
     main_proposals: bool = False,
     main_draft: bool = False,
+    usable: bool = True,
 ) -> list[ToolOrigin]:
-    """Use the same reviewed tools for prepared and document-capable main runs."""
+    """Use the same reviewed tools for prepared and document-capable main runs. A run that they
+    are not ``usable`` for is only told of them."""
     from app.agent_runtime import moldy_platform
+    from app.agent_runtime.moldy_refused_calls import shown_only
 
     origins: list[ToolOrigin] = []
     if main_tools:
@@ -83,7 +86,7 @@ def append_main_tools(
                 continue
             if company_policy and public_tool.name in blocked_names(company_policy, [public_tool]):
                 continue
-            tools.append(public_tool)
+            tools.append(public_tool if usable else shown_only(public_tool))
             origins.append(ToolOrigin(public_tool.name, "builtin", key))
     private_tools: list[BaseTool] = [moldy_platform.tool(main_read)]
     if main_tools:
@@ -99,7 +102,7 @@ def append_main_tools(
             raise unsupported("moldy_main")
         if company_policy and private.name in blocked_names(company_policy, [private]):
             continue
-        tools.append(private)
+        tools.append(private if usable else shown_only(private))
         origins.append(
             ToolOrigin(
                 private.name,
@@ -129,6 +132,7 @@ def prepared_tool_set(
     main_tools: bool = False,
     main_proposals: bool = False,
     main_draft: bool = False,
+    main_usable: bool = True,
     company_policy: ToolRiskPolicy | None = None,
     memory_tools: Sequence[BaseTool] = (),
     schedule_stop_tool: BaseTool | None = None,
@@ -205,6 +209,7 @@ def prepared_tool_set(
                 company_policy,
                 main_proposals=main_proposals,
                 main_draft=main_draft,
+                usable=main_usable,
             )
         )
     if references is not None:
