@@ -59,6 +59,7 @@ from tests.skill_intake.test_workflow import ROOT, run_job, safe
 from tests.test_chat_steer_branch import _rollover
 from tests.test_conversation_reference import _conversation
 from tests.test_conversations_router import completed_local_run as completed_local_run
+from tests.test_moldy_main_skills import skill_file
 from tests.test_request_prefix_chats import (
     COST,
     RATE,
@@ -581,19 +582,21 @@ async def test_a_skill_taken_away_during_a_run_nobody_asked_for(
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
     await _install_skill(chat, monkeypatch)
     await chat.ask(SALES)
+    path = skill_file(chat.requests[0], "budget")
+    await _read_file(chat, COST, path)
+    assert "Make a table" in _results(chat.requests[-1])["toolu_first"]
 
     async def take_away() -> None:
         async with TestSession() as db:
             await db.execute(delete(AgentSkillLink))
             await db.commit()
 
-    path = f"/runtime/{chat.id}/skills/budget/SKILL.md"
     chat.wire.script = [[THINKING, tool_use("read_file", {"file_path": path}, "toolu_read")]]
     chat.wire.meanwhile[len(chat.requests)] = take_away
     with pytest.raises(AssertionError, match="stream_error"):
         await _start_by_itself(chat, "conversation_message")
 
-    assert "Make a table" not in str(chat.requests[-1]["messages"])
+    assert "toolu_read" not in str(chat.requests[-1]["messages"])
 
 
 @pytest.mark.parametrize("agent", ["skill", "text_skill"])
@@ -643,7 +646,8 @@ async def test_a_run_nobody_asked_for_reads_no_skill_the_question_could_not(
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
     monkeypatch.setattr(queue_result_access, "readable_job_conversations", _every_job)
     await _install_skill(chat, monkeypatch, kind="text")
-    path = f"/runtime/{chat.id}/skills/budget/SKILL.md"
+    path = await _path_of_the_text_skill(chat, monkeypatch)
+    monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
     reads = [THINKING, tool_use("read_file", {"file_path": path}, "toolu_read")]
     chat.wire.script = [[text("먼저 정리했습니다.")], reads, [text("찾지 못했습니다.")]]
     if source == "goal":
@@ -654,9 +658,47 @@ async def test_a_run_nobody_asked_for_reads_no_skill_the_question_could_not(
         await chat.ask(SALES)
         await _start_by_itself(chat, source)
 
-    assert "일부 스킬의 설치 여부" in str(chat.requests[0]["system"])
-    assert "Make a table" not in _results(chat.requests[2])["toolu_read"]
-    _changed_from(chat)
+    asked, _, answered = chat.requests[4:7]
+    assert "일부 스킬의 설치 여부" in str(asked["system"])
+    assert "Make a table" not in _results(answered)["toolu_read"]
+    _changed_from(chat, 4)
+
+
+@pytest.mark.parametrize("asked", [["legacy"], ["legacy", "enforce"]])
+async def test_the_stricter_setting_decides_for_a_run_nobody_asked_for(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, asked: list[str]
+) -> None:
+    """The setting was changed after the last question, in either direction."""
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    await _install_skill(chat, monkeypatch, kind="text")
+    path = await _path_of_the_text_skill(chat, monkeypatch)
+    if "enforce" in asked:
+        monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
+        await chat.ask(SALES)
+    now = "legacy" if "enforce" in asked else "enforce"
+    monkeypatch.setattr(settings, "skill_policy_mode", now)
+    reads = [THINKING, tool_use("read_file", {"file_path": path}, "toolu_read")]
+    chat.wire.script = [reads, [text("찾지 못했습니다.")]]
+    await _start_by_itself(chat, "conversation_message")
+
+    assert "일부 스킬의 설치 여부" in str(chat.requests[-1]["system"])
+    assert "Make a table" not in _results(chat.requests[-1])["toolu_read"]
+
+
+async def _path_of_the_text_skill(chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Where it can be read as long as skills need no check of their own."""
+    monkeypatch.setattr(settings, "skill_policy_mode", "legacy")
+    await chat.ask(COST)
+    path = skill_file(chat.requests[0], "budget")
+    await _read_file(chat, RATE, path)
+    assert "Make a table" in _results(chat.requests[-1])["toolu_first"]
+    return path
+
+
+async def _read_file(chat: ClaudeChat, question: str, path: str) -> None:
+    call = tool_use("read_file", {"file_path": path}, "toolu_first")
+    chat.wire.script = [[THINKING, call], [text("읽었습니다.")]]
+    await chat.ask(question)
 
 
 async def test_a_run_nobody_asked_for_reads_no_skill_of_another_person(

@@ -74,27 +74,27 @@ async def continue_request(
 ) -> None:
     """Pin a run that has no request of its own to what the conversation's last request was
     pinned to, so that the model is sent the same tools and skills. A conversation without
-    one is judged by today's settings."""
+    one is judged by today's settings, and skills are always held to the stricter of the two."""
     from app.models.conversation import Conversation
     from app.models.organization import Tenant
     from app.services.company_execution_settings import skill_mode
     from app.tenancy.limit_usage import company_timezone
 
     last = await _last_request(db, queued.conversation_id)
+    tenant = await db.get_one(Tenant, context.tenant_id)
+    today = skill_mode(tenant, await db.get_one(Conversation, queued.conversation_id))
     if last is None:
-        tenant = await db.get_one(Tenant, context.tenant_id)
-        mode = skill_mode(tenant, await db.get_one(Conversation, queued.conversation_id))
         zone = await calendar_zone(
             db, context.user_id, context.org_id, None, company_timezone(tenant.settings).key
         )
     else:
-        mode, zone = last.get("skill_policy_mode"), _zone(last)
+        zone = _zone(last)
     metadata = {**(run.metadata_json or {}), CONTINUES: True}
     if metadata.get("moldy_platform_read") and any(
         (last or {}).get(key) is True for key in ("moldy_main_tools_v1", MAIN_VIEW)
     ):
         metadata[MAIN_VIEW] = True
-    if mode == "enforce":
+    if "enforce" in (today, (last or {}).get("skill_policy_mode")):
         metadata["skill_policy_mode"] = UNPLANNED
     if zone and settings.basic_tools_v2:
         accepted = utc(queued.created_at).isoformat()
