@@ -11,6 +11,7 @@ import time
 import uuid
 from collections.abc import Sequence
 from contextlib import nullcontext
+from dataclasses import replace
 from typing import Any
 
 from langchain_core.tools import BaseTool
@@ -377,7 +378,7 @@ async def _prepare_agent(
 
         attachments.append(
             AttachmentInputMiddleware(
-                inputs,
+                replace(inputs, working_tools=frozenset()) if unwatched else inputs,
                 context_window=128000 if cfg.provider == "e2e_scripted" else cfg.context_window,
                 text_only_tools=model_gate is not None and model_gate.text_only_model,
             )

@@ -18,8 +18,12 @@ INBOX_STEER_AUTHOR: Final = "moldy_inbox_steer"
 
 STEER_RECEIPTS_CHANNEL: Final = "moldy_run_steer_receipts"
 CHILD_RECEIPTS_CHANNEL: Final = "moldy_child_model_receipts"
+LEFT_OUT_FILES_CHANNEL: Final = "moldy_left_out_files"
+"""The places of files that later requests leave out. A place is ``<message ID>:<file ID>``, with
+no file ID for a lookup result. A lookup that failed is ``unread``. A place without room has the
+input limit of the model then and how many characters stay."""
 PRIVATE_STEER_CHANNELS: Final[frozenset[str]] = frozenset(
-    (STEER_RECEIPTS_CHANNEL, CHILD_RECEIPTS_CHANNEL)
+    (STEER_RECEIPTS_CHANNEL, CHILD_RECEIPTS_CHANNEL, LEFT_OUT_FILES_CHANNEL)
 )
 THINKING_PREFIX: Final = "moldy_thinking_prefix"
 

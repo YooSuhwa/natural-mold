@@ -31,6 +31,7 @@ from langgraph.checkpoint.base import (
 from langgraph.checkpoint.serde.types import ERROR, INTERRUPT, RESUME, TASKS, _DeltaSnapshot
 from langgraph.types import Overwrite
 
+from app.agent_runtime.attachment_contract import MAX_DESCRIPTION_INPUT_CHARS
 from app.approvals.file_changes import ASKS, FILES, FileApprovalStep
 from app.approvals.step_names import APPROVAL_NODE, APPROVAL_NODES, HITL_SLOT
 from app.chat_recovery.fence import current_run_fence
@@ -38,6 +39,7 @@ from app.conversation_gate.child_state import checked_child_receipt, child_names
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_ids import (
     checked_saved_id,
+    checked_saved_reference,
     delegated_input_scope,
     saved_history_scope,
 )
@@ -79,6 +81,7 @@ from app.conversation_gate.tool_repair import repair_write
 from app.conversation_gate.web_content import checked_web_channel
 from app.schemas.conversation_graph_input import (
     CHILD_RECEIPTS_CHANNEL,
+    LEFT_OUT_FILES_CHANNEL,
     STEER_INPUT_MARKER,
     STEER_POSITION,
     STEER_RECEIPTS_CHANNEL,
@@ -158,6 +161,30 @@ def _checked_steer_receipt(value: Any, run_id: str | None) -> dict[str, Any]:
     }
 
 
+def _count(value: Any, end: int) -> bool:
+    return type(value) is int and 0 <= value < end
+
+
+async def _checked_left_out(policy: GatePolicy, value: Any) -> dict[str, str | list[int]]:
+    if type(value) is not dict:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    _bounded(value)
+    checked: dict[str, str | list[int]] = {}
+    for place, why in value.items():
+        _require(type(place) is str)
+        message, colon, file = place.rpartition(":")
+        _require(bool(colon and message) and (not file or _uuid(file) == file))
+        _require(
+            (why == "unread" and not file)
+            or (type(why) is list and len(why) == 2)
+            and _count(why[0], 2**31)
+            and _count(why[1], MAX_DESCRIPTION_INPUT_CHARS)
+        )
+        _require(await checked_saved_reference(policy, message, direction="ingress") == message)
+        checked[place] = why
+    return checked
+
+
 def _uuid(value: Any) -> str:
     try:
         if not isinstance(value, str) or str(UUID(value)) != value:
@@ -185,14 +212,20 @@ def _approval_dispatch_paths(graph: Any, approval_nodes: Collection[str]) -> fro
 
 
 def _previous_run_state(
-    saved: CheckpointTuple, nodes: set[str], *, web_chat: bool, skill_resume: bool = False
+    saved: CheckpointTuple,
+    nodes: set[str],
+    channels: set[str],
+    *,
+    web_chat: bool,
+    skill_resume: bool = False,
 ) -> tuple[Checkpoint, list[PendingWrite]]:
     """The checkpoint without what only the previous run's graph used.
 
     A chat with team members moves between the prepared and the ordinary graph, and each has
     steps the other may not have. So has a scheduled or API run whose conversation goes on as a
     chat. Those are left out, except one that is waiting for a person:
-    it is kept, so a graph without it refuses to start.
+    it is kept, so a graph without it refuses to start. A chat whose files were all removed has
+    no step that reads their places.
     """
     omitted = _TOOL_WORKING_STATE | {
         "memory_contents",
@@ -203,6 +236,8 @@ def _previous_run_state(
     }
     if skill_resume:
         omitted.discard("skill_plans")
+    if LEFT_OUT_FILES_CHANNEL not in channels:
+        omitted.add(LEFT_OUT_FILES_CHANNEL)
     checkpoint = saved.checkpoint.copy()
     retired = {_MEMORY_NODE} - nodes
     left_out = _UNATTENDED_NODES | _TEAM_CHAT_NODES if web_chat else _UNATTENDED_NODES
@@ -554,6 +589,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             safe = await self._messages(value, budget, policy, history=history or snapshot)
         elif key == STEER_RECEIPTS_CHANNEL and policy.surface == "web_chat" and value is not None:
             safe = _checked_steer_receipt(value, self.run_id)
+        elif key == LEFT_OUT_FILES_CHANNEL and policy.surface == "web_chat" and value is not None:
+            safe = await _checked_left_out(policy, value)
         elif key == "__start__" and isinstance(value, dict) and value.keys() == {"messages"}:
             safe = {"messages": await self._messages(value["messages"], budget, policy)}
         elif key == "__start__" and self._nested and isinstance(value, dict):
@@ -716,6 +753,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             checkpoint, pending = _previous_run_state(
                 saved,
                 self._nodes,
+                self._channels,
                 web_chat=self.policy.surface == "web_chat",
                 skill_resume=skill_resume,
             )

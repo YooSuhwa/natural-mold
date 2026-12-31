@@ -4,9 +4,14 @@ import { DocumentStatusNotice } from '../document-status-notice'
 import type { ComponentProps } from 'react'
 import { EvidenceConversation, MessageEvidence } from '../document-evidence'
 
+const withoutSources: Record<string, object> = {
+  'cites-nothing-known': { items: [], unverified_citation: true },
+  'cites-nothing': { items: [], unverified_citation: false },
+}
+
 vi.mock('@/lib/hooks/use-document-status', () => ({
-  useDocumentEvidence: () => ({
-    data: {
+  useDocumentEvidence: (_: string, messageId: string) => ({
+    data: withoutSources[messageId] ?? {
       items: [
         { citation_id: 'old', omitted_reason: 'budget' },
         { citation_id: 'older', omitted_reason: 'budget' },
@@ -46,6 +51,21 @@ it('shows OCR positions next to the authorized source and flags uncertain lines'
   expect(screen.getByText('분량 제한으로 일부 자료가 빠졌어요.')).toBeVisible()
   expect(screen.getByText('사용할 수 없는 자료')).toBeVisible()
   expect(screen.getByRole('link')).toHaveTextContent('공고.docx v1')
+})
+
+it.each([
+  ['cites-nothing-known', '답변에 확인되지 않은 문서 인용이 있어요.'],
+  ['cites-nothing', '이 답변에 기록된 문서 근거가 없어요.'],
+])('tells about an answer without sources: %s', async (messageId, told) => {
+  const user = userEvent.setup()
+  render(
+    <EvidenceConversation.Provider value="thread">
+      <MessageEvidence messageId={messageId} />
+    </EvidenceConversation.Provider>,
+  )
+  await user.click(screen.getByText('답변에 사용한 문서'))
+  const panel = (await screen.findByText(told)).closest('details')
+  expect(panel).toHaveTextContent('답변에 사용한 문서' + told)
 })
 
 function documentStatus(

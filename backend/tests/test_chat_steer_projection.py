@@ -16,7 +16,7 @@ from app.agent_runtime.langgraph_protocol_adapter import (
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_events import to_protocol_wire_event
 from app.routers.conversation_agent_protocol_contracts import AgentCommandParams, UpdateStateRequest
-from app.schemas.conversation_graph_input import PRIVATE_STEER_CHANNELS
+from app.schemas.conversation_graph_input import LEFT_OUT_FILES_CHANNEL, PRIVATE_STEER_CHANNELS
 from app.schemas.conversation_run_input import ConversationRunInputEditRequest
 from app.services.conversation_history_projection import sanitize_checkpoint_payload
 
@@ -105,6 +105,13 @@ def test_public_graph_fields_reserve_only_top_level_receipts(
     ordinary = {"messages": [], "user_data": {channel: "example"}}
     validated = model.model_validate({**extra, field: ordinary})
     assert getattr(validated, field) == ordinary
+
+
+def test_the_places_of_files_that_left_are_private() -> None:
+    state = {LEFT_OUT_FILES_CHANNEL: {"message:file": [130_000, 0]}}
+    assert project_and_redact_protocol_data("values", state) == {}
+    with pytest.raises(ValidationError, match="managed by the runtime"):
+        UpdateStateRequest.model_validate({"values": state})
 
 
 @pytest.mark.parametrize("field", ["response_metadata", "additional_kwargs"])

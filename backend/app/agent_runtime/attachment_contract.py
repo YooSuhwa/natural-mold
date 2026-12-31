@@ -13,6 +13,8 @@ ATTACHMENT_REFS_KEY = "moldy_attachments"
 
 MAX_IMAGES_PER_CALL = 8
 MAX_TEXT_CHARS = 50_000
+MAX_DESCRIPTION_INPUT_CHARS = 8200
+"""For one image. A description may have 8,000 characters, and its address goes in front."""
 
 
 _held: ContextVar[list[str] | None] = ContextVar("document_hold", default=None)
@@ -63,6 +65,9 @@ class AttachmentInputs:
     hold: Callable[[list[str], dict[str, str], dict[str, list[int]]], Awaitable[None]] | None = None
     skipped: frozenset[str] = frozenset()
     figure: Callable[[AttachmentFile, int, int], Awaitable[str]] | None = None
+    sheet: Callable[[AttachmentFile, str, str], Awaitable[str]] | None = None
+    working_tools: frozenset[str] = frozenset()
+    """The tools for a working document that this chat has, from the first one it named on."""
     conversion_format: str | None = None
     propose_word_import: Callable[[str], Awaitable[str]] | None = None
     propose_conversion: Callable[[str], Awaitable[str]] | None = None
