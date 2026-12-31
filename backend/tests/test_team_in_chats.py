@@ -13,6 +13,11 @@ import httpx2
 import pytest
 from sqlalchemy import select, update
 
+from app.agent_runtime import (
+    private_chat_summarization,
+    runtime_agent_builder,
+    summarization_defaults,
+)
 from app.config import settings
 from app.models.agent import Agent
 from app.models.model import Model
@@ -22,11 +27,11 @@ from app.team.settings import TeamPolicy, save_policy
 from tests import anthropic_wire
 from tests.anthropic_wire import THINKING, text, tool_use
 from tests.authz.unit_scope_fixture import unit_context
-from tests.claude_chat import Answer, ChatWire, ClaudeChat, _approval
+from tests.claude_chat import Answer, ChatWire, ClaudeChat, _approval, summarize_at
 from tests.claude_requests import Request, misfit_thinking, texts
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.feature_setting_helpers import enable_child_instructions
-from tests.test_request_prefix_chats import _by_agent, _use_prepared_runs
+from tests.test_request_prefix_chats import _use_prepared_runs
 from tests.test_request_prefix_chats import chat as chat
 from tests.test_request_prefix_chats import completed_local_run as completed_local_run
 
@@ -64,8 +69,9 @@ class TeamChat:
 
     @property
     def asked(self) -> list[Request]:
-        """The requests of the chat's own agent."""
-        return _by_agent(self.chat)[0]
+        """The requests of the chat's own agent. What writes a summary has no instructions."""
+        asked = [one for one in self.chat.requests if "system" in one]
+        return [one for one in asked if "자료를 찾는 도우미" not in str(one["system"])]
 
     def times(self) -> list[int]:
         """How often each of those requests carries the report."""
@@ -310,4 +316,27 @@ async def test_the_tools_stay_when_a_message_cannot_be_delivered(
     assert team.times() == [0, 0, 0]
     first, *later = ([tool["name"] for tool in request["tools"]] for request in team.asked)
     assert "reply_team_message" in first and all(tools == first for tools in later)
+    assert not misfit_thinking(chat.requests)
+
+
+async def test_the_last_report_stays_after_the_turns_that_read_them_were_summarized(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = team.chat
+    summarize_at(monkeypatch, 8, keep=3)
+    limits = runtime_agent_builder.compute_summarization_defaults
+    for module in (summarization_defaults, private_chat_summarization):
+        monkeypatch.setattr(module, "compute_summarization_defaults", limits)
+    for answer, question in (("첫 정리입니다.", "시장 조사"), ("둘째 정리입니다.", "더 조사")):
+        team.told(_says(answer))
+        await chat.ask(question)
+    for question in ("하나", "둘", "셋"):
+        await chat.ask(question)
+
+    asked = [texts(request) for request in team.asked]
+    assert team.times() == [0, 1, 1, 2, 2, 2, 1, 1, 1, 1]
+    last = asked[3][-1]
+    for before, after in (asked[4:6], asked[6:8], asked[8:]):
+        assert before[0].startswith("Here is a summary") and last in before[1:3]
+        assert after[: len(before)] == before
     assert not misfit_thinking(chat.requests)

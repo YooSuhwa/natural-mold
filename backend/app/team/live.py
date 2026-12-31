@@ -19,7 +19,7 @@ from app.agent_runtime.delegated_child_checkpoint import saved_answers
 from app.agent_runtime.delegated_child_control import active_child, current_delegation_id
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.model_input_receipt import observe_message_delivery, text_digest
-from app.agent_runtime.runtime.placed_context import in_front
+from app.agent_runtime.runtime.placed_context import branch, put_in, still_told
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import RunFence, current_run_fence, open_run_session
 from app.guardrails.history import is_block_notice, refused_answers
@@ -389,6 +389,11 @@ async def confirm_saved(fence: RunFence) -> None:
         await db.commit()
 
 
+def _with_read(request: ModelRequest, history: History) -> ModelRequest:
+    read = [(answer, messages) for answer, messages in history.items() if messages]
+    return put_in(request, still_told(request, read))
+
+
 class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
     """The retry layer of an ordinary run is outside this one, so a request that is sent again
     comes back here in the same step. Its messages are claimed only once.
@@ -425,16 +430,16 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             return await handler(
                 request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
             )
-        refused = refused_answers((request.state or {}).get("messages") or request.messages)
+        refused = refused_answers(branch(request))
         history: History = {
             message.id: []
-            for message in request.messages
+            for message in branch(request)
             if isinstance(message, AIMessage) and message.id and message.id not in refused
         }
         if not split and history:
             await restore_chat_inputs(fence, history, current_delegation_id())
         if request.tools and not any(isinstance(t, TeamTool) for t in request.tools):
-            return await handler(request.override(messages=in_front(request.messages, history)))
+            return await handler(_with_read(request, history))
         try:
             async with self.permit():
                 questions: set[UUID] = set()
@@ -465,8 +470,8 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
                 run = await db.get(ConversationRun, fence.run_id)
                 if run and {RESUME, "team_question_start"}.intersection(run.metadata_json or {}):
                     raise ExecutionPermissionChanged("Team reply unavailable") from exc
-            return await handler(request.override(messages=in_front(request.messages, history)))
-        request = request.override(messages=in_front(request.messages, history))
+            return await handler(_with_read(request, history))
+        request = _with_read(request, history)
         if waiting:
             from app.team.split_wait import required_wait
 
