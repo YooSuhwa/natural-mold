@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
+import httpx2
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
@@ -42,8 +43,8 @@ from tests.anthropic_wire import AnthropicWire, direct_claude, text
 from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession, make_model
-from tests.llm_gateway.fakes import Provider, frame, model, route
-from tests.llm_gateway.test_gateway_answers import GATEWAY, _stream
+from tests.llm_gateway.fakes import ANSWERS, Provider, frame, model, route
+from tests.llm_gateway.test_gateway_answers import GATEWAY, _stream, every_answer, every_path
 from tests.llm_gateway.test_send_authorization import running as running
 
 PRICES: dict[str, Decimal | None] = {
@@ -217,6 +218,50 @@ async def test_a_streamed_call_outside_the_ledger_is_charged_what_the_gateway_re
             assert await stream.text == "답"
     [charge] = callback.sink["_model_charges"].values()
     assert charge.cost_usd == 0.0123
+
+
+@pytest.mark.parametrize(
+    "reported",
+    [
+        {"prompt_tokens_details": {"cached_tokens": 9_000}, "cache_creation_input_tokens": 500},
+        {"prompt_tokens_details": {"cached_tokens": 9_000, "cache_write_tokens": 500}},
+        {
+            "prompt_tokens_details": {"cached_tokens": 9_000, "cache_write_tokens": 500},
+            "cache_creation_input_tokens": 500,
+        },
+    ],
+    ids=["litellm", "openrouter", "both"],
+)
+@pytest.mark.parametrize("provider", ["openai_compatible", "openrouter", "custom"])
+@every_path
+@every_answer
+async def test_what_a_gateway_wrote_to_the_cache_is_charged_once(
+    monkeypatch: pytest.MonkeyPatch,
+    leased: bool | str,
+    stream: bool,
+    provider: str,
+    reported: dict[str, Any],
+) -> None:
+    counts = {"prompt_tokens": 10_000, "completion_tokens": 0, "total_tokens": 10_000}
+    usage = {**counts, "cache_read_input_tokens": 9_000, **reported}
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if json.loads(request.content).get("stream"):
+            return _stream(frame("답"), frame() | {"choices": [], "usage": usage})
+        return httpx2.Response(200, json=ANSWERS["openai"]("답") | {"usage": usage})
+
+    answer: Any = None
+    with one_wire_for_both_paths(monkeypatch, respond):
+        async with model_for(leased, provider, GATEWAY, "claude-sonnet-5-5") as chat:
+            if stream:
+                async for piece in chat.astream("질문"):
+                    answer = piece if answer is None else answer + piece
+            else:
+                answer = await chat.ainvoke("질문")
+
+    found = usage_of(answer)
+    assert found and (found.tokens_in, found.cache_read, found.cache_write) == (10_000, 9_000, 500)
+    _everywhere(await _prices(answer, _model()), 0.00315)
 
 
 @pytest.mark.parametrize("details", [FIVE_MINUTES, ONE_HOUR], ids=["five minutes", "one hour"])

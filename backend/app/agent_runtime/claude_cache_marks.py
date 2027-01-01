@@ -103,12 +103,35 @@ def marked_request(payload: dict[str, Any]) -> dict[str, Any]:
     return marked
 
 
+def _count_writes(message: Any, raw: Any) -> None:
+    """LiteLLM reports what a mark wrote beside the prompt tokens, which already hold it, and
+    LangChain reads only the place where OpenRouter reports it."""
+    usage = getattr(message, "usage_metadata", None)
+    written = raw.get("cache_creation_input_tokens") if isinstance(raw, Mapping) else None
+    if usage and type(written) is int and written > 0:
+        details = usage.get("input_token_details") or {}
+        if not details.get("cache_creation"):
+            usage["input_token_details"] = {**details, "cache_creation": written}
+
+
 class ClaudeCacheMarks:
     """Mixed into the OpenAI-form clients that can serve a Claude model."""
 
     def _get_request_payload(self, input_: Any, **kwargs: Any) -> dict[str, Any]:
         payload = super()._get_request_payload(input_, **kwargs)  # type: ignore[misc]
         return marked_request(payload) if "claude" in str(payload.get("model")).lower() else payload
+
+    def _convert_chunk_to_generation_chunk(self, chunk: dict[str, Any], *args: Any) -> Any:
+        generation = super()._convert_chunk_to_generation_chunk(chunk, *args)  # type: ignore[misc]
+        if generation:
+            _count_writes(generation.message, chunk.get("usage"))
+        return generation
+
+    def _create_chat_result(self, *args: Any, **kwargs: Any) -> Any:
+        result = super()._create_chat_result(*args, **kwargs)  # type: ignore[misc]
+        for generation in result.generations:
+            _count_writes(generation.message, (result.llm_output or {}).get("token_usage"))
+        return result
 
 
 __all__ = [
