@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -221,7 +222,7 @@ async def _was_kept_by_an_older_version(chat: ClaudeChat, past: Past) -> None:
 @pytest.mark.parametrize("helped", [True, False])
 @pytest.mark.parametrize("same", [True, False])
 async def test_a_file_that_was_read_before_an_update_stays_while_nothing_changed(
-    team: TeamChat, past: Past, same: bool, helped: bool
+    team: TeamChat, past: Past, tmp_path: Path, same: bool, helped: bool
 ) -> None:
     chat = team.chat if helped else await _next_chat(team.chat)
     await _finds(chat, past, file=True)
@@ -230,7 +231,8 @@ async def test_a_file_that_was_read_before_an_update_stays_while_nothing_changed
         async with TestSession() as db:
             file = await db.get_one(ConversationArtifact, past.file)
             version = await db.get_one(ArtifactVersion, file.current_version_id)
-            file.sha256 = version.sha256 = "0" * 64
+            (tmp_path / "objects" / version.object_key).write_bytes(b"new")
+            file.sha256 = version.sha256 = hashlib.sha256(b"new").hexdigest()
             await db.commit()
     first = len(chat.requests)
     await _ask(chat, "하나", "둘")
