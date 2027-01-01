@@ -16,6 +16,7 @@ from uuid import UUID
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage
 
+from app.agent_runtime.runtime.model_response_content import has_visible_ai_content
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 
 logger = logging.getLogger(__name__)
@@ -85,7 +86,11 @@ def latest_question(messages: Sequence[BaseMessage]) -> str | None:
 def has_answer(messages: Sequence[BaseMessage]) -> bool:
     """Whether the last question has an answer, so that only what was added to it waits for one."""
     for message in reversed(messages):
-        if isinstance(message, AIMessage) and not message.tool_calls:
+        if (
+            isinstance(message, AIMessage)
+            and not message.tool_calls
+            and has_visible_ai_content(message)
+        ):
             return True
         if _is_question(message):
             return False

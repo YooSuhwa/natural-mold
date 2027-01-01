@@ -16,7 +16,12 @@ from app.conversation_gate.policy import Direction, GatePolicy
 from app.conversation_gate.stream_text import checked_message_text
 from app.conversation_gate.web_content import checked_connection_problem, checked_json
 from app.guardrails.history import BLOCKED_ARGS, BLOCKED_RESULT, PLACEHOLDER
-from app.schemas.conversation_graph_input import CHECKPOINT_TOOL_BLOCK_MARKER
+from app.schemas.conversation_graph_input import (
+    CHECKPOINT_TOOL_BLOCK_MARKER,
+    STEER_INPUT_MARKER,
+    STEER_POSITION,
+    public_steer_metadata,
+)
 
 _PERSON_DECISION = "moldy_person_decision"
 
@@ -55,6 +60,19 @@ async def _identity(
     if not isinstance(value, str) or not 0 < len(value) <= 255:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     return await checked_saved_id(policy, value, direction=direction, tool=saved_call)
+
+
+async def keep_steer_position(policy: GatePolicy, saved: BaseMessage, checked: BaseMessage) -> None:
+    """The checked copy of what a person added while a run worked is still not a question."""
+    if policy.surface != "web_chat" or not public_steer_metadata(saved.response_metadata):
+        return
+    position = saved.response_metadata[STEER_POSITION]
+    previous = position["message_id"]
+    if previous is not None:
+        await _identity(policy, previous, "ingress", saved_call=True)
+    if position["offset"] >= 2**53:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    checked.response_metadata.update({STEER_INPUT_MARKER: True, STEER_POSITION: dict(position)})
 
 
 async def safe_history_message(

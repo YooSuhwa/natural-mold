@@ -38,12 +38,11 @@ from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.child_state import checked_child_receipt, child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_ids import (
-    checked_saved_id,
     checked_saved_reference,
     delegated_input_scope,
     saved_history_scope,
 )
-from app.conversation_gate.history_messages import safe_history_message
+from app.conversation_gate.history_messages import keep_steer_position, safe_history_message
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
 from app.conversation_gate.message_tools import check_reference_ids
 from app.conversation_gate.model_messages import safe_message
@@ -82,10 +81,7 @@ from app.conversation_gate.web_content import checked_web_channel
 from app.schemas.conversation_graph_input import (
     CHILD_RECEIPTS_CHANNEL,
     LEFT_OUT_FILES_CHANNEL,
-    STEER_INPUT_MARKER,
-    STEER_POSITION,
     STEER_RECEIPTS_CHANNEL,
-    public_steer_metadata,
 )
 
 _MAX_ITEMS = 512
@@ -548,19 +544,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             project = safe_history_message if history else safe_message
             with delegated_input_scope(self._nested), saved_history_scope(history):
                 checked = await project(policy, item, direction=direction)
-            if self.policy.surface == "web_chat" and public_steer_metadata(item.response_metadata):
-                position = item.response_metadata[STEER_POSITION]
-                previous = position["message_id"]
-                if previous is not None:
-                    _require(0 < len(previous) <= 255)
-                    await checked_saved_id(self.policy, previous, direction="ingress", tool=True)
-                _require(position["offset"] < 2**53)
-                checked.response_metadata.update(
-                    {
-                        STEER_INPUT_MARKER: True,
-                        STEER_POSITION: dict(position),
-                    }
-                )
+            await keep_steer_position(self.policy, item, checked)
             if (
                 self.policy.surface == "web_chat"
                 and self.policy.required_detector == "common"

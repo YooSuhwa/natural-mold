@@ -224,12 +224,12 @@ async def test_an_answer_written_again(chat: ClaudeChat, prepared: bool) -> None
     assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
 
 
-@pytest.mark.parametrize("prepared", [False, True])
-async def test_the_answer_to_something_added_is_written_again(
-    chat: ClaudeChat, prepared: bool
-) -> None:
-    if prepared:
+@pytest.mark.parametrize("run", ["ordinary", "prepared", "protected"])
+async def test_the_answer_to_something_added_is_written_again(chat: ClaudeChat, run: str) -> None:
+    if run == "prepared":
         await _use_prepared_runs(chat)
+    if run == "protected":
+        await chat.protect("redact")
     added = "환율 기준도 알려 줘"
     unit, rate = [THINKING, text("백만 원입니다.")], [THINKING, text("분기 평균입니다.")]
     chat.wire.script = [unit, rate]
@@ -243,7 +243,28 @@ async def test_the_answer_to_something_added_is_written_again(
     note = first[first.index(SALES) - 1]
     assert "추가한 말의 답을 다시" in note and note.endswith("분기 평균입니다.")
     assert resumed[: len(first)] == first
-    assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
+    assert {made.llm_path == "lease" for made in await chat.runs()} == {run == "prepared"}
+
+
+@pytest.mark.parametrize("protected", [False, True])
+async def test_a_question_and_what_was_added_before_its_answer_are_answered_again(
+    chat: ClaudeChat, protected: bool
+) -> None:
+    if protected:
+        await chat.protect("redact")
+    added = "환율 기준도 알려 줘"
+    chat.wire.script = [
+        [THINKING, tool_use("current_datetime", {}, "toolu_day")],
+        [THINKING, text("백만 원이고 분기 평균입니다.")],
+        [THINKING, text("분기 평균이고 백만 원입니다.")],
+    ]
+    chat.wire.meanwhile[0] = _adds(chat, added)
+    await chat.ask(SALES)
+    assert (await chat.regenerate(added)).status == "completed"
+
+    said = texts(chat.requests[-1])
+    assert "바로 아래 질문의 답을 다시" in said[said.index(SALES) - 1]
+    assert said[-1] == added and _notes(chat.requests[-1]) == 1
 
 
 @pytest.mark.parametrize("prepared", [False, True])

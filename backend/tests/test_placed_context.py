@@ -86,6 +86,7 @@ def test_what_was_added_waits_alone_only_after_the_question_had_its_answer() -> 
     assert has_answer([FIRST, ANSWER, added])
     assert has_answer([FIRST, ANSWER, added, call, found])
     assert not has_answer([FIRST, call, found, added])
+    assert not has_answer([FIRST, AIMessage([{"type": "thinking", "thinking": "음"}]), added])
     assert not has_answer([FIRST, ANSWER, SECOND])
 
 
