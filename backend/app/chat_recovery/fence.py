@@ -504,13 +504,7 @@ async def authorize_boundary(
     if action in ("model", "send", "resume", "prepare", "child", "publish"):
         from app.team.context import require_current_context
 
-        await require_current_context(
-            db,
-            fence,
-            child=bool(
-                action == "child" or child or (participant_path and participant_path != "root")
-            ),
-        )
+        await require_current_context(db, fence)
     decision = await check_access(db, pid, action, Pins(ctx, fence.pins_for(agent_id)))
     if decision.code == "held":
         raise ExecutionAuthorityUnavailable("Execution authority temporarily unavailable")

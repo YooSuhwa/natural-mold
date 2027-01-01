@@ -338,17 +338,10 @@ async def _in_use(
     return [team for team in teams if team.id in ids]
 
 
-async def require_current_context(
-    db: AsyncSession, fence: RunFence, *, child: bool = False
-) -> None:
+async def require_current_context(db: AsyncSession, fence: RunFence) -> None:
     try:
         readable = await can_read_thread(
-            db,
-            fence.tenant,
-            fence.conversation_id,
-            child=child,
-            active=fence,
-            without=fence.withdrawn,
+            db, fence.tenant, fence.conversation_id, active=fence, without=fence.withdrawn
         )
     except GateRejected as exc:
         raise ExecutionAuthorityUnavailable("Chat sources cannot be checked now") from exc
@@ -438,7 +431,6 @@ async def can_read_thread(
     conversation_id: UUID,
     *,
     public: bool = False,
-    child: bool = False,
     active: RunFence | None = None,
     without: frozenset[UUID] | None = None,
 ) -> bool:
@@ -453,8 +445,8 @@ async def can_read_thread(
         db,
         ctx,
         conversation_id,
-        private=not (public or child),
-        inputs=bool(teams) or child,
+        private=not public,
+        inputs=bool(teams),
         without=without or (),
     ):
         return False

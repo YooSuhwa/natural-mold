@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID, uuid5
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app.agent_runtime import (
     private_chat_summarization,
@@ -29,6 +29,7 @@ from app.models.credential import Credential
 from app.models.emergency_stop import EmergencyStop
 from app.models.message_attachment import MessageAttachment
 from app.models.organization import Organization, Tenant
+from app.models.team import Message, Task
 from app.models.tool import AgentToolLink, Tool
 from app.schemas.conversation_gate import ConversationGateConfig, DetectionAction
 from app.services import chat_resource_context_sources
@@ -38,8 +39,8 @@ from app.team.contract import new_reference
 from app.team.settings import TeamPolicy, read_policy, save_policy
 from tests.anthropic_wire import THINKING, tool_use
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
-from tests.claude_chat import ClaudeChat, summarize_at
-from tests.claude_requests import Request, misfit_thinking, rewritten, spoken
+from tests.claude_chat import Answer, ClaudeChat, summarize_at
+from tests.claude_requests import Request, misfit_thinking, rewritten, spoken, texts
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_conversation_gate_web_input_shapes import _publish_policy
 from tests.test_request_prefix_files import _upload
@@ -99,6 +100,34 @@ async def _reads_a_file(team: TeamChat) -> str:
     team.chat.wire.script = [_says("파일 답")]
     await team.chat.ask("파일 봐", **_from_other_chats(file))
     return file
+
+
+async def _a_helper_works_alone(
+    team: TeamChat, question: str, *before: Answer, hidden: tuple[str, ...]
+) -> None:
+    """It is asked after ``before`` and may not write to the team. It is only told its task."""
+    chat = team.chat
+    counts = [select(func.count()).select_from(model) for model in (Task, Message)]
+    async with TestSession() as db:
+        known = [await db.scalar(count) for count in counts]
+    first = len(chat.requests)
+    work = {"subagent_type": team.helper, "description": "자료를 더 찾아 줘"}
+    sent = {"to": str(new_reference()), "kind": "report", "text": REPORT}
+    chat.wire.script = [
+        *before,
+        [THINKING, tool_use("task", work, f"toolu_task{first}")],
+        [THINKING, tool_use("list_teammates", {}, f"toolu_list{first}")],
+        [THINKING, tool_use("send_team_message", sent, f"toolu_send{first}")],
+        _says("더 찾았습니다."),
+        _says("더 정리했습니다."),
+    ]
+    assert (await chat.ask(question)).status == "completed"
+    helper = [one for one in chat.requests[first:] if one not in team.asked]
+    assert len(helper) == 3 and texts(helper[0])[-1].endswith("자료를 더 찾아 줘")
+    assert str(helper[-1]).count("team_unavailable") == 2 and not _told(helper, *hidden)
+    assert "더 찾았습니다." in str(team.asked[-1]["messages"])
+    async with TestSession() as db:
+        assert [await db.scalar(count) for count in counts] == known
 
 
 def _told(requests: list[Request], *words: str) -> list[int]:
@@ -176,6 +205,19 @@ async def test_the_chat_goes_on_after_a_file_of_another_chat_was_deleted(
     assert not _told(later, REPORT, "계획서 내용")
     assert _told(later, SUMS_UP) == ([] if read else [0, 1, 2])
     assert not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+@pytest.mark.parametrize("gone", [False, True])
+async def test_a_helper_works_without_the_team_after_a_file_of_another_chat_was_read(
+    team: TeamChat, gone: bool
+) -> None:
+    chat, file = team.chat, await _reads_a_file(team)
+    if gone:
+        await _remove(file)
+    for question in ("더 찾아 줘", "한 번 더 찾아 줘"):
+        await _a_helper_works_alone(team, question, hidden=("계획서 내용", "파일 답", "파일 봐"))
+    await _ask(chat, "하나")
+    assert not misfit_thinking(chat.requests)
 
 
 @prepared

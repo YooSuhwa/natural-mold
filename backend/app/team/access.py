@@ -192,6 +192,8 @@ async def join(
     pins: Pins,
     budget: Decimal | None = None,
 ) -> Task:
+    """Once the chat read something of other chats or was given a file, a helper only gets its
+    task, as where team messages are off. One of a split was checked when the split began."""
     ctx = fence.tenant
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     if (
@@ -275,8 +277,14 @@ async def join(
     number = 0
     if delegation:
         from app.feature_settings import child_instructions_allowed
+        from app.team.sources import authorized
+        from app.team.split import child_scope
 
         if not await child_instructions_allowed(db, ctx):
+            raise deny()
+        if not child_scope.get() and not await authorized(
+            db, ctx, conv.id, private=False, inputs=True
+        ):
             raise deny()
         await authorize_child(db, ctx, run, actor)
         await _child(db, actor, delegation)
