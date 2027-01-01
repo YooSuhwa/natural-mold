@@ -111,6 +111,18 @@ def _result_usage(result: Any) -> Usage | None:
     return usage_of(result.generations[0].message) if result.generations else None
 
 
+def _written_tokens(characters: int) -> int:
+    return -(-characters // 2)
+
+
+def _unmetered_characters(result: object) -> int:
+    if isinstance(result, ChatResult) and result.generations:
+        result = result.generations[0].message
+    if not isinstance(result, AIMessage) or result.usage_metadata:
+        return 0
+    return len(str(result.content or result.tool_calls or ""))
+
+
 def _reported_refusal(answer: object) -> AIMessage | None:
     """Read the provider's verdict before LangChain merges metadata into the reply."""
     metadata: dict[str, Any] = {}
@@ -418,7 +430,11 @@ class GatewayGuard(LeaseSendGuard):
                             usage is None or usage.provider_cost is None
                         ):
                             usage = replace(usage or Usage(), provider_cost=receipt.cost)
-                        outcome = Outcome("success", usage, latency_ms=latency)
+                        estimated = False
+                        if usage is None and (characters := _unmetered_characters(result)):
+                            usage = Usage(record.input_tokens, _written_tokens(characters))
+                            estimated = True
+                        outcome = Outcome("success", usage, estimated=estimated, latency_ms=latency)
                     await self._close(record, ticket, outcome)
                     return result
                 finally:
@@ -498,9 +514,16 @@ class GatewayGuard(LeaseSendGuard):
                 if refused is not None:
                     outcome = _refusal(started, first_token)
                 else:
+                    estimated = merged is None and characters > 0
+                    usage = (
+                        Usage(record.input_tokens, _written_tokens(characters))
+                        if estimated
+                        else usage_of(merged)
+                    )
                     outcome = Outcome(
                         "success",
-                        usage_of(merged),
+                        usage,
+                        estimated=estimated,
                         first_token_ms=first_token,
                         latency_ms=round((monotonic() - started) * 1000),
                     )
@@ -534,7 +557,7 @@ class GatewayGuard(LeaseSendGuard):
         failure = classify(error)
         cancelled = failure.kind is LLMErrorKind.CANCELLED
         known = usage_of(merged)
-        written = -(-characters // 2)
+        written = _written_tokens(characters)
         usage = Usage(
             known.tokens_in if known and known.tokens_in else record.input_tokens,
             max(known.tokens_out if known else 0, written),

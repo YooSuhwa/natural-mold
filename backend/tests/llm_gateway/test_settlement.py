@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -13,7 +14,9 @@ import httpx
 import openai
 import pytest
 from langchain.agents import create_agent
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages.ai import UsageMetadata
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +29,7 @@ from app.llm_gateway.contracts import (
     Failure,
     LLMErrorKind,
     LogicalCall,
+    ModelInput,
     Outcome,
     Route,
     RouteCall,
@@ -377,6 +381,49 @@ async def test_an_uncertain_send_counts_against_the_next_send(
         assert await db.scalar(select(BudgetPeriod)) is None
     else:
         await _budget(db, Decimal(total))
+
+
+@pytest.mark.parametrize("streamed", [False, True], ids=["reply", "stream"])
+@pytest.mark.parametrize("reported", [False, True], ids=["missing", "reported"])
+async def test_a_completed_chat_prices_the_answer_once(
+    db: AsyncSession,
+    priced_call: tuple[CallSpec, Route],
+    streamed: bool,
+    reported: bool,
+) -> None:
+    guard = GatewayGuard.of(*priced_call, PostgresLedger(TestSession))
+    call = ModelInput([HumanMessage("자료를 요약해 주세요.")], {})
+    counts = UsageMetadata(input_tokens=11, output_tokens=7, total_tokens=18) if reported else None
+    if streamed:
+
+        async def pieces() -> AsyncIterator[ChatGenerationChunk]:
+            for part in ("첫", "째", "줄🌐!"):
+                yield ChatGenerationChunk(message=AIMessageChunk(content=part))
+            if counts:
+                yield ChatGenerationChunk(message=AIMessageChunk(content="", usage_metadata=counts))
+
+        chunks = [chunk async for chunk in guard.stream(pieces, call=call)]
+        assert "".join(chunk.text for chunk in chunks) == "첫째줄🌐!"
+    else:
+
+        async def reply() -> ChatResult:
+            message = AIMessage("첫째줄🌐!", usage_metadata=counts)
+            return ChatResult(generations=[ChatGeneration(message=message)])
+
+        result = await guard.send(reply, call=call)
+        assert result.generations[0].text == "첫째줄🌐!"
+
+    event = (await db.scalars(select(SpendEvent))).one()
+    attempt = (await db.scalars(select(Attempt))).one()
+    assert event.tokens_in
+    if reported:
+        assert event.tokens_in == 11
+    expected = 7 if reported else 3
+    assert event.tokens_out == attempt.tokens_out == expected
+    assert event.cost_source == attempt.cost_source == ("catalog" if reported else "estimate")
+    amount = event.tokens_in * INPUT + expected * OUTPUT
+    assert event.cost_usd == amount
+    await _budget(db, amount)
 
 
 @pytest.mark.parametrize(("price", "source"), [(INPUT, "estimate"), (None, "unknown")])
