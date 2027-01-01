@@ -119,6 +119,7 @@ def test_deep_agents_still_says_what_is_replaced() -> None:
     assert TASK_TOOL_DESCRIPTION.count("same capabilities as the main agent") == 1
     assert "put what it needs from them in the prompt" in tool_texts.TASK
     assert DEFAULT_GENERAL_PURPOSE_DESCRIPTION.startswith(tool_texts.HELPER)
+    assert tool_texts.HELPER != DEFAULT_GENERAL_PURPOSE_DESCRIPTION
     assert len(re.findall("execute tool", GREP_TOOL_DESCRIPTION)) == 1
 
 
