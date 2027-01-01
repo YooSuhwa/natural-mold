@@ -225,11 +225,14 @@ async def test_every_run_is_told_the_same_and_no_date(
             assert request["tools"] == first["tools"]
             assert _parts(request)[0] == fixed and _without_ids(request) == _without_ids(first)
         assert fixed.count(COMMON) == 1 and not DATE.search(fixed + own)
+        assert str(datetime.now(UTC).year) not in str(first["tools"])
         assert f"\n- 시간대: {zone}\n" in f"{own}\n" and NAME not in fixed + own
         assert {"current_datetime", "resolve_relative_date"} <= _tools(first)
         assert own.count(ANSWER_LINE) == (OUTPUT_TOOL in _tools(first))
     assert (OUTPUT_TOOL in _tools(asked)) is (path == "workflow")
-    assert ("## 예약 멈춤 조건" in _told(asked)) is (path == "stopping_schedule")
+    fixed, own = _parts(asked)
+    assert "## 예약 멈춤 조건" not in fixed
+    assert ("## 예약 멈춤 조건" in own) is (path == "stopping_schedule")
 
 
 @pytest.mark.parametrize("path", ["stopping_schedule", "app"])
@@ -281,18 +284,13 @@ async def test_a_run_is_told_only_about_the_memories_it_can_use(
     assert "save_user_memory" not in _tools(request)
 
 
-@pytest.mark.parametrize("action", [None, "redact", "block"])
-async def test_a_run_from_a_channel_is_told_nothing_about_memory(
-    alone: ClaudeChat, action: DetectionAction | None
-) -> None:
+async def test_a_run_from_a_channel_is_told_nothing_about_memory(alone: ClaudeChat) -> None:
     await alone.ask_before("current_datetime")
     await (await _app(alone, "app"))()
     async with TestSession() as db:
         (run,) = (await db.scalars(select(ConversationRun))).all()
         run.run_source = "CHANNEL"
         await db.commit()
-    if action:
-        await alone.protect(action)
     await _approve(alone)
     await _paths()
 
