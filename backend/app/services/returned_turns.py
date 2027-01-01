@@ -79,7 +79,8 @@ async def shown_turns(
     db: AsyncSession, context: OrgContext, conversation_id: UUID, check: TeamCheck | None = None
 ) -> ShownTurns:
     """``returned_turns`` for the screen of the person, who may not read all that the team of the
-    chat said either. Nothing is stored: when the right comes back, it is seen again."""
+    chat said either. Nothing is stored: when the right comes back, it is seen again. Only what
+    was said before an agent's own team permission was turned off stays out, on again or not."""
     return await _turns(db, context, conversation_id, check or TeamCheck())
 
 
