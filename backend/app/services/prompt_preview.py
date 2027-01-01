@@ -63,8 +63,15 @@ def system_blocks(system: str) -> list[PreviewBlock]:
 
 
 async def preview(
-    db: AsyncSession, authz: AuthzService, ctx: OrgContext, body: PreviewInput, saved: Agent | None
+    db: AsyncSession,
+    authz: AuthzService,
+    ctx: OrgContext,
+    body: PreviewInput,
+    saved: Agent | None,
+    *,
+    hidden: bool = False,
 ) -> PreviewOutput:
+    """``hidden``: ``saved`` has links that the person may not see, which were taken out of it."""
     draft = body.draft
     if draft.sub_agent_ids and saved:
         with db.no_autoflush:
@@ -78,6 +85,7 @@ async def preview(
         else (saved.system_prompt if saved else "")
     )
     target_id = saved.id if saved else uuid4()
+    cleared = "runtime_policy" in draft.model_fields_set
     agent = Agent(
         id=target_id,
         tenant_id=ctx.tenant_id,
@@ -91,7 +99,7 @@ async def preview(
         identity_mode=draft.identity_mode or (saved.identity_mode if saved else "per_user"),
         runtime_policy=draft.runtime_policy.model_dump(mode="json")
         if draft.runtime_policy
-        else (saved.runtime_policy if saved else None),
+        else (saved.runtime_policy if saved and not cleared else None),
         model_id=draft.model_id or (saved.model_id if saved else None),
         model_params=draft.model_params
         if draft.model_params is not None
@@ -107,7 +115,7 @@ async def preview(
         attributes.set_committed_value(agent, "llm_credential", saved.llm_credential)
         agent.llm_credential_id = saved.llm_credential_id
     warnings = []
-    excluded = []
+    excluded = [{"reason": "hidden"}] if hidden else []
     for kind, model, relation, options in (
         ("tool", Tool, AgentToolLink, [joinedload(Tool.credential)]),
         (
@@ -121,6 +129,7 @@ async def preview(
         attr = kind + "_links"
         previous = {getattr(link, kind + "_id"): link for link in getattr(saved, attr, [])}
         ids = getattr(draft, kind + "_ids")
+        pins = getattr(draft, f"pinned_{kind}_ids", None)
         links = []
         for rid in dict.fromkeys(ids if ids is not None else previous):
             old = previous.get(rid)
@@ -140,9 +149,11 @@ async def preview(
                 required=required,
                 **{kind + "_id": rid},
             )
-            if old and isinstance(link, AgentToolLink | AgentMcpToolLink):
-                link.call_name = old.call_name
-                link.call_aliases = old.call_aliases
+            if isinstance(link, AgentToolLink | AgentMcpToolLink):
+                link.pinned = rid in pins if pins is not None else bool(old and old.pinned)
+                if old:
+                    link.call_name = old.call_name
+                    link.call_aliases = old.call_aliases
             attributes.set_committed_value(link, kind, resource)
             links.append(link)
         attributes.set_committed_value(agent, attr, links)
@@ -185,6 +196,8 @@ async def preview(
         warnings.append("identity_changed")
     if body.context.research_mode:
         excluded.append({"reason": "research_unavailable"})
+    if any(row.get("type") == "llm_tool_selector" for row in agent.middleware_configs or ()):
+        warnings.append("tools_selected")
     if "## Tool Guidelines" in author:
         warnings.append("saved_guidance")
     trigger = body.context.entry == "trigger"
@@ -230,6 +243,8 @@ async def preview(
     if run and run.searched:
         warnings.append("tools_searched")
     blocks = system_blocks(run.system) if run else [PreviewBlock(origin="author", text=author)]
+    if run and run.added:
+        blocks.append(PreviewBlock(origin="other", text=run.added))
     tools = run.tools if run else []
     estimate = sum(len(row.text.encode("utf-8")) for row in blocks) + sum(
         len(tool["name"]) for tool in tools

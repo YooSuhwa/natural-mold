@@ -260,18 +260,18 @@ async def post_prompt_preview(
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
 ) -> PreviewOutput:
-    saved = None
+    saved, hidden = None, False
     if body.agent_id:
         await agent_access_views.authorized_agent(db, authz, context, body.agent_id, "can_edit")
         saved = await chat_service.get_run_agent_with_tools(db, body.agent_id, context)
         if not saved:
             raise agent_not_found()
         _require_standard_profile(saved)
-        await leave_out_hidden(db, saved, owner_context(saved), context)
+        hidden = await leave_out_hidden(db, saved, owner_context(saved), context)
     else:
         await authz.require_cap(context, "cap_create_agent", legacy=True)
     with db.no_autoflush:
-        return await preview(db, authz, context, body, saved)
+        return await preview(db, authz, context, body, saved, hidden=hidden)
 
 
 @router.post("", response_model=AgentDetail, status_code=201)

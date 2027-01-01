@@ -32,6 +32,8 @@ from app.agent_runtime.identity import (
 from app.agent_runtime.lease_model_factory import LeaseModelSpec
 from app.agent_runtime.middleware_registry import (
     DEEPAGENT_BUILTIN_TYPES,
+    MIDDLEWARE_REGISTRY,
+    build_middleware_instances,
     get_provider_middleware,
 )
 from app.agent_runtime.prepared_run_input_builder import (
@@ -42,7 +44,9 @@ from app.agent_runtime.prepared_run_input_builder import (
 from app.agent_runtime.prepared_run_input_policy import (
     PreparedRunUnsupportedError,
     configured_middleware_types,
+    has_live_chat_tools,
     lease_model_spec,
+    needs_execution_receipt,
     require_lease_supported,
 )
 from app.agent_runtime.prepared_run_tool_inputs import prepared_tool_set
@@ -115,6 +119,8 @@ class RunPreview:
     system: str
     """The instructions without the lines that differ from chat to chat: the person's display
     name, the chat's folder and its skill folder."""
+    added: str
+    """What the agent's middleware says after them."""
     services: str
     tools: list[dict[str, str]]
     searched: bool
@@ -156,7 +162,7 @@ async def preview_run(
         and available(context.tenant_id, context.org_id)
         and await enroll_new_chat(db, context)
     )
-    cfg = await _config(db, agent, context, tenant, runtime, company=company, trigger=trigger)
+    cfg = await _config(db, agent, context, tenant, runtime, trigger=trigger)
     children = await _children(db, cfg, authz, trigger=trigger)
     cfg.subagents_config = [
         {
@@ -170,6 +176,15 @@ async def preview_run(
         await _live_chat_settings(db, cfg, saved=saved)
     memory = await _memory(db, cfg, saved=saved, trigger=trigger)
     way = await _way(db, cfg, children, contract=contract, writes=memory.writes, trigger=trigger)
+    if trigger and way == "lease" and await _waits_for_approval(db, agent, cfg, company):
+        way = "ordinary"
+    cfg.tool_risk, cfg.agent_skills = company, skills_on(company, cfg.agent_skills)
+    if trigger and way == "ordinary" and company:
+        children = [
+            child
+            for child in children
+            if not company.switched_off(agent_ref(child.agent.id, child.agent.name))
+        ]
     linked = len(cfg.agent_skills or ())
     if linked and way == "ordinary" and contract and _skills_are_checked(tenant):
         cfg.agent_skills = await _checked_skills(db, cfg)
@@ -197,7 +212,6 @@ async def preview_run(
         if settings.tool_manifest_prompt_enabled
         else ""
     )
-    saves = memory.writes and way != "lease"
     memo = shared_memo_access(cfg, proposals=memory.proposes and way == "ordinary")
     system = run_instructions(
         cfg.model_system_prompt,
@@ -209,7 +223,7 @@ async def preview_run(
         guides=[TEAM_TASKS] if way == "split" else (),
         reads=reads,
         search=way == "ordinary" and reads is not None,
-        saves=write_scopes(cfg.run_path, reads or "both") if saves else None,
+        saves=write_scopes(cfg.run_path, reads or "both") if memory.writes else None,
         memo=memo or ("read" if way != "ordinary" and _keeps_a_memo_file(cfg) else None),
         profile=memory.profile,
     )
@@ -218,7 +232,13 @@ async def preview_run(
         system = with_rule(system, PLACEHOLDER_GUIDANCE)
     graph = _graph_tools(cfg, way, run_id, trigger=trigger)
     tools, searched = _listed(planned_run, graph, company, model, bool(children), excluded)
-    return RunPreview(system, services, tools, searched)
+    added = _claude_middleware(cfg)
+    tools += [
+        {"key": f"builtin:{name}", "name": name, "origin": "builtin", "exposure": "direct"}
+        for name in (tool.name for layer in added for tool in layer.tools)
+    ]
+    says = [text for layer in added if (text := getattr(layer, "system_prompt", None))]
+    return RunPreview(system, "\n\n".join(says), services, tools, searched)
 
 
 async def _config(
@@ -228,10 +248,10 @@ async def _config(
     tenant: Tenant,
     runtime: AuthorizedRuntime,
     *,
-    company: ToolRiskPolicy | None,
     trigger: bool,
 ) -> OrganizationChatConfig:
-    """The configuration of the run, without a key: ``_KEY`` stands where one would be."""
+    """The configuration of the run, without a key: ``_KEY`` stands where one would be. It
+    has no tool policy of the company's yet, as a run has none when it chooses its way."""
     model = await db.get(Model, agent.model_id) if agent.model_id else None
     key = None if _allows_keyless_dev_model(model) else _KEY
     identity = resolve_agent_run_identity(
@@ -258,7 +278,7 @@ async def _config(
         ),
         model_params=agent.model_params,
         middleware_configs=agent.middleware_configs,
-        agent_skills=skills_on(company, runtime.agent_skills) or None,
+        agent_skills=runtime.agent_skills or None,
         agent_id=str(agent.id),
         context_window=model.context_window if model else None,
         user_id=str(context.user_id),
@@ -274,7 +294,6 @@ async def _config(
             db, context.tenant_id, agent.id, agent.runtime_profile
         ),
         guardrail_resolved=True,
-        tool_risk=company,
         run_path="trigger" if trigger else "chat",
         unattended_approval="wait" if trigger else None,
     )
@@ -284,7 +303,7 @@ async def _children(
     db: AsyncSession, cfg: OrganizationChatConfig, authz: AuthzService, *, trigger: bool
 ) -> list[_Child]:
     """The linked agents the run may hand work to, each with what it would bring."""
-    plan, company, found = cfg.access_plan, cfg.tool_risk, []
+    plan, found = cfg.access_plan, []
     if plan is None:
         return []
     parent = resolve_agent_run_identity(
@@ -297,7 +316,7 @@ async def _children(
     )
     for link in plan.sub_agent_links:
         child = link.sub_agent
-        if child is None or (company and company.switched_off(agent_ref(child.id, child.name))):
+        if child is None:
             continue
         identity = derive_child_agent_run_identity(parent, child)
         runtime = await prepare_authorized_runtime(
@@ -424,24 +443,16 @@ async def _way(
         and await child_instructions_allowed(db, cfg.org_context)
         and await prepared_agents(db, cfg, [child.agent.id for child in children])
         and not (writes and await memo_proposals_enabled(cfg, db))
-        and _fits_a_lease(cfg, children, writes=writes, team=True, trigger=False)
+        and _fits_a_lease(cfg, children, writes=writes, team=True)
     ):
         return "split"
-    live = (
-        cfg.past_conversations
-        or cfg.async_subagents
-        or cfg.conversation_messages
-        or cfg.workflow_tools
-    )
     if not trigger and (
-        live
+        has_live_chat_tools(cfg, split=False)
         or _recovers(cfg, version=1)
-        or contract
-        and (cfg.tools_config or children or cfg.agent_skills or stands_in)
+        or (contract and needs_execution_receipt(cfg))
     ):
         return "ordinary"
-    fits = _fits_a_lease(cfg, children, writes=writes, team=False, trigger=trigger)
-    return "lease" if fits else "ordinary"
+    return "lease" if _fits_a_lease(cfg, children, writes=writes, team=False) else "ordinary"
 
 
 def _recovers(cfg: OrganizationChatConfig, *, version: int) -> bool:
@@ -458,7 +469,6 @@ def _fits_a_lease(
     *,
     writes: bool,
     team: bool,
-    trigger: bool,
 ) -> bool:
     """Whether frozen inputs can hold the run (``PreparedRunResolver``)."""
     if has_approval_rules(cfg.guardrail_rules):
@@ -486,8 +496,6 @@ def _fits_a_lease(
             _require_lease_model(
                 child.model.provider, child.model.model_name, child.agent.model_params
             )
-        if trigger:
-            _require_no_approval(cfg, children)
     except PreparedRunUnsupportedError:
         return False
     return True
@@ -504,34 +512,35 @@ def _require_lease_model(provider: str, name: str, params: dict[str, Any] | None
     )
 
 
-def _require_no_approval(cfg: OrganizationChatConfig, children: Sequence[_Child]) -> None:
-    """A schedule with a call that waits for approval does not run in a lease."""
-    from app.services.chat.trigger_blocked_tools import _unsafe
+async def _waits_for_approval(
+    db: AsyncSession, agent: Agent, cfg: OrganizationChatConfig, company: ToolRiskPolicy | None
+) -> bool:
+    """Whether a schedule has a call that waits for approval, and so does not run in a lease."""
+    from app.services.chat.trigger_blocked_tools import trigger_blocked_tools_for_agent_tree
 
-    for configs, skills in (
-        (_tool_configs(cfg), cfg.agent_skills),
-        *((child.runtime.tools_config, child.runtime.agent_skills) for child in children),
+    if await trigger_blocked_tools_for_agent_tree(
+        agent, db=db, context=cfg.org_context, plan=cfg.access_plan, read_only=True
     ):
-        if _unsafe(cfg.tool_risk, configs, skills=skills):
-            raise PreparedRunUnsupportedError("unattended_approval")
-    _refuse_unattended_approvals(
-        PreparedRunSources(
-            cfg=cfg,
-            model=cast(LeaseModelSpec, None),
-            messages_history=(),
-            data_dir=runtime_data_dir(),
-            run_root=Path(),
-            is_trigger_mode=True,
-        ),
-        _runtime_preparation_bindings(),
-        prepared_tool_set(
-            _tool_configs(cfg),
-            create_tool=create_tool_for_runtime,
-            allow_mcp=True,
-            stored_policy=cfg.runtime_policy.source == "stored",
-        ),
-        [],
+        return True
+    sources = PreparedRunSources(
+        cfg=replace(cfg, tool_risk=company),
+        model=cast(LeaseModelSpec, None),
+        messages_history=(),
+        data_dir=runtime_data_dir(),
+        run_root=Path(),
+        is_trigger_mode=True,
     )
+    tools = prepared_tool_set(
+        _tool_configs(cfg),
+        create_tool=create_tool_for_runtime,
+        allow_mcp=True,
+        stored_policy=cfg.runtime_policy.source == "stored",
+    )
+    try:
+        _refuse_unattended_approvals(sources, _runtime_preparation_bindings(), tools, [])
+    except PreparedRunUnsupportedError:
+        return True
+    return False
 
 
 def _keeps_a_memo_file(cfg: OrganizationChatConfig) -> bool:
@@ -543,7 +552,7 @@ def _memory_tools(
     cfg: OrganizationChatConfig, memory: _Memory, way: Way, run_id: str, *, trigger: bool
 ) -> list[BaseTool]:
     found: list[BaseTool] = []
-    if memory.writes and way != "lease":
+    if memory.writes:
         found += build_memory_tools(
             context=cfg.org_context,
             agent_id=cfg.agent_id,
@@ -641,6 +650,19 @@ def _graph_tools(cfg: OrganizationChatConfig, way: Way, run_id: str, *, trigger:
     if not stored or cfg.runtime_policy.effective.todo.enabled:
         names.append("write_todos")
     return names if trigger else [*names, *_document_tools(cfg, run_id)]
+
+
+def _claude_middleware(cfg: OrganizationChatConfig) -> list[Any]:
+    """The middleware of the agent that gives the model tools and words of its own. It is made
+    as a run makes it, which reaches and saves nothing; the other kinds are not made here."""
+    return build_middleware_instances(
+        [
+            config
+            for config in cfg.middleware_configs or ()
+            if MIDDLEWARE_REGISTRY.get(str(config.get("type")), {}).get("provider_specific")
+            == "anthropic"
+        ]
+    )
 
 
 def _document_tools(cfg: OrganizationChatConfig, run_id: str) -> list[str]:

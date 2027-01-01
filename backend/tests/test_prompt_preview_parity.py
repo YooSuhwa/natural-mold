@@ -6,19 +6,22 @@ import json
 import re
 from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import product
 from pathlib import Path
 from typing import Any, get_args
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import schedule_stop, trigger_executor
 from app.agent_runtime.runtime.instructions import run_instructions, with_rule
 from app.agent_runtime.runtime_policy import (
+    AsyncSubagentsPolicyV1,
+    AsyncSubagentV1,
     FilesystemPolicyV1,
     RuntimePolicyV1,
     TodoPolicyV1,
@@ -32,10 +35,13 @@ from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.agent_trigger import AgentTrigger
 from app.models.conversation_run import ConversationRun
+from app.models.guardrail_template import GuardrailTemplate, GuardrailTemplateVersion
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.memory import AgentMemorySettings, UserMemorySettings
+from app.models.model import Model
 from app.models.organization import Tenant
+from app.models.resource_policy import ResourcePolicy
 from app.models.tool import Tool
 from app.models.user import User
 from app.schemas.prompt_preview import BlockOrigin, PreviewInput
@@ -86,6 +92,8 @@ def _assert_sent(shown: Any, request: Request) -> None:
     told = OWN_LINES.sub("", _told(request))
     assert "\n\n".join(block["text"] for block in shown["blocks"] if block["text"]) == told
     assert _names(shown["tools"]) == _names(request["tools"])
+    delegates = any(tool["origin"] == "delegation" for tool in shown["tools"])
+    assert ("자료를 찾습니다." in str(request["tools"])) is delegates
 
 
 @pytest.fixture
@@ -102,7 +110,7 @@ def weighed(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
 
 
 def _assert_weighed(weighed: dict[str, str], request: Request) -> None:
-    sent = {tool["name"]: tool["description"] for tool in request["tools"]}
+    sent = {tool["name"]: tool.get("description") for tool in request["tools"]}
     assert weighed
     assert weighed == {name: sent.get(name) for name in weighed}
 
@@ -131,6 +139,56 @@ async def _read_only(chat: ClaudeChat) -> None:
         await db.commit()
 
 
+async def _switch_off(*keys: str) -> None:
+    """The company turns these off, each by a setting of its own."""
+    async with TestSession() as db:
+        db.add_all(
+            ResourcePolicy(tenant_id=TEST_TENANT_ID, org_id=None, resource_key=key, enabled=False)
+            for key in keys
+        )
+        await db.commit()
+
+
+async def _helper_key() -> str:
+    async with TestSession() as db:
+        return f"agent:{await db.scalar(select(AgentSubAgentLink.sub_agent_id))}"
+
+
+async def _ask_before_every_tool() -> None:
+    template = GuardrailTemplate(
+        id=uuid4(), tenant_id=TEST_TENANT_ID, name="승인", status="published", published_version=1
+    )
+    rule = {"id": "ask", "stages": ["tool_args"], "packs": ["common"], "action": "approval"}
+    template.draft_rules = [{**rule, "entities": ["EMAIL"]}]
+    async with TestSession() as db:
+        version = {"tenant_id": TEST_TENANT_ID, "template_id": template.id, "version": 1}
+        db.add_all([template, GuardrailTemplateVersion(**version, rules=template.draft_rules)])
+        await db.commit()
+        await _company(mode="enforced", default_template=f"company:{template.id}")
+
+
+async def _work_in_the_background(chat: ClaudeChat) -> None:
+    """The linked agent may be given work that the chat does not wait for."""
+    async with TestSession() as db:
+        helper = await db.get_one(Agent, await db.scalar(select(AgentSubAgentLink.sub_agent_id)))
+        helper.runtime_policy = runtime_policy_to_json(RuntimePolicyV1(version=1))
+        db.add(AgentMemorySettings(agent_id=helper.id, memory_policy_override="off"))
+        chosen = AsyncSubagentsPolicyV1(agents={str(helper.id): AsyncSubagentV1()})
+        policy = RuntimePolicyV1(version=1, async_subagents=chosen)
+        (await db.get_one(Agent, chat.agent_id)).runtime_policy = runtime_policy_to_json(policy)
+        await db.commit()
+
+
+async def _add_middleware(chat: ClaudeChat, *types: str) -> None:
+    async with TestSession() as db:
+        agent = await db.get_one(Agent, chat.agent_id)
+        agent.middleware_configs = [{"type": kind, "params": {}} for kind in types]
+        await db.commit()
+
+
+CLAUDE_TOOLS = ("anthropic_memory", "anthropic_text_editor", "anthropic_file_search")
+
+
 @pytest.mark.parametrize(
     ("contract", "has", "path", "sections"),
     [
@@ -138,12 +196,18 @@ async def _read_only(chat: ClaudeChat) -> None:
         ("enforce", "prepared", "lease", "files memory"),
         ("enforce", "prepared saved_key", "ordinary", "files memory"),
         ("enforce", "helper", "lease", "files memory team"),
+        ("enforce", "helper company_setting", "lease", "files memory team"),
+        ("enforce", "helper helper_off", "lease", "files memory team"),
+        ("enforce", "helper approval_rule", "ordinary", "files memory"),
+        ("enforce", "helper background", "ordinary", "files memory"),
+        ("enforce", "claude_tools profile", "ordinary", "files memory"),
         ("enforce", "skill", "ordinary", "files skills memory"),
         ("enforce", "text_skill", "ordinary", "files unchecked_skills memory"),
         ("enforce", "text_skill prepared", "ordinary", "files unchecked_skills memory"),
         ("enforce", "services", "ordinary", "files tools memory"),
         ("enforce", "services connected prepared", "ordinary", "files tools memory"),
-        ("enforce", "many_tools connected", "ordinary", "files tools memory"),
+        ("enforce", "services connected small_window", "ordinary", "files tools memory"),
+        ("enforce", "many_tools pinned connected", "ordinary", "files tools memory"),
         ("enforce", "blocked services connected", "ordinary", "files memory"),
         ("enforce", "protected", "ordinary", "files memory privacy"),
         ("enforce", "protected prepared", "lease", "files memory privacy"),
@@ -194,6 +258,26 @@ async def test_a_chat_sends_what_the_preview_shows(
         await _link_services(chat, pages=40)
     if "connected" in given:
         await _connect()
+    if "pinned" in given:
+        async with TestSession() as db:
+            wiki = select(McpTool.id).where(McpTool.name == WIKI).scalar_subquery()
+            link = update(AgentMcpToolLink).where(AgentMcpToolLink.mcp_tool_id == wiki)
+            await db.execute(link.values(pinned=True))
+            await db.commit()
+    if "small_window" in given:
+        async with TestSession() as db:
+            await db.execute(update(Model).values(context_window=16_000))
+            await db.commit()
+    if "claude_tools" in given:
+        await _add_middleware(chat, *CLAUDE_TOOLS)
+    if "background" in given:
+        await _work_in_the_background(chat)
+    if "approval_rule" in given:
+        await _ask_before_every_tool()
+    if "company_setting" in given:
+        await _switch_off(f"tool:{uuid4()}")
+    if "helper_off" in given:
+        await _switch_off(await _helper_key())
     if "blocked" in given:
         await _company(tool_risk=dict.fromkeys(["external_mutation", "write_internal"], "block"))
     if "profile" in given:
@@ -207,13 +291,15 @@ async def test_a_chat_sends_what_the_preview_shows(
     run = await chat.ask(SALES)
 
     _assert_sent(shown, chat.requests[0])
-    if "many_tools" not in given:
+    searches = "many_tools" in given or "small_window" in given
+    if not searches:
         _assert_weighed(previewed, chat.requests[0])
     assert (run.llm_path or "ordinary") == path
     shown_sections = [block["origin"] for block in shown["blocks"]]
     profile = ["profile"] if "profile" in given else []
-    assert shown_sections == ["author", "rules", *sections.split(), "chat", *profile]
-    assert ("tools_searched" in shown["warnings"]) is ("many_tools" in given)
+    added = ["other"] if "claude_tools" in given else []
+    assert shown_sections == ["author", "rules", *sections.split(), "chat", *profile, *added]
+    assert ("tools_searched" in shown["warnings"]) is searches
     hidden = {"write_file", WIKI} if "blocked" in given else set()
     assert hidden.isdisjoint(_names(shown["tools"]))
 
@@ -248,9 +334,20 @@ async def _run_on_schedule(chat: ClaudeChat) -> ConversationRun:
     return run
 
 
-@pytest.mark.parametrize("prepared", [False, True])
-@pytest.mark.parametrize("saves", ["off", "auto"])
-@pytest.mark.parametrize("has", ["", "helper", "text_skill services connected helper profile"])
+@pytest.mark.parametrize(
+    ("prepared", "saves", "has"),
+    [
+        *product(
+            [False, True],
+            ["off", "auto"],
+            ["", "helper", "text_skill services connected helper profile"],
+        ),
+        (True, "off", "services"),
+        (True, "off", "helper company_setting"),
+        (False, "off", "helper helper_off"),
+        (False, "off", "claude_tools"),
+    ],
+)
 async def test_a_schedule_sends_what_its_preview_shows(
     chat: ClaudeChat,
     named: None,
@@ -271,7 +368,14 @@ async def test_a_schedule_sends_what_its_preview_shows(
         await _install_skill(chat, monkeypatch, kind="text")
     if "services" in given:
         await _link_services(chat)
+    if "connected" in given:
         await _connect()
+    if "claude_tools" in given:
+        await _add_middleware(chat, *CLAUDE_TOOLS)
+    if "company_setting" in given:
+        await _switch_off(f"tool:{uuid4()}")
+    if "helper_off" in given:
+        await _switch_off(await _helper_key())
     if "profile" in given:
         await _remember(chat, "존댓말로 답한다")
     async with TestSession() as db:
@@ -284,7 +388,7 @@ async def test_a_schedule_sends_what_its_preview_shows(
     run = await _run_on_schedule(chat)
 
     assert run.status == "completed", run.error_code
-    asks = "text_skill" in given
+    asks = "text_skill" in given or "services" in given
     assert (run.llm_path == "lease") is (prepared and saves == "off" and not asks)
     _assert_sent(shown, chat.requests[0])
     _assert_weighed(previewed, chat.requests[0])
@@ -315,14 +419,16 @@ async def test_an_agent_that_is_not_saved_yet_sends_what_its_preview_showed(
 ) -> None:
     draft: dict[str, Any] = {"system_prompt": "## 공통 규칙\n\n매출을 정리합니다."}
     if has:
-        await _link_services(chat)
+        await _link_services(chat, pages=40)
         await _connect()
         await chat.add_helper()
     async with TestSession() as db:
         draft["model_id"] = str((await db.get_one(Agent, chat.agent_id)).model_id)
         if has:
             draft["tool_ids"] = [str(await db.scalar(select(Tool.id)))]
-            draft["mcp_tool_ids"] = [str(await db.scalar(select(McpTool.id)))]
+            pages = dict((await db.execute(select(McpTool.name, McpTool.id))).tuples().all())
+            draft["mcp_tool_ids"] = [str(page) for page in pages.values()]
+            draft["pinned_mcp_tool_ids"] = [str(pages[WIKI])]
             draft["sub_agent_ids"] = [str(await db.scalar(select(AgentSubAgentLink.sub_agent_id)))]
     shown = await chat.client.post("/api/agents/prompt-preview", json={"draft": draft})
     assert shown.status_code == 200, shown.text
@@ -332,8 +438,25 @@ async def test_an_agent_that_is_not_saved_yet_sends_what_its_preview_showed(
     await chat.ask(SALES)
 
     _assert_sent(shown.json(), chat.requests[0])
+    assert (WIKI in _names(shown.json()["tools"])) is bool(has)
     assert shown.json()["version"] is None
     assert shown.json()["blocks"][0] == {"origin": "author", "text": draft["system_prompt"]}
+
+
+async def test_a_change_that_is_not_saved_yet_is_in_the_preview(chat: ClaudeChat) -> None:
+    await _read_only(chat)
+    draft = {
+        "runtime_policy": None,
+        "middleware_configs": [{"type": "anthropic_text_editor", "params": {}}],
+    }
+    shown = await _preview(chat, draft)
+    saved = await chat.client.put(f"/api/agents/{chat.agent_id}", json=draft)
+    assert saved.status_code == 200, saved.text
+    chat = await _another(chat)
+    await chat.ask(SALES)
+
+    _assert_sent(shown, chat.requests[0])
+    assert {"write_file", "str_replace_based_edit_tool"} <= set(_names(shown["tools"]))
 
 
 async def _all_rows() -> dict[str, str]:
@@ -397,11 +520,23 @@ async def test_a_chat_with_a_shared_agent_sends_what_its_editor_was_shown(
     with authz_override(test_app, authz):
         chat = await _another(chat)
         shown = await _preview(chat)
+        scheduled = await _preview(chat, entry="trigger")
         run = await chat.ask(SALES)
 
     _assert_sent(shown, chat.requests[0])
     assert (run.llm_path == "lease") is prepared
     assert "존댓말로 답한다" in shown["blocks"][-1]["text"]
+    assert [block["origin"] for block in scheduled["blocks"]] == ["author"]
+    assert scheduled["tools"] == [] and {"reason": "identity_changed"} in scheduled["excluded"]
+
+
+async def test_the_preview_says_that_a_model_picks_the_tools_of_each_request(
+    chat: ClaudeChat,
+) -> None:
+    assert (await _preview(chat))["warnings"] == []
+    await _add_middleware(chat, "llm_tool_selector")
+    assert (await _preview(chat))["warnings"] == ["tools_selected"]
+    assert chat.requests == []
 
 
 async def test_an_editor_sees_nothing_that_belongs_to_the_owner(
@@ -469,6 +604,10 @@ def test_the_headings_an_author_or_a_person_wrote_make_no_block_of_their_own() -
 
 @pytest.mark.parametrize("language", ["ko", "en"])
 def test_the_screen_has_a_title_for_every_block(language: str) -> None:
-    file = Path(__file__).parents[2] / "frontend" / "messages" / f"{language}.json"
-    titles = json.loads(file.read_text())["agent"]["settings"]["draftPreview"]["sections"]
-    assert set(titles) == set(get_args(BlockOrigin.__value__))
+    screen = Path(__file__).parents[2] / "frontend"
+    texts = json.loads((screen / "messages" / f"{language}.json").read_text())
+    titles = texts["agent"]["settings"]["draftPreview"]["sections"]
+    known = (screen / "src/lib/api/agents.ts").read_text().split("PROMPT_SECTIONS = [")[1]
+    origins = set(get_args(BlockOrigin.__value__))
+    assert set(titles) == origins
+    assert set(re.findall(r"'(\w+)'", known.split("]")[0])) == origins

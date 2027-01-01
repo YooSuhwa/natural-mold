@@ -426,6 +426,7 @@ async def test_previews_leave_out_what_the_viewer_cannot_see(
         assert answer.status_code == 200, answer.text
         for secret in ("secret-tool", str(tool), str(child)):
             assert secret not in answer.text
+    assert answer.json()["excluded"].count({"reason": "hidden"}) == 1
 
 
 async def test_a_shared_link_is_shown_as_shared_and_can_be_let_go(
