@@ -152,10 +152,12 @@ def chat_section(
     reads: str | None = None,
     saves: str | None = None,
     memo: str | None = None,
+    answers_with: str | None = None,
     profile: str = "",
 ) -> str:
     """Part B. ``thread_id`` only when the run writes files; ``reads`` and ``saves`` are memory
-    scopes (``user``, ``agent``, ``both``); ``memo`` is ``read`` or ``propose``."""
+    scopes (``user``, ``agent``, ``both``); ``memo`` is ``read`` or ``propose``;
+    ``answers_with`` is the tool that takes the answer of a run with a fixed answer format."""
     lines = [CHAT_HEADING]
     if name:
         lines.append(f"- 사용자 표시 이름: {json.dumps(name, ensure_ascii=False)} (부를 때만 사용)")
@@ -169,6 +171,8 @@ def chat_section(
         saved = _TIERS[saves] if saves else "하지 않음"
         shared = f". 공유 메모: {_MEMO[memo]}" if memo else ""
         lines.append(f"- 읽는 기억: {read}. 저장: {saved}{shared}")
+    if answers_with:
+        lines.append(f"- 마지막 답: 글로 적지 않고 {answers_with} 도구를 호출해 전달")
     if profile:
         lines.append(f"\n{profile}")
     return "\n".join(lines)
@@ -202,6 +206,7 @@ def run_instructions(
     search: bool = False,
     saves: str | None = None,
     memo: str | None = None,
+    answers_with: str | None = None,
     profile: str = "",
 ) -> str:
     """The instructions of a run with the agent's own ``prompt``, on every path the same.
@@ -230,6 +235,7 @@ def run_instructions(
             reads=reads,
             saves=saves,
             memo=memo,
+            answers_with=answers_with,
             profile=profile,
         ),
     )

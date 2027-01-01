@@ -14,6 +14,7 @@ import pytest
 from app.agent_runtime.runtime import instructions
 from app.agent_runtime.runtime.prompts import _artifact_file_instruction_prompt
 from app.agent_runtime.skill_executor import picture_note
+from app.agent_runtime.structured_output import OUTPUT_TOOL
 from app.conversation_gate.ingress import inspect_model_system
 from app.services.agent_invocation_service import _with_user_display_name_context
 from app.services.conversation_stream_service import with_user_display_name_context
@@ -67,6 +68,13 @@ def written(own: str = OWN, chat: str = CHAT, name: str = "테스트 사용자",
 
 def test_the_sections_make_the_text_the_models_were_tried_with() -> None:
     assert written() == AGREED
+
+
+def test_a_step_with_an_answer_format_is_told_how_to_answer() -> None:
+    line = "- 마지막 답: 글로 적지 않고 WorkflowOutput 도구를 호출해 전달"
+    text = written(answers_with=OUTPUT_TOOL, profile="## 프로필\n- 보고서를 씁니다.")
+    assert text == f"{AGREED}\n{line}\n\n## 프로필\n- 보고서를 씁니다."
+    assert instructions.helper_rules(text) == instructions.helper_rules(AGREED)
 
 
 def test_every_rule_stands_once() -> None:
@@ -246,7 +254,7 @@ async def test_the_privacy_check_leaves_the_fixed_text_alone(action: Any) -> Non
         instructions.services_section({}, search=True),
         instructions.memory_section(reads=True, search=False, saves=False),
         instructions.chat_section(zone="Asia/Seoul", reads="agent", memo="propose"),
-        instructions.chat_section(zone="Asia/Seoul", memo="read"),
+        instructions.chat_section(zone="Asia/Seoul", memo="read", answers_with=OUTPUT_TOOL),
         picture_note(CHAT, ["chart.png"]),
     ):
         assert await inspect_model_system(policy, text, direction="ingress") == text

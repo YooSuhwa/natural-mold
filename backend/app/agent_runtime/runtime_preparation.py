@@ -59,6 +59,7 @@ from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
+from app.agent_runtime.structured_output import OUTPUT_TOOL
 from app.agent_runtime.tool_manifest import build_services_prompt, pinned_tool_manifest
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.cancel_deferred import finish_then_cancel
@@ -594,6 +595,7 @@ async def prepare_runtime_components_impl(
         search=reads is not None,
         saves=saves,
         memo=memo,
+        answers_with=OUTPUT_TOOL if cfg.output_schema else None,
         profile="\n\n".join(facts),
     )
     if include_agent_memory_file:
