@@ -1,6 +1,9 @@
+import { http, HttpResponse } from 'msw'
 import { mockModelList } from '../mocks/fixtures'
+import { server } from '../setup'
 import { render, screen, userEvent, within } from '../test-utils'
 import ManualCreationPage from '@/app/agents/new/manual/page'
+import ko from '../../messages/ko.json'
 
 const mockUseModels = vi.fn()
 const mockRefetchModels = vi.fn()
@@ -81,4 +84,40 @@ it('puts the settings typed in the visual tab into the form', async () => {
   expect(screen.getByRole('textbox', { name: '설명' })).toHaveValue('새 설명')
   await user.click(screen.getByRole('tab', { name: '폼' }))
   expect(screen.getByPlaceholderText('에이전트 지침을 입력하세요')).toHaveValue('새 지침')
+})
+
+it('previews what is typed before the agent is saved', async () => {
+  const user = userEvent.setup()
+  const sent: unknown[] = []
+  server.use(
+    http.post('*/api/agents/prompt-preview', async ({ request }) => {
+      sent.push(await request.json())
+      return HttpResponse.json({
+        version: null,
+        estimated_tokens: 120,
+        blocks: [{ origin: 'author', text: '보낼 지침' }],
+        tools: [],
+        warnings: [],
+        excluded: [],
+      })
+    }),
+  )
+  mockUseModels.mockReturnValue({ data: mockModelList, isLoading: false, isError: false })
+  render(<ManualCreationPage />)
+  await user.type(screen.getByPlaceholderText('에이전트 지침을 입력하세요'), '새 지침')
+  await user.click(screen.getByRole('button', { name: ko.agent.settings.draftPreview.title }))
+  expect(await screen.findByText('보낼 지침')).toBeVisible()
+
+  expect(sent).toMatchObject([
+    {
+      agent_id: null,
+      draft: {
+        system_prompt: '새 지침',
+        model_id: mockModelList[0].id,
+        identity_mode: 'per_user',
+        tool_ids: [],
+        middleware_configs: [],
+      },
+    },
+  ])
 })

@@ -14,20 +14,25 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import schedule_stop, trigger_executor
+from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY
 from app.agent_runtime.runtime.instructions import run_instructions, with_rule
 from app.agent_runtime.runtime_policy import (
     AsyncSubagentsPolicyV1,
     AsyncSubagentV1,
     FilesystemPolicyV1,
+    ReferencePolicyV1,
     RuntimePolicyV1,
     TodoPolicyV1,
     runtime_policy_to_json,
 )
 from app.agent_runtime.trigger_calendar import capture, firing_scope
+from app.authz.fake import FakeAuthz
+from app.authz.service import AuthzService
+from app.authz.service_types import AuthzMode
 from app.config import settings
 from app.conversation_gate.model_middleware import PLACEHOLDER_GUIDANCE
 from app.database import Base
@@ -35,14 +40,16 @@ from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.agent_trigger import AgentTrigger
 from app.models.conversation_run import ConversationRun
+from app.models.credential import Credential
 from app.models.guardrail_template import GuardrailTemplate, GuardrailTemplateVersion
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.memory import AgentMemorySettings, UserMemorySettings
 from app.models.model import Model
 from app.models.organization import Tenant
+from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.resource_policy import ResourcePolicy
-from app.models.tool import Tool
+from app.models.tool import AgentToolLink, Tool
 from app.models.user import User
 from app.schemas.prompt_preview import BlockOrigin, PreviewInput
 from app.services import memory_profile, prepared_trigger_entry, run_preview
@@ -52,6 +59,7 @@ from tests.authz.agent_route_fixture import ME, authz_override
 from tests.authz.agent_route_fixture import enforce as enforce_agents
 from tests.authz.e01_support import seed
 from tests.authz.f05_support import CALLER, OWNER, loaded, shared_agent
+from tests.authz.shared_agent_support import screen_request
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.claude_chat import ClaudeChat
 from tests.claude_requests import Request
@@ -115,6 +123,15 @@ def _assert_weighed(weighed: dict[str, str], request: Request) -> None:
     assert weighed == {name: sent.get(name) for name in weighed}
 
 
+def _open_screen(body: Any) -> dict[str, Any]:
+    """What the settings screen asks a preview of, with nothing changed on it."""
+    unused = {"name", "description", "opener_questions", "shown_link_ids"}
+    sent = {name: value for name, value in screen_request(body).items() if name not in unused}
+    for name, rows in (("pinned_tool_ids", "tools"), ("pinned_mcp_tool_ids", "mcp_tools")):
+        sent[name] = [row["id"] for row in body[rows] if row.get("pinned")]
+    return sent
+
+
 async def _company(**guardrails: Any) -> None:
     async with TestSession() as db:
         tenant = await db.get_one(Tenant, TEST_TENANT_ID)
@@ -149,9 +166,9 @@ async def _switch_off(*keys: str) -> None:
         await db.commit()
 
 
-async def _helper_key() -> str:
+async def _helper_id() -> UUID:
     async with TestSession() as db:
-        return f"agent:{await db.scalar(select(AgentSubAgentLink.sub_agent_id))}"
+        return (await db.scalars(select(AgentSubAgentLink.sub_agent_id))).one()
 
 
 async def _ask_before_every_tool() -> None:
@@ -167,22 +184,23 @@ async def _ask_before_every_tool() -> None:
         await _company(mode="enforced", default_template=f"company:{template.id}")
 
 
-async def _work_in_the_background(chat: ClaudeChat) -> None:
+async def _work_in_the_background(chat: ClaudeChat, *, recalls: bool) -> None:
     """The linked agent may be given work that the chat does not wait for."""
     async with TestSession() as db:
-        helper = await db.get_one(Agent, await db.scalar(select(AgentSubAgentLink.sub_agent_id)))
+        helper = await db.get_one(Agent, await _helper_id())
         helper.runtime_policy = runtime_policy_to_json(RuntimePolicyV1(version=1))
         db.add(AgentMemorySettings(agent_id=helper.id, memory_policy_override="off"))
         chosen = AsyncSubagentsPolicyV1(agents={str(helper.id): AsyncSubagentV1()})
-        policy = RuntimePolicyV1(version=1, async_subagents=chosen)
+        past = ReferencePolicyV1(past_conversations=recalls)
+        policy = RuntimePolicyV1(version=1, async_subagents=chosen, reference=past)
         (await db.get_one(Agent, chat.agent_id)).runtime_policy = runtime_policy_to_json(policy)
         await db.commit()
 
 
-async def _add_middleware(chat: ClaudeChat, *types: str) -> None:
+async def _add_middleware(chat: ClaudeChat, *types: str, **values: Any) -> None:
     async with TestSession() as db:
         agent = await db.get_one(Agent, chat.agent_id)
-        agent.middleware_configs = [{"type": kind, "params": {}} for kind in types]
+        agent.middleware_configs = [{"type": kind, "params": values} for kind in types]
         await db.commit()
 
 
@@ -200,7 +218,13 @@ CLAUDE_TOOLS = ("anthropic_memory", "anthropic_text_editor", "anthropic_file_sea
         ("enforce", "helper helper_off", "lease", "files memory team"),
         ("enforce", "helper approval_rule", "ordinary", "files memory"),
         ("enforce", "helper background", "ordinary", "files memory"),
+        ("enforce", "helper background no_recall", "ordinary", "files memory"),
+        ("enforce", "helper skill prepared", "ordinary", "files skills memory"),
+        ("enforce", "helper text_skill prepared", "ordinary", "files unchecked_skills memory"),
+        ("enforce", "helper services prepared", "ordinary", "files tools memory"),
+        ("enforce", "helper helper_services skill prepared", "ordinary", "files skills memory"),
         ("enforce", "claude_tools profile", "ordinary", "files memory"),
+        ("enforce", "claude_tools protected", "ordinary", "files memory privacy"),
         ("enforce", "skill", "ordinary", "files skills memory"),
         ("enforce", "text_skill", "ordinary", "files unchecked_skills memory"),
         ("enforce", "text_skill prepared", "ordinary", "files unchecked_skills memory"),
@@ -223,6 +247,10 @@ CLAUDE_TOOLS = ("anthropic_memory", "anthropic_text_editor", "anthropic_file_sea
         ("off", "text_skill", "ordinary", "files skills memory"),
         ("off", "text_skill prepared", "lease", "files skills memory"),
         ("off", "services connected prepared", "lease", "files tools memory"),
+        ("off", "services prepared", "lease", "files memory"),
+        ("off", "services prepared saved_key", "lease", "files memory"),
+        ("off", "helper prepared saved_key", "ordinary", "files memory"),
+        ("off", "helper helper_services prepared saved_key", "lease", "files memory"),
     ],
 )
 async def test_a_chat_sends_what_the_preview_shows(
@@ -254,6 +282,8 @@ async def test_a_chat_sends_what_the_preview_shows(
         await _install_skill(chat, monkeypatch, kind="text")
     if "services" in given:
         await _link_services(chat)
+    if "helper_services" in given:
+        await _link_services(replace(chat, agent_id=await _helper_id()))
     if "many_tools" in given:
         await _link_services(chat, pages=40)
     if "connected" in given:
@@ -271,13 +301,13 @@ async def test_a_chat_sends_what_the_preview_shows(
     if "claude_tools" in given:
         await _add_middleware(chat, *CLAUDE_TOOLS)
     if "background" in given:
-        await _work_in_the_background(chat)
+        await _work_in_the_background(chat, recalls="no_recall" not in given)
     if "approval_rule" in given:
         await _ask_before_every_tool()
     if "company_setting" in given:
         await _switch_off(f"tool:{uuid4()}")
     if "helper_off" in given:
-        await _switch_off(await _helper_key())
+        await _switch_off(f"agent:{await _helper_id()}")
     if "blocked" in given:
         await _company(tool_risk=dict.fromkeys(["external_mutation", "write_internal"], "block"))
     if "profile" in given:
@@ -346,6 +376,7 @@ async def _run_on_schedule(chat: ClaudeChat) -> ConversationRun:
         (True, "off", "helper company_setting"),
         (False, "off", "helper helper_off"),
         (False, "off", "claude_tools"),
+        (True, "off", "asks_first"),
     ],
 )
 async def test_a_schedule_sends_what_its_preview_shows(
@@ -375,7 +406,7 @@ async def test_a_schedule_sends_what_its_preview_shows(
     if "company_setting" in given:
         await _switch_off(f"tool:{uuid4()}")
     if "helper_off" in given:
-        await _switch_off(await _helper_key())
+        await _switch_off(f"agent:{await _helper_id()}")
     if "profile" in given:
         await _remember(chat, "존댓말로 답한다")
     async with TestSession() as db:
@@ -383,12 +414,18 @@ async def test_a_schedule_sends_what_its_preview_shows(
         mine.trigger_memory_write_policy = saves
         await db.commit()
 
-    shown = await _preview(chat, entry="trigger", timezone=ZONE)
+    draft: dict[str, Any] = {}
+    if "asks_first" in given:
+        asked = {"interrupt_on": {"resolve_relative_date": True}}
+        draft["middleware_configs"] = [{"type": "human_in_the_loop", "params": asked}]
+    shown = await _preview(chat, draft, entry="trigger", timezone=ZONE)
     previewed = dict(weighed)
+    saved = await chat.client.put(f"/api/agents/{chat.agent_id}", json=draft)
+    assert saved.status_code == 200, saved.text
     run = await _run_on_schedule(chat)
 
     assert run.status == "completed", run.error_code
-    asks = "text_skill" in given or "services" in given
+    asks = not {"text_skill", "services", "asks_first"}.isdisjoint(given)
     assert (run.llm_path == "lease") is (prepared and saves == "off" and not asks)
     _assert_sent(shown, chat.requests[0])
     _assert_weighed(previewed, chat.requests[0])
@@ -429,7 +466,7 @@ async def test_an_agent_that_is_not_saved_yet_sends_what_its_preview_showed(
             pages = dict((await db.execute(select(McpTool.name, McpTool.id))).tuples().all())
             draft["mcp_tool_ids"] = [str(page) for page in pages.values()]
             draft["pinned_mcp_tool_ids"] = [str(pages[WIKI])]
-            draft["sub_agent_ids"] = [str(await db.scalar(select(AgentSubAgentLink.sub_agent_id)))]
+            draft["sub_agent_ids"] = [str(await _helper_id())]
     shown = await chat.client.post("/api/agents/prompt-preview", json={"draft": draft})
     assert shown.status_code == 200, shown.text
     made = await chat.client.post("/api/agents", json={"name": "매출 정리", **draft})
@@ -467,20 +504,29 @@ async def _all_rows() -> dict[str, str]:
         }
 
 
-@pytest.mark.parametrize("entry", ["chat", "trigger"])
+@pytest.mark.parametrize(
+    ("entry", "leased"), [("chat", False), ("trigger", False), ("trigger", True)]
+)
 async def test_a_preview_saves_nothing_and_reaches_no_server(
-    chat: ClaudeChat, cards: None, monkeypatch: pytest.MonkeyPatch, entry: str
+    chat: ClaudeChat, cards: None, monkeypatch: pytest.MonkeyPatch, entry: str, leased: bool
 ) -> None:
-    """The agent and its helper have a server whose token has to be refreshed before use."""
-    await _install_skill(chat, monkeypatch)
+    """The agent has a server whose token has to be refreshed before use. So has its helper, but
+    not with ``leased``: then the inputs of a run could be frozen, if no tool needs approval."""
+    monkeypatch.setattr(settings, "prepared_run_lease_enabled", leased)
     await chat.add_helper()
     await _link_services(chat)
+    if not leased:
+        await _install_skill(chat, monkeypatch)
     async with TestSession() as db:
         server = (await db.scalars(select(McpServer))).one()
         server.credential_definition_key = "mcp_oauth2"
-        helper = (await db.scalars(select(AgentSubAgentLink.sub_agent_id))).one()
-        page = (await db.scalars(select(McpTool.id))).one()
-        db.add(AgentMcpToolLink(agent_id=helper, mcp_tool_id=page, required=True))
+        if leased:
+            await db.execute(delete(AgentToolLink))
+            (await db.get_one(UserMemorySettings, TEST_USER_ID)).trigger_memory_write_policy = "off"
+        else:
+            page = (await db.scalars(select(McpTool.id))).one()
+            helper = await _helper_id()
+            db.add(AgentMcpToolLink(agent_id=helper, mcp_tool_id=page, required=True))
         await db.commit()
         given = (db, TEST_USER_ID, "mcp_server", server, "mcp_oauth2")
         await _oauth_connection(*given, status="active")
@@ -530,6 +576,53 @@ async def test_a_chat_with_a_shared_agent_sends_what_its_editor_was_shown(
     assert scheduled["tools"] == [] and {"reason": "identity_changed"} in scheduled["excluded"]
 
 
+@pytest.mark.parametrize(
+    ("who", "mode"), [("owner", "legacy"), ("owner", "enforce"), ("editor", "enforce")]
+)
+async def test_the_open_settings_screen_shows_what_the_chat_sends(
+    chat: ClaudeChat,
+    cards: None,
+    db: AsyncSession,
+    test_app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    who: str,
+    mode: AuthzMode,
+) -> None:
+    """The screen sends every field each time, whether the person changed it or not. Only the
+    owner of a linked agent talks with it while it works."""
+    await _use_prepared_runs(chat)
+    await chat.add_helper()
+    await _link_services(chat)
+    await _connect()
+    if who == "owner":
+        await _install_skill(chat, monkeypatch)
+    helper = await _helper_id()
+    await seed(db)
+    if who == "editor":
+        for owned in (Agent, Tool, McpServer, Credential, ResourceCredentialBinding):
+            await db.execute(update(owned).values(user_id=OWNER))
+        await db.commit()
+    relations = ("can_run", "can_view_config", "can_edit")
+    held = {(ME, relation, f"agent:{chat.agent_id}") for relation in relations}
+    runs_helper = f"agent:{chat.agent_id}" if who == "editor" else ME
+    held.add((runs_helper, "can_run", f"agent:{helper}"))
+    authz = AuthzService(FakeAuthz(frozenset(held)), mode=mode, enforce_types=frozenset({"agent"}))
+    monkeypatch.setattr("app.authz.runtime._current", authz)
+    with authz_override(test_app, authz):
+        chat = await _another(chat)
+        url = f"/api/agents/{chat.agent_id}"
+        draft = _open_screen((await chat.client.get(url)).json())
+        shown = await _preview(chat, draft)
+        saved = await chat.client.put(url, json=draft)
+        assert saved.status_code == 200, saved.text
+        await chat.ask(SALES)
+
+    _assert_sent(shown, chat.requests[0])
+    assert ("reply_team_message" in _names(shown["tools"])) is (who == "owner")
+    assert WIKI in _names(shown["tools"])
+    assert "delegation_estimated" in shown["warnings"]
+
+
 async def test_the_preview_says_that_a_model_picks_the_tools_of_each_request(
     chat: ClaudeChat,
 ) -> None:
@@ -537,6 +630,30 @@ async def test_the_preview_says_that_a_model_picks_the_tools_of_each_request(
     await _add_middleware(chat, "llm_tool_selector")
     assert (await _preview(chat))["warnings"] == ["tools_selected"]
     assert chat.requests == []
+
+
+VALUES: dict[str, dict[str, Any]] = {
+    "summarization": {"trigger": ["tokens", 4000], "keep": ["messages", 20]},
+    "human_in_the_loop": {"interrupt_on": {"write_file": True}},
+    "pii": {"pii_type": "email", "strategy": "block"},
+    "llm_tool_selector": {"max_tools": 5, "always_include": ["ask_user"]},
+    "model_call_limit": {"run_limit": 5, "exit_behavior": "end"},
+    "tool_call_limit": {"run_limit": 5, "exit_behavior": "continue"},
+    "tool_retry": {"max_retries": 2},
+    "model_retry": {"max_retries": 2},
+    "openai_moderation": {"check_input": True, "exit_behavior": "end"},
+}
+
+
+@pytest.mark.parametrize("kind", [*MIDDLEWARE_REGISTRY, "one-that-is-gone"])
+async def test_an_agent_with_any_middleware_has_a_preview(chat: ClaudeChat, kind: str) -> None:
+    for values in ({}, VALUES.get(kind, {"since": "removed"})):
+        await _add_middleware(chat, kind, **values)
+        for entry in ("chat", "trigger"):
+            shown = await _preview(chat, entry=entry)
+            assert "ask_user" in _names(shown["tools"]) or entry == "trigger"
+        services = await chat.client.get(f"/api/agents/{chat.agent_id}/tool-manifest-preview")
+        assert services.status_code == 200, services.text
 
 
 async def test_an_editor_sees_nothing_that_belongs_to_the_owner(

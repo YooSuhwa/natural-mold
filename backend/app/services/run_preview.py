@@ -74,7 +74,8 @@ from app.authz.execution_mode import available, enroll_new_chat
 from app.authz.org_context import OrgContext
 from app.authz.runtime_access_planner import child_link_required
 from app.authz.service import AuthzService
-from app.chat_recovery.identity import recovery_runtime_digest
+from app.authz.tool_definitions import DefinitionPin
+from app.chat_recovery.identity import child_runtime_pin, recovery_runtime_digest
 from app.config import settings
 from app.conversation_gate.model_middleware import PLACEHOLDER_GUIDANCE
 from app.conversation_gate.policy import current_web_ingress_policy
@@ -101,7 +102,7 @@ from app.services.company_execution_settings import (
 )
 from app.services.conversation_agent_context import async_subagent_targets
 from app.services.conversation_stream_service import resolve_fallback_chain
-from app.team.offers import may_split, prepared_agents
+from app.team.offers import eligible, may_split, prepared_agents
 from app.team.split import TEAM_TASKS
 from app.team.tools import tools as team_tools
 from app.tool_gateway.catalog import selected_catalog
@@ -195,7 +196,7 @@ async def preview_run(
     configs = _tool_configs(cfg)
     planned_run = planned_tools(
         configs,
-        cfg.connection_skipped,
+        cfg.connection_skipped if way == "ordinary" else [],
         tool_risk=company,
         stored_policy=stored,
         asks=not trigger,
@@ -228,14 +229,17 @@ async def preview_run(
         profile=memory.profile,
     )
     system = with_services(system, services)
-    if not trigger and (await current_web_ingress_policy(db, context.tenant_id)).text_only_model:
+    protected = (
+        not trigger and (await current_web_ingress_policy(db, context.tenant_id)).text_only_model
+    )
+    if protected:
         system = with_rule(system, PLACEHOLDER_GUIDANCE)
     graph = _graph_tools(cfg, way, run_id, trigger=trigger)
     tools, searched = _listed(planned_run, graph, company, model, bool(children), excluded)
     added = _claude_middleware(cfg)
     tools += [
         {"key": f"builtin:{name}", "name": name, "origin": "builtin", "exposure": "direct"}
-        for name in (tool.name for layer in added for tool in layer.tools)
+        for name in _claude_tools(added, protected=protected)
     ]
     says = [text for layer in added if (text := getattr(layer, "system_prompt", None))]
     return RunPreview(system, "\n\n".join(says), services, tools, searched)
@@ -448,18 +452,58 @@ async def _way(
         return "split"
     if not trigger and (
         has_live_chat_tools(cfg, split=False)
-        or _recovers(cfg, version=1)
+        or (settings.chat_run_recovery_enabled and await _recovers(db, cfg, children, version=1))
         or (contract and needs_execution_receipt(cfg))
     ):
         return "ordinary"
     return "lease" if _fits_a_lease(cfg, children, writes=writes, team=False) else "ordinary"
 
 
-def _recovers(cfg: OrganizationChatConfig, *, version: int) -> bool:
-    """Whether a lost worker's run could go on from its checkpoint, its linked agents aside."""
-    alone = replace(cfg, subagents_config=None, async_subagents=(), access_plan=None)
-    return (version != 1 or settings.chat_run_recovery_enabled) and (
-        recovery_runtime_digest(alone, version=version) is not None
+async def _recovers(
+    db: AsyncSession, cfg: OrganizationChatConfig, children: Sequence[_Child], *, version: int
+) -> bool:
+    """Whether a lost worker's run could go on from its checkpoint. A run pins the version of
+    each skill that was inspected, which a preview does not: any pin stands for it."""
+    plan = cfg.access_plan
+    alone = replace(
+        cfg,
+        subagents_config=None,
+        async_subagents=(),
+        access_plan=plan and replace(plan, sub_agent_links=()),
+        agent_skills=_pinned(cfg.agent_skills),
+    )
+    if recovery_runtime_digest(alone, version=version) is None:
+        return False
+    return not children or (
+        all(child_runtime_pin(_child_config(cfg, child), {"tools": []}) for child in children)
+        and await child_instructions_allowed(db, cfg.org_context)
+    )
+
+
+def _pinned(skills: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    return [
+        skill | DefinitionPin("skill", uuid.UUID(skill["id"]), "0" * 64, False).fields()
+        for skill in skills or []
+    ]
+
+
+def _child_config(cfg: OrganizationChatConfig, child: _Child) -> OrganizationChatConfig:
+    """The part of a linked agent's configuration that decides what its parent may do with it."""
+    key = None if _allows_keyless_dev_model(child.model) else _KEY
+    return replace(
+        cfg,
+        agent_id=str(child.agent.id),
+        user_id=str(child.agent.user_id),
+        api_key=key,
+        resolved_model_credential_id=key,
+        model_id=str(child.model.id) if child.model else None,
+        tools_config=child.runtime.tools_config,
+        access_plan=child.runtime.plan,
+        agent_skills=_pinned(child.runtime.agent_skills),
+        subagents_config=None,
+        async_subagents=(),
+        model_fallback_chain=None,
+        workflow_tools=[],
     )
 
 
@@ -598,15 +642,20 @@ async def _chat_tools(
     found += reference_tools_for_run(cfg)
     found += async_task_tools_for_run(cfg, run_id)
     found += send_tools_for_run(cfg, run_id)
-    if way == "split" or (
-        contract
-        and children
-        and _recovers(cfg, version=2)
-        and await child_instructions_allowed(db, cfg.org_context)
-        and await prepared_agents(db, cfg, [child.agent.id for child in children])
-    ):
+    if way == "split" or (contract and await _offers_team_tools(db, cfg, children)):
         found += team_tools(child=False, split=way == "split")
     return found
+
+
+async def _offers_team_tools(
+    db: AsyncSession, cfg: OrganizationChatConfig, children: Sequence[_Child]
+) -> bool:
+    """Whether an ordinary run talks with the linked agents it has given work to."""
+    if not children or not await _recovers(db, cfg, children, version=2):
+        return False
+    if cfg.async_subagents:
+        return bool(await prepared_agents(db, cfg, [child.agent.id for child in children]))
+    return any([await eligible(db, cfg, _child_config(cfg, child)) for child in children])
 
 
 async def _skill_tools(
@@ -659,10 +708,21 @@ def _claude_middleware(cfg: OrganizationChatConfig) -> list[Any]:
         [
             config
             for config in cfg.middleware_configs or ()
-            if MIDDLEWARE_REGISTRY.get(str(config.get("type")), {}).get("provider_specific")
-            == "anthropic"
+            if (kind := str(config.get("type"))) not in DEEPAGENT_BUILTIN_TYPES
+            and MIDDLEWARE_REGISTRY.get(kind, {}).get("provider_specific") == "anthropic"
         ]
     )
+
+
+def _claude_tools(middleware: Sequence[Any], *, protected: bool) -> list[str]:
+    """The names of their tools. A chat whose personal data is ``protected`` leaves out those
+    that are sent as a type of Claude's own (``conversation_gate/model_middleware.py``)."""
+    return [
+        tool.name
+        for layer in middleware
+        if not (protected and hasattr(layer, "tool_type"))
+        for tool in layer.tools
+    ]
 
 
 def _document_tools(cfg: OrganizationChatConfig, run_id: str) -> list[str]:
