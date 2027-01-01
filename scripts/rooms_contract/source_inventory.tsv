@@ -1665,6 +1665,7 @@ services/conversation_agent_context.py	async_subagent_targets	not chosen or not 
 services/conversation_agent_context.py	resolve_agent_context	agent is None or (room and agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD)	room-actor
 services/conversation_agent_context.py	resolve_agent_context	archive_days = 0	switch
 services/conversation_agent_context.py	resolve_agent_context	await earlier_instructions(db, context) if room else ()	room-instructions
+services/conversation_agent_context.py	resolve_agent_context	await question_dates(db, context) if room else ()	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	await read_run_instructions(db, context) if room else None	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	cfg.run_path = run_path	room-runtime
 services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.conversation_messages and settings.inbox_agent_sources_enabled and ((await effective_setting(db, CONVERSATION_MESSAGES, context)).value is True)	private-only
