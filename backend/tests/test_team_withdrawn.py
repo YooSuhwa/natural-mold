@@ -657,3 +657,25 @@ async def test_what_was_written_with_a_skill_stays_when_it_was_updated(db, statu
     assert now.allowed == (status == "active")
     await db.commit()
     assert not (await check_access(db, participant, "publish", pins)).allowed
+
+
+@pytest.mark.parametrize("reaches", [True, False])
+@pytest.mark.parametrize("status", ["active", "auth_needed", "expired", "disabled"])
+async def test_a_company_key_that_asks_to_sign_in_again_is_still_the_company_s(
+    db, reaches: bool, status: str
+) -> None:
+    _, actor = await running(db)
+    assert actor.actor_agent_id
+    tools = await KINDS["mcp"](db, OWNER, actor.actor_agent_id, 1)
+    await _company(db, tools, reaches=reaches)
+    key = await db.get_one(Credential, tools[0].pin.credential_id)
+    key.status = status
+    await db.flush()
+    pin = replace(tools[0].pin, revision=key.connection_revision)
+    pins, reader = Pins(OWNER, (pin,)), actor.participant_id
+    await db.commit()
+    now = await check_access(db, reader, "publish", pins, again=True)
+    assert now.allowed == (reaches and status != "disabled")
+    await db.commit()
+    strict = await check_access(db, reader, "publish", pins)
+    assert strict.allowed == (reaches and status == "active")

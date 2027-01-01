@@ -9,6 +9,7 @@ never an organization member).
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import select
@@ -49,11 +50,12 @@ async def company_credential_usable(
     tenant_id: UUID,
     run_source: RunSource = "CHAT",
     company_search: bool = False,
+    statuses: Collection[str] = ("active",),
     authz: AuthzService | None = None,
 ) -> bool:
     if credential.definition_key == "tavily" and not company_search:
         return False
-    if not is_company_credential(credential, tenant_id) or credential.status != "active":
+    if not is_company_credential(credential, tenant_id) or credential.status not in statuses:
         return False
     reaches = await designated_to(db, credential, org_id)
     try:

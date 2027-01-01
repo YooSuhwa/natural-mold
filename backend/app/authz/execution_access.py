@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
 from app.authz.execution_lock_cursor import ExecutionProofError
 from app.authz.execution_pins import (
+    CONNECTED,
     CredentialPin,
     ResourcePin,
     bindings_current,
@@ -33,9 +34,6 @@ from app.models.credential import Credential
 from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.organization import Organization
 from app.services.agent_lifecycle_locks import read_agent_tree
-
-_CONNECTED = ("active", "auth_needed", "expired")
-"""The states of a key that is still the account's, if only after a new sign-in."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +147,7 @@ async def check_access(
         return Decision("denied")
     credentials = {(resource.credential_id, resource.revision) for resource in resources}
     credentials.update(p for p in pins.credentials if isinstance(p, tuple))
+    statuses = CONNECTED if again else ("active",)
     for key, revision in sorted(credentials):
         row = await db.scalar(
             select(Credential)
@@ -156,7 +155,7 @@ async def check_access(
             .execution_options(populate_existing=True)
             .with_for_update()
         )
-        if not row or row.status not in (_CONNECTED if again else ("active",)):
+        if not row or row.status not in statuses:
             return Decision("denied")
         if not again and row.connection_revision != revision:
             return Decision("stale")
@@ -167,6 +166,7 @@ async def check_access(
                 user_id=actor.credential_subject_user_id,
                 tenant_id=ctx.tenant_id,
                 org_id=ctx.org_id,
+                statuses=statuses,
             ):
                 return Decision("denied")
         elif (
