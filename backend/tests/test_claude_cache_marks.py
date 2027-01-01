@@ -20,7 +20,13 @@ from app.agent_runtime.runtime.repeated_steps import NOTICE_NAME
 from app.schemas.conversation_gate import DetectionAction
 from tests.anthropic_wire import THINKING, text, tool_use
 from tests.claude_chat import ClaudeChat
-from tests.claude_requests import Request, cache_marks, rewritten, uncached_ends
+from tests.claude_requests import (
+    Request,
+    cache_marks,
+    misfit_thinking,
+    rewritten,
+    uncached_ends,
+)
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_moldy_sent_requests import QUESTION, Talk
@@ -240,6 +246,36 @@ async def test_a_helper_is_cached_the_same_way(chat: ClaudeChat, prepared: bool)
         _, *helped, _ = chat.requests[before:]
         assert len(helped) == 2
         _in_place(helped)
+
+
+@pytest.mark.parametrize("prepared", [False, True], ids=["ordinary", "prepared"])
+@pytest.mark.parametrize("protection", [None, "redact"])
+@pytest.mark.parametrize("linked", [False, True], ids=["general-purpose", "linked"])
+async def test_a_helper_that_repeats_itself_keeps_only_thinking_that_fits(
+    chat: ClaudeChat, prepared: bool, protection: DetectionAction | None, linked: bool
+) -> None:
+    """It is told so only after every other step, or Claude would refuse what it thought then."""
+    if prepared:
+        await _use_prepared_runs(chat)
+    if protection:
+        await chat.protect(protection)
+    name = await chat.add_helper() if linked else "general-purpose"
+    work = {"subagent_type": name, "description": "비용 자료를 찾아 줘"}
+    missing = {"file_path": "/conversations/none.md"}
+    chat.wire.script = [
+        [THINKING, tool_use("task", work, "toolu_task")],
+        *([THINKING, tool_use("read_file", missing, f"toolu_{at}")] for at in range(5)),
+        [text("찾지 못했습니다.")],
+    ]
+    run = await chat.ask(COST)
+    assert run.status == "completed" and (run.llm_path == "lease" or not prepared)
+
+    _, *helped, _ = chat.requests
+    told = ["이미 한 호출과" in str(request["messages"][-1]) for request in helped]
+    assert told == [False] * 3 + [True] * 3
+    assert not misfit_thinking(chat.requests)
+    for before, after in pairwise(helped):
+        assert cache_marks(before)[-1] in cache_marks(after)
 
 
 @pytest.mark.parametrize("protection", [None, "redact"])

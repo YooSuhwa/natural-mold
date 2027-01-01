@@ -11,13 +11,19 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
+import deepagents.graph as deepagents_graph
 import pytest
+from deepagents.middleware import subagents
+from deepagents.middleware.unsupported_content import UnsupportedContentMiddleware
 from httpx import AsyncClient
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import document_tools
 from app.agent_runtime.runtime import prompt_layers
+from app.agent_runtime.runtime.tool_result_boundary import SLOT
 from app.agent_runtime.runtime_policy import (
     ReferencePolicyV1,
     RuntimePolicyV1,
@@ -120,6 +126,41 @@ def _changed_from(chat: ClaudeChat, *numbers: int) -> None:
 async def _ask_all(chat: ClaudeChat) -> None:
     for question in MEMORIES:
         await chat.ask(question)
+
+
+@pytest.mark.parametrize("run", ["ordinary", "prepared", "with-linked-agent"])
+@pytest.mark.parametrize("protected", [False, True], ids=["open", "protected"])
+async def test_no_step_of_moldy_changes_a_request_after_it_was_checked(
+    chat: ClaudeChat, run: str, protected: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Holds for the agent, its linked agent and both helpers of Moldy. The one step that Deep
+    Agents puts behind them only replaces files that the model cannot take."""
+    if run == "prepared":
+        await _use_prepared_runs(chat)
+    if protected:
+        await chat.protect("redact")
+    helpers = {"general-purpose"}
+    if run == "with-linked-agent":
+        helpers |= {await chat.add_helper(), "temporary-researcher"}
+    built: dict[str | None, list[Any]] = {}
+
+    def building(*given: Any, **options: Any) -> Any:
+        built[options.get("name")] = list(options["middleware"])
+        return create_agent(*given, **options)
+
+    for module in (deepagents_graph, subagents):
+        monkeypatch.setattr(module, "create_agent", building)
+    assert ((await chat.ask(SALES)).llm_path == "lease") is (run != "ordinary")
+
+    assert helpers < set(built)
+    for name, stack in built.items():
+        at = [step.name for step in stack].index(SLOT)
+        behind = [step for step in stack[at + 1 :] if _wraps_the_model(step)]
+        assert all(isinstance(step, UnsupportedContentMiddleware) for step in behind), name
+
+
+def _wraps_the_model(step: AgentMiddleware[Any, Any, Any]) -> bool:
+    return type(step).awrap_model_call is not AgentMiddleware.awrap_model_call
 
 
 async def test_each_question_keeps_its_recall_in_front(chat: ClaudeChat) -> None:

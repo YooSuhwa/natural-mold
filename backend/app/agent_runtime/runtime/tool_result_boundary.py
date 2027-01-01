@@ -223,6 +223,11 @@ class ToolResultBoundary(ModelRefusalMiddleware):
         return await asend_layers(mark_tool_results(request), send)
 
 
+def boundary_innermost(stack: Sequence[Any]) -> list[Any]:
+    """``stack`` with the step that fills the slot, whichever it is, behind every other one."""
+    return sorted(stack, key=lambda item: getattr(item, "name", None) == SLOT)
+
+
 def with_tool_result_boundary(
     middleware: list[Any], subagents: list[Any]
 ) -> tuple[list[Any], list[Any]]:
