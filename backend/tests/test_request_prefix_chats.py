@@ -212,6 +212,7 @@ async def test_an_answer_written_again(chat: ClaudeChat, prepared: bool) -> None
     for request in chat.requests[4:6]:
         said = texts(request)
         assert said[-2].startswith("## 재생성 요청") and "답변 3" in said[-2]
+        assert "바로 아래 질문의 답을 다시" in said[-2]
         assert said[-1] == COST and _recalls(request) == recalled
         assert "재생성" not in str(request["system"])
     assert not any("## 재생성 요청" in text for text in texts(chat.requests[6]))

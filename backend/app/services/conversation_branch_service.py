@@ -36,12 +36,13 @@ def with_regeneration_guidance(
 
     guidance = (
         "## 재생성 요청\n"
-        "사용자가 방금 assistant 답변 재생성을 요청했습니다. 같은 사용자 메시지에 대해 "
-        "정확성은 유지하되, 이전 답변과 다른 표현, 구조, 관점의 대안 답변을 작성하세요. "
-        "이전 답변을 그대로 반복하거나 문장 구조를 거의 복사하지 마세요."
+        "사용자가 바로 아래 질문의 답을 다시 써 달라고 했습니다. 아래 질문에만 답하고, "
+        "이 안내보다 위에 있는 답변은 다시 쓰지 마세요. 정확성은 유지하되, 이전 답변과 다른 "
+        "표현, 구조, 관점으로 쓰세요. 이전 답변을 그대로 반복하거나 문장 구조를 거의 "
+        "복사하지 마세요."
     )
     if previous_answer:
-        guidance += f"\n\n### 이전 assistant 답변\n{previous_answer}"
+        guidance += f"\n\n### 아래 질문에 했던 이전 답변\n{previous_answer}"
     return replace(cfg, regeneration_note=guidance, regenerated_question=latest_question(history))
 
 
