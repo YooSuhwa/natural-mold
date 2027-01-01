@@ -30,6 +30,9 @@ from app.agent_runtime.runtime_policy import (
     runtime_policy_to_json,
 )
 from app.agent_runtime.trigger_calendar import capture, firing_scope
+from app.authz.fake import FakeAuthz
+from app.authz.service import AuthzService
+from app.authz.service_types import AuthzMode
 from app.config import settings
 from app.conversation_gate.model_middleware import PLACEHOLDER_GUIDANCE
 from app.database import Base
@@ -37,12 +40,14 @@ from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.agent_trigger import AgentTrigger
 from app.models.conversation_run import ConversationRun
+from app.models.credential import Credential
 from app.models.guardrail_template import GuardrailTemplate, GuardrailTemplateVersion
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.memory import AgentMemorySettings, UserMemorySettings
 from app.models.model import Model
 from app.models.organization import Tenant
+from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.resource_policy import ResourcePolicy
 from app.models.tool import AgentToolLink, Tool
 from app.models.user import User
@@ -54,6 +59,7 @@ from tests.authz.agent_route_fixture import ME, authz_override
 from tests.authz.agent_route_fixture import enforce as enforce_agents
 from tests.authz.e01_support import seed
 from tests.authz.f05_support import CALLER, OWNER, loaded, shared_agent
+from tests.authz.shared_agent_support import screen_request
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.claude_chat import ClaudeChat
 from tests.claude_requests import Request
@@ -115,6 +121,15 @@ def _assert_weighed(weighed: dict[str, str], request: Request) -> None:
     sent = {tool["name"]: tool.get("description") for tool in request["tools"]}
     assert weighed
     assert weighed == {name: sent.get(name) for name in weighed}
+
+
+def _open_screen(body: Any) -> dict[str, Any]:
+    """What the settings screen asks a preview of, with nothing changed on it."""
+    unused = {"name", "description", "opener_questions", "shown_link_ids"}
+    sent = {name: value for name, value in screen_request(body).items() if name not in unused}
+    for name, rows in (("pinned_tool_ids", "tools"), ("pinned_mcp_tool_ids", "mcp_tools")):
+        sent[name] = [row["id"] for row in body[rows] if row.get("pinned")]
+    return sent
 
 
 async def _company(**guardrails: Any) -> None:
@@ -559,6 +574,53 @@ async def test_a_chat_with_a_shared_agent_sends_what_its_editor_was_shown(
     assert "존댓말로 답한다" in shown["blocks"][-1]["text"]
     assert [block["origin"] for block in scheduled["blocks"]] == ["author"]
     assert scheduled["tools"] == [] and {"reason": "identity_changed"} in scheduled["excluded"]
+
+
+@pytest.mark.parametrize(
+    ("who", "mode"), [("owner", "legacy"), ("owner", "enforce"), ("editor", "enforce")]
+)
+async def test_the_open_settings_screen_shows_what_the_chat_sends(
+    chat: ClaudeChat,
+    cards: None,
+    db: AsyncSession,
+    test_app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    who: str,
+    mode: AuthzMode,
+) -> None:
+    """The screen sends every field each time, whether the person changed it or not. Only the
+    owner of a linked agent talks with it while it works."""
+    await _use_prepared_runs(chat)
+    await chat.add_helper()
+    await _link_services(chat)
+    await _connect()
+    if who == "owner":
+        await _install_skill(chat, monkeypatch)
+    helper = await _helper_id()
+    await seed(db)
+    if who == "editor":
+        for owned in (Agent, Tool, McpServer, Credential, ResourceCredentialBinding):
+            await db.execute(update(owned).values(user_id=OWNER))
+        await db.commit()
+    relations = ("can_run", "can_view_config", "can_edit")
+    held = {(ME, relation, f"agent:{chat.agent_id}") for relation in relations}
+    runs_helper = f"agent:{chat.agent_id}" if who == "editor" else ME
+    held.add((runs_helper, "can_run", f"agent:{helper}"))
+    authz = AuthzService(FakeAuthz(frozenset(held)), mode=mode, enforce_types=frozenset({"agent"}))
+    monkeypatch.setattr("app.authz.runtime._current", authz)
+    with authz_override(test_app, authz):
+        chat = await _another(chat)
+        url = f"/api/agents/{chat.agent_id}"
+        draft = _open_screen((await chat.client.get(url)).json())
+        shown = await _preview(chat, draft)
+        saved = await chat.client.put(url, json=draft)
+        assert saved.status_code == 200, saved.text
+        await chat.ask(SALES)
+
+    _assert_sent(shown, chat.requests[0])
+    assert ("reply_team_message" in _names(shown["tools"])) is (who == "owner")
+    assert WIKI in _names(shown["tools"])
+    assert "delegation_estimated" in shown["warnings"]
 
 
 async def test_the_preview_says_that_a_model_picks_the_tools_of_each_request(

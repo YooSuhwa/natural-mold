@@ -168,10 +168,14 @@ async def preview(
 
     previous_children = {link.sub_agent_id: link for link in saved.sub_agent_links} if saved else {}
     children = []
-    ids = draft.sub_agent_ids
+    ids, reloaded = draft.sub_agent_ids, asked.sub_agent_ids or ()
     for rid in dict.fromkeys(ids if ids is not None else previous_children):
         prior = previous_children.get(rid)
-        child = prior.sub_agent if prior else await get_run_agent_with_tools(db, rid, ctx)
+        child = (
+            prior.sub_agent
+            if prior and rid not in reloaded
+            else await get_run_agent_with_tools(db, rid, ctx)
+        )
         if not child or (prior and prior.link_status != "active"):
             excluded.append({"reason": "connection_unavailable"})
             continue
