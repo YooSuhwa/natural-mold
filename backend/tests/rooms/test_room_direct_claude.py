@@ -29,6 +29,7 @@ from tests.anthropic_wire import (
     tool_use,
 )
 from tests.authz.lease_provider_wire import model_for
+from tests.claude_requests import cache_marks
 from tests.conftest import TestSession
 from tests.rooms.test_room_model_questions import _authority
 
@@ -119,10 +120,14 @@ async def test_claude_answers_in_a_room(
     assert "새 문서로 정리했습니다." in sent
     assert SIGNATURE not in sent + repr(messages) + repr(saved)
     for request in wire.requests:
-        assert request["cache_control"] == {"type": "ephemeral", "ttl": "5m"}
         assert bool(request.get("stream")) is not asks
+    asked = ("user", "문서를 정리해 주세요.")
+    tools = [("tool", "ask_user")] if asks else []
+    (system,) = [mark for mark in cache_marks(wire.requests[0]) if mark[0] == "system"]
+    assert cache_marks(wire.requests[0]) == [*tools, system, asked]
     if asks:
         assert [entry["name"] for entry in wire.requests[0]["tools"]] == ["ask_user"]
         called, result = wire.requests[1]["messages"][-2:]
         assert [block["type"] for block in called["content"]] == ["tool_use"]
-        assert result["content"][0]["content"] == "새 문서"
+        assert result["content"][0]["content"] == [text("새 문서")]
+        assert cache_marks(wire.requests[1]) == [*tools, system, asked, ("user", "새 문서")]

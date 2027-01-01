@@ -423,8 +423,8 @@ async def test_a_skill_names_its_tool_before_the_service_is_connected(
 
     _changed_from(chat)
     said = str(chat.requests[0]["system"])
-    assert f"For `blog` use the attached tool `{BLOG}`." in said
-    assert f"For `wiki` use the attached tool `{WIKI}`." in said
+    assert f"  blog: 연결한 {BLOG}만 씁니다." in said
+    assert f"  wiki: 연결한 {WIKI}만 씁니다." in said
 
 
 async def _set_up(chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, agent: str) -> None:

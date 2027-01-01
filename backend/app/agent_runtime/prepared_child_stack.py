@@ -22,10 +22,7 @@ from typing import Any
 from deepagents.middleware.filesystem import FilesystemMiddleware
 from deepagents.middleware.patch_tool_calls import PatchToolCallsMiddleware
 from deepagents.middleware.skills import SkillsMiddleware
-from deepagents.profiles.harness.harness_profiles import (
-    GeneralPurposeSubagentProfile,
-    HarnessProfile,
-)
+from deepagents.profiles.harness.harness_profiles import HarnessProfile
 from langchain.agents.middleware import AgentMiddleware
 
 from app.agent_runtime.deep_agent_factory import actor_backend_impl
@@ -86,14 +83,6 @@ def _apply_profile_middleware(
     return stack
 
 
-def _system_prompt(profile: HarnessProfile, spec: dict[str, Any], general: bool) -> str:
-    gp_profile = profile.general_purpose_subagent or GeneralPurposeSubagentProfile()
-    if general and gp_profile.system_prompt is not None:
-        suffix = profile.system_prompt_suffix
-        return gp_profile.system_prompt + ("" if suffix is None else "\n\n" + suffix)
-    return _apply_profile_prompt(profile, spec["system_prompt"])
-
-
 def prepared_child_spec(
     child: PreparedChild,
     *,
@@ -143,7 +132,9 @@ def prepared_child_spec(
     if child_skills is None:
         child_skills = _passed_skills_sources(declared_middleware)
     if child_skills is not None:
-        stack.append(SkillsMiddleware(backend=child_backend, sources=child_skills))
+        stack.append(
+            SkillsMiddleware(backend=child_backend, sources=child_skills, system_prompt=None)
+        )
     append_prompt_caching_middleware(stack)
     stack.append(ToolResultBoundary())
     if general:
@@ -169,7 +160,7 @@ def prepared_child_spec(
         "model": model,
         "tools": tools or [],
         "middleware": stack,
-        "system_prompt": _system_prompt(profile, spec, general),
+        "system_prompt": _apply_profile_prompt(profile, spec["system_prompt"]),
     }
     if merged is not None:
         processed["interrupt_on"] = merged

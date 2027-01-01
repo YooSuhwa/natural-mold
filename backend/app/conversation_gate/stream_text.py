@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from functools import partial
 
 from ko_pii.context.particles import strip_trailing_particle
 from ko_pii.core.unicode_norm import normalize_unicode
@@ -112,11 +113,12 @@ async def checked_message_text(
     direction: Direction,
     secrets: tuple[str, ...] | None = None,
     model_system: bool = False,
+    own_chat: bool = False,
 ) -> str:
     """Apply both PII and run-secret policies to one assembled string."""
     if secrets is None:
         secrets = prepare_secret_values(get_run_secrets())
-    inspect = inspect_model_system if model_system else inspect_text
+    inspect = inspect_model_system if model_system else partial(inspect_text, own_chat=own_chat)
     safe = await inspect(policy, raw, direction=direction)
     projected = _project_text(raw, secrets)
     if projected != raw:

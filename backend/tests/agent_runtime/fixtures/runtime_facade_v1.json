@@ -46,6 +46,7 @@
       "retained-second",
       "SummarizationMiddleware",
       "HumanInTheLoopMiddleware",
+      "SkillsMiddleware",
       "ModelRefusalMiddleware",
       "PatchToolCallsMiddleware",
       "ChildFailureResult"
@@ -71,6 +72,7 @@
           "TodoListMiddleware",
           "SummarizationMiddleware",
           "HumanInTheLoopMiddleware",
+          "SkillsMiddleware",
           "ModelRefusalMiddleware"
         ],
         "name": "general-purpose",
@@ -299,10 +301,11 @@
       }
     ],
     "prompt_markers": [
-      "<temporal>",
       "<base>",
-      "<artifact>",
-      "<interactive>"
+      "## 공통 규칙",
+      "## 파일",
+      "## 이번 대화",
+      "/conversations/contract-thread/"
     ]
   },
   "signatures": {

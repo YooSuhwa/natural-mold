@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
 from typing import Any, Literal
 
 import pytest
@@ -24,7 +23,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.agent_runtime.lease_middleware_policy import unsupported_middleware
 from app.agent_runtime.run_error_codes import run_error_code
-from app.agent_runtime.runtime.memory_context import MEMORY_USE_RULES
+from app.agent_runtime.runtime.instructions import run_instructions
 from app.agent_runtime.runtime.model_refusal import (
     MODEL_REFUSAL,
     ProviderRefusalMiddleware,
@@ -37,7 +36,6 @@ from app.agent_runtime.runtime.model_refusal import (
 from app.agent_runtime.runtime.models import _is_retryable_model_error
 from app.agent_runtime.runtime.reliability import _build_default_reliability_middleware
 from app.agent_runtime.runtime_agent_builder import build_agent
-from app.agent_runtime.temporal import build_temporal_context_prompt
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy
@@ -362,8 +360,9 @@ async def test_protected_chat_does_not_resend_a_provider_refusal(
     saver = ProtectedCheckpointSaver(
         MemorySaver(), policy, thread_id=str(thread), run_id=str(uuid.uuid4())
     )
-    temporal_context = build_temporal_context_prompt(now=datetime(2026, 12, 2, 14, tzinfo=UTC))
-    prompt = f"Answer plainly.{temporal_context}\n\n{MEMORY_USE_RULES}"
+    prompt = run_instructions(
+        "Answer plainly.", thread_id=str(thread), files=True, reads="both", saves="both"
+    )
     with chat_model_build(policy):
         agent = build_agent(primary, [], prompt, middleware=chain, checkpointer=saver)
     saver.bind_graph(agent)

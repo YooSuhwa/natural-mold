@@ -12,16 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.basic_tools import Basis, basic_tools_scope, build_basic
 from app.agent_runtime.moldy_platform import PROMPT, proposal_tool, tool
-from app.agent_runtime.moldy_proposals import PROMPT as PROPOSAL_PROMPT
-from app.agent_runtime.prepared_run_input_builder import _STORED_SKILL_RULES
-from app.agent_runtime.runtime.prompts import (
-    _artifact_file_instruction_prompt,
-    _interactive_tool_instruction_prompt,
-    _system_prompt_with_temporal_context,
-)
+from app.agent_runtime.runtime.instructions import run_instructions, with_rule
 from app.conversation_gate import ingress
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
+from app.conversation_gate.model_middleware import PLACEHOLDER_GUIDANCE
 from app.conversation_gate.policy import GatePolicy
 from app.guardrails.detectors import Finding
 from app.models.agent import Agent
@@ -29,7 +24,6 @@ from app.models.conversation import Conversation
 from app.seed.default_marketplace_skills import DOCUMENT_SKILL_SPECS
 from app.services.conversation_stream_service import with_user_display_name_context
 from app.services.moldy_platform import read
-from app.skills.prompt import build_skills_prompt
 from tests.conftest import override_get_current_user
 from tests.test_conversation_gate_model import POLICY, _build_agent, _config, _RecordingModel
 from tests.test_moldy_self_task import main_run as main_run
@@ -46,16 +40,20 @@ async def assembled(db, main_run, mode, extra=""):
     base = with_user_display_name_context(agent.system_prompt, user)
     basis = Basis(SYNTHETIC, datetime(2026, 12, 19, tzinfo=UTC), "Asia/Seoul")
     metadata = {"basic_tools_v2": [str(basis.request), basis.accepted.isoformat(), basis.zone]}
-    with basic_tools_scope(metadata):
-        prompt = _system_prompt_with_temporal_context(base)
-    prompt += "\n\n" + _artifact_file_instruction_prompt(str(SYNTHETIC))
-    prompt += "\n\n" + _interactive_tool_instruction_prompt()
-    if mode != "none":
-        docs = [dict(s) for s in DOCUMENT_SKILL_SPECS if s["slug"] in OFFICE]
+    docs = [dict(s) for s in DOCUMENT_SKILL_SPECS if s["slug"] in OFFICE and mode != "none"]
+    if docs:
         assert len(docs) == 3
         docs[0]["description"] += extra
-        prompt += _STORED_SKILL_RULES + "\n" + build_skills_prompt(docs)
-    prompt += "\n\n" + PROMPT + "\n\n" + PROPOSAL_PROMPT
+    with basic_tools_scope(metadata):
+        prompt = run_instructions(
+            base,
+            thread_id=str(SYNTHETIC),
+            files=True,
+            skills=docs,
+            skills_folder=f"/runtime/{SYNTHETIC}/skills/",
+            execute=True,
+            guides=[PROMPT],
+        )
     tools = [
         tool(read),
         proposal_tool(read),
@@ -87,7 +85,7 @@ async def test_main_system_blocks_leave_public_guidance_intact(
     await graph.ainvoke({"messages": [HumanMessage(id="greeting", content=question)]}, _config())
     assert len(model.seen) == 1
     assert model.seen[0][-1].text == question
-    assert prompt in model.seen[0][0].text
+    assert model.seen[0][0].text == with_rule(prompt, PLACEHOLDER_GUIDANCE)
     assert "[이름]" not in model.seen[0][0].text
 
 
@@ -210,15 +208,11 @@ async def test_main_proposes_only_on_first_protected_answer(db, main_run, client
 
 
 @pytest.mark.parametrize("action", ["redact", "block"])
-@pytest.mark.parametrize("read_only", [True, False])
-async def test_private_access_instructions_do_not_trigger_the_contact_filter(
-    db, main_run, action, read_only
-):
+async def test_private_access_instructions_do_not_trigger_the_contact_filter(db, main_run, action):
     from app.agent_runtime.moldy_access import READ_RULE
-    from app.agent_runtime.moldy_draft_tool import PROMPT as DRAFT_PROMPT
 
     base, _ = await assembled(db, main_run, "office")
-    rules = base + "\n\n" + (READ_RULE if read_only else DRAFT_PROMPT)
+    rules = base + "\n\n" + READ_RULE
     policy = replace(POLICY, surface="web_chat", action=action)
     for direction in ("ingress", "egress"):
         assert await ingress.inspect_model_system(policy, rules, direction=direction) == rules

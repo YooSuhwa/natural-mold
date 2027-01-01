@@ -27,6 +27,7 @@ from tests.test_moldy_main_skills import COMMAND, attach_documents, skill_file
 from tests.test_moldy_sent_requests import CTX, SAID, Talk, told
 from tests.test_moldy_sent_requests import talk as talk
 from tests.test_moldy_sessions import configured as configured
+from tests.test_request_prefix_chats import _use_prepared_runs
 
 pytestmark = pytest.mark.parametrize("talk", ["ordinary"], indirect=True)
 
@@ -121,6 +122,34 @@ async def test_a_script_asked_for_with_its_input_waits_for_approval_once_the_inp
 
     assert "입력 파일이 아직 없어요" in told(writer.requests[-1])
     assert asked.status == "interrupted"
+
+
+@pytest.mark.parametrize("prepared", [False, True], ids=["ordinary", "prepared"])
+async def test_the_agent_and_its_helpers_are_told_of_their_skills_once(
+    writer: ClaudeChat, prepared: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deep Agents would list them again, with rules of its own, for each of them."""
+    helpers = ["general-purpose"]
+    if prepared:
+        monkeypatch.setattr(settings, "execution_contract_mode", "off")
+        await _use_prepared_runs(writer)
+    else:
+        helpers.append(await writer.add_helper())
+        await link_documents(helpers[-1])
+    for name in helpers:
+        work = {"subagent_type": name, "description": "보고서를 문서로 만들어 줘"}
+        call = {**tool_use("task", work), "id": f"toolu_{name}"}
+        writer.wire.script = [[call], SAID, SAID]
+        assert (await writer.ask(f"{name}에 맡겨 주세요")).status == "completed"
+
+    assert len(writer.requests) == 3 * len(helpers)
+    for request in writer.requests:
+        told_of = "".join(block["text"] for block in request["system"])
+        assert told_of.count("docx-document/SKILL.md") == 1 and "Skills System" not in told_of
+    rows = [row.checkpoint["channel_values"] async for row in writer.saver.alist(None)]
+    loaded = [row["skills_metadata"] for row in rows if row.get("skills_metadata")]
+    assert "docx-document" in str(loaded[-1])
+    assert {run.llm_path == "lease" for run in await writer.runs()} == {prepared}
 
 
 async def test_no_other_folder_is_taken(writer: ClaudeChat) -> None:

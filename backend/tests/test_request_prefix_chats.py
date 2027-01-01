@@ -11,13 +11,19 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
+import deepagents.graph as deepagents_graph
 import pytest
+from deepagents.middleware import subagents
+from deepagents.middleware.unsupported_content import UnsupportedContentMiddleware
 from httpx import AsyncClient
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import document_tools
-from app.agent_runtime.runtime import tool_result_boundary
+from app.agent_runtime.runtime import prompt_layers
+from app.agent_runtime.runtime.tool_result_boundary import SLOT
 from app.agent_runtime.runtime_policy import (
     ReferencePolicyV1,
     RuntimePolicyV1,
@@ -43,7 +49,14 @@ from app.services.regeneration_resume import REGENERATED_KEY
 from tests.agent_avatar_support import png_bytes
 from tests.anthropic_wire import REDACTED, THINKING, text, tool_use
 from tests.claude_chat import ClaudeChat, open_claude_chat, summarize_at
-from tests.claude_requests import Request, kept_thinking, misfit_thinking, rewritten, texts
+from tests.claude_requests import (
+    Request,
+    kept_thinking,
+    misfit_thinking,
+    rewritten,
+    texts,
+    uncached_ends,
+)
 from tests.conftest import TestSession
 from tests.feature_setting_helpers import set_company_default
 from tests.test_approval_inbox import _url
@@ -107,11 +120,47 @@ def _changed_from(chat: ClaudeChat, *numbers: int) -> None:
     """Only the requests of these numbers do not start with the one before them."""
     assert list(changed := rewritten(chat.requests)) == list(numbers), changed
     assert not misfit_thinking(chat.requests)
+    assert not uncached_ends(chat.requests)
 
 
 async def _ask_all(chat: ClaudeChat) -> None:
     for question in MEMORIES:
         await chat.ask(question)
+
+
+@pytest.mark.parametrize("run", ["ordinary", "prepared", "with-linked-agent"])
+@pytest.mark.parametrize("protected", [False, True], ids=["open", "protected"])
+async def test_no_step_of_moldy_changes_a_request_after_it_was_checked(
+    chat: ClaudeChat, run: str, protected: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Holds for the agent, its linked agent and both helpers of Moldy. The one step that Deep
+    Agents puts behind them only replaces files that the model cannot take."""
+    if run == "prepared":
+        await _use_prepared_runs(chat)
+    if protected:
+        await chat.protect("redact")
+    helpers = {"general-purpose"}
+    if run == "with-linked-agent":
+        helpers |= {await chat.add_helper(), "temporary-researcher"}
+    built: dict[str | None, list[Any]] = {}
+
+    def building(*given: Any, **options: Any) -> Any:
+        built[options.get("name")] = list(options["middleware"])
+        return create_agent(*given, **options)
+
+    for module in (deepagents_graph, subagents):
+        monkeypatch.setattr(module, "create_agent", building)
+    assert ((await chat.ask(SALES)).llm_path == "lease") is (run != "ordinary")
+
+    assert helpers < set(built)
+    for name, stack in built.items():
+        at = [step.name for step in stack].index(SLOT)
+        behind = [step for step in stack[at + 1 :] if _wraps_the_model(step)]
+        assert all(isinstance(step, UnsupportedContentMiddleware) for step in behind), name
+
+
+def _wraps_the_model(step: AgentMiddleware[Any, Any, Any]) -> bool:
+    return type(step).awrap_model_call is not AgentMiddleware.awrap_model_call
 
 
 async def test_each_question_keeps_its_recall_in_front(chat: ClaudeChat) -> None:
@@ -539,9 +588,7 @@ async def test_a_run_that_waited_for_approval(
     await chat.ask_before("current_datetime")
     with monkeypatch.context() as older:
         if started == "before":
-            older.setattr(
-                tool_result_boundary, "astamped", AsyncMock(side_effect=lambda *given: given[0])
-            )
+            older.setattr(prompt_layers, "astamped", AsyncMock(side_effect=lambda *given: given[0]))
         assert (await chat.ask(SALES)).status == "interrupted"
     if started == "before":
         async with TestSession() as db:
@@ -668,13 +715,13 @@ async def test_another_chat_that_reads_this_one_gets_what_was_said_and_nothing_e
     chat.wire.script = [[reads], [text("읽었습니다.")]]
     assert (await replace(chat, id=other.id).ask("지난 대화를 읽어 줘")).status == "completed"
 
-    [result] = [
+    [[result]] = [
         block["content"]
         for message in chat.requests[-1]["messages"]
         for block in message["content"]
         if isinstance(block, dict) and block["type"] == "tool_result"
     ]
-    lines = result.splitlines()
+    lines = result["text"].splitlines()
     assert lines[lines.index(f"user: {SALES}") :] == [
         f"user: {SALES}",
         "assistant: 백만 원 단위입니다.",
@@ -683,7 +730,7 @@ async def test_another_chat_that_reads_this_one_gets_what_was_said_and_nothing_e
         "</past_conversation>",
     ]
     for private in ("old-private-thought", "thought-", "recalled_memories", "재생성"):
-        assert private not in result
+        assert private not in result["text"]
 
 
 async def test_only_the_model_reads_them(chat: ClaudeChat) -> None:

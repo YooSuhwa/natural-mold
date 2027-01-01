@@ -121,12 +121,12 @@ def _unbroken(messages: Sequence[AnyMessage], prefixes: Sequence[str]) -> set[in
     return kept
 
 
-def _is_claude(request: ModelRequest) -> bool:
+def is_claude(request: ModelRequest) -> bool:
     return getattr(request.model, "_llm_type", None) == "anthropic-chat"
 
 
 def _has_thinking(request: ModelRequest, messages: Iterable[BaseMessage]) -> bool:
-    return _is_claude(request) and any(map(thinks, messages))
+    return is_claude(request) and any(map(thinks, messages))
 
 
 def with_fitting_thinking(request: ModelRequest) -> tuple[ModelRequest, str | None]:
@@ -188,6 +188,7 @@ async def astamped(
 __all__ = [
     "astamped",
     "awith_fitting_thinking",
+    "is_claude",
     "stamped",
     "thinks",
     "with_fitting_thinking",

@@ -168,6 +168,7 @@ class AgentConfig:
     workflow_tools: list[Any] = field(default_factory=list, kw_only=True)
     tool_grants: frozenset[str] = field(default_factory=frozenset, kw_only=True)
     memory_recall_block: str | None = field(default=None, kw_only=True)
+    shared_memo: str = field(default="", kw_only=True, repr=False)
     memory_recalls_placed: tuple[PlacedRecall, ...] = field(default=(), kw_only=True, repr=False)
     regeneration_note: str | None = field(default=None, kw_only=True, repr=False)
     regenerated_question: str | None = field(default=None, kw_only=True)
@@ -179,6 +180,7 @@ class AgentConfig:
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
     room_peer_targets: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
     room_instructions: str | None = field(default=None, kw_only=True, repr=False)
+    room_dates: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
     room_instructions_placed: tuple[tuple[str, str], ...] = field(
         default=(), kw_only=True, repr=False
     )

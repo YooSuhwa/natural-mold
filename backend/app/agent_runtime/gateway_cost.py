@@ -20,6 +20,8 @@ from langchain_openai import ChatOpenAI
 from langchain_openai.chat_models.base import OpenAIContextOverflowError
 from pydantic import Field, PrivateAttr
 
+from app.agent_runtime.claude_cache_marks import ClaudeCacheMarks
+from app.agent_runtime.openrouter_session import OpenRouterSession
 from app.agent_runtime.tool_choice import OptionalToolChoice
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
 
@@ -136,7 +138,7 @@ def _regenerating() -> bool:
     return fence is not None and fence.fork_source == "regenerate"
 
 
-class GatewayChatOpenAI(OptionalToolChoice, ChatOpenAI):
+class GatewayChatOpenAI(OptionalToolChoice, ClaudeCacheMarks, OpenRouterSession, ChatOpenAI):
     """A gateway may answer the same request with a stored answer; a regenerated one must not."""
 
     stores_answers: bool = Field(default=False, exclude=True, repr=False)

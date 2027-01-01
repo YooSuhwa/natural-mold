@@ -17,6 +17,12 @@ class RegenerationNoteMiddleware(RootContextMiddleware):
     message_name = "moldy_regeneration"
 
 
+class RoomDateMiddleware(RootContextMiddleware):
+    """When each question of a Room chat came in: most Room agents have no date tool."""
+
+    message_name = "moldy_room_date"
+
+
 class RoomInstructionMiddleware(RootContextMiddleware):
     message_name = "moldy_room_instructions"
 
@@ -36,3 +42,9 @@ class RoomInstructionMiddleware(RootContextMiddleware):
         if not cfg.room_text_only or not cfg.room_instructions:
             raise GateRejected(GateReason.INVALID_ADMISSION)
         return (cls(cfg.room_instructions, cfg.room_instructions_placed),)
+
+
+def room_context(cfg: AgentConfig) -> tuple[RootContextMiddleware, ...]:
+    """What a Room run is told, and when each question came in, right in front of it."""
+    dates = (RoomDateMiddleware(None, cfg.room_dates),) if cfg.room_dates else ()
+    return (*RoomInstructionMiddleware.for_config(cfg), *dates)

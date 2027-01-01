@@ -382,17 +382,6 @@ class PreparedRunResolver:
             cfg.memory_recalls_placed = ()
         read_scopes = cfg.memory_search_scopes
         cfg.memory_search_scopes = None
-        from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
-
-        tiers = memory_tiers_prompt(
-            read_scopes=read_scopes,
-            write_scopes=None,
-            recall=read_scopes is not None,
-            search=False,
-            shared_memo="read" if "<shared_agent_notes>" in memory_prompt else None,
-        )
-        if tiers:
-            memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
         cfg.recalled_memories = recalled or None
         names = {child.runtime_name: child.display_name for child in resolved.children}
         self.execution_cfg = _execution_metadata(cfg, names)
@@ -439,6 +428,7 @@ class PreparedRunResolver:
                     run_root=request.run_root_base / str(run.id),
                     children=tuple(resolved.children),
                     memory_prompt=memory_prompt,
+                    memory_reads=read_scopes,
                     is_trigger_mode=trigger,
                     track_child_tasks=track_child_tasks,
                     team_agents=frozenset(team),

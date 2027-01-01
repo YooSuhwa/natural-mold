@@ -19,6 +19,7 @@ from app.agent_runtime.prepared_run_digest import (
 from app.agent_runtime.prepared_run_input_policy import PreparedRunUnsupportedError
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.protocol_usage_normalization import InputRate
+from app.agent_runtime.runtime.instructions import split_layers
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
@@ -352,14 +353,15 @@ async def test_a_lease_is_told_its_memory_tiers(
     original = adapter.build_preparation_inputs
 
     def spy(sources: Any, *args: Any, **kwargs: Any) -> Any:
-        prompts.append(sources.memory_prompt)
-        return original(sources, *args, **kwargs)
+        inputs = original(sources, *args, **kwargs)
+        prompts.append(inputs.system_prompt)
+        return inputs
 
     monkeypatch.setattr(adapter, "build_preparation_inputs", spy)
     prepare = akit.resolver(seeded, tmp_path, Scoped())
     await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
     (prompt,) = prompts
-    assert prompt.startswith("## Remembered")
-    assert "- 읽기: 사용자 개인 기억, 이 에이전트에서의 기억 (프로필, 자동 회상)." in prompt
-    assert "- 저장: 이번 실행은 기억을 저장하지 않습니다." in prompt
+    rules, chat = split_layers(prompt)
+    assert "\n\n## 기억\n" in rules and "\n\n## Remembered" in chat
+    assert "- 읽는 기억: 개인, 이 에이전트. 저장: 하지 않음. 공유 메모: 읽기만\n" in chat
     assert "search_memory" not in prompt

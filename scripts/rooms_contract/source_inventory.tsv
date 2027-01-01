@@ -127,7 +127,6 @@ agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.room_ex
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path == 'chat'	media
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path == 'trigger'	envelope
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path in ('chat', 'channel')	privacy
-agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	interactive	room-instructions
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	interactive = not (trigger or cfg.independent_job or cfg.room_text_only)	switch
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	not interactive or cfg.run_path != 'chat' or (cfg.goal_followup and sources.main_usable)	room-proof
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	not trigger and (not cfg.independent_job) and cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate)	room-question
@@ -316,7 +315,7 @@ agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_searc
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.recalled_memories = None	switch
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.room_execution is not None	no-personal
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.run_path == 'trigger'	no-personal
-agent_runtime/runtime/memory_context.py	load_memory_context_in	render_shared_memo_prompt(await load_shared_memo(cfg, db))	switch
+agent_runtime/runtime/memory_context.py	load_memory_context_in	cfg.shared_memo = (await load_shared_memo(cfg, db)).content.strip()	switch
 agent_runtime/runtime/memory_context.py	memory_write_policy_in	cfg.room_execution is not None or (isinstance(cfg, OrganizationChatConfig) and (not cfg.memory_writes_allowed)) or user_uuid is None or (not memory_access(cfg.run_path).write_tools)	no-personal
 agent_runtime/runtime/memory_context.py	memory_write_policy_in	is_trigger_mode or cfg.run_path == 'trigger'	no-personal
 agent_runtime/runtime/memory_context.py	memory_write_policy_in	isinstance(cfg, OrganizationChatConfig) and (not cfg.memory_writes_allowed)	switch
@@ -349,16 +348,14 @@ agent_runtime/runtime_config.py	AgentConfig.room_text_only	self.conversation_gat
 agent_runtime/runtime_config.py	AgentConfig.stream_token_rates	self.room_execution is not None	billing
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	(scripts_run or documents) and (cfg.room_execution is None or settings.skill_sandbox_enabled)	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.memory_search_scopes is not None	switch
-agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.memory_search_scopes is not None	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate)	room-question
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id and execute_skills and scripts_run and (not planned)	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id is not None and memory_write_policy != 'off'	switch
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	execute=execute_skills	room-sandbox
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	execute_skills	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	fence and fence.contract_version == 1 and (fence.skill_policy_mode == 'enforce') and (cfg.run_path == 'chat') and (cfg.room_execution is None) and (not cfg.usage_root_agent_id)	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	fence if planned else None	room-sandbox
-agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	include_ask_user and (not is_trigger_mode) and (not cfg.room_text_only)	room-runtime
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not cfg.room_text_only	room-runtime
-agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not cfg.room_text_only and (not stored_policy or filesystem_mode == 'artifact_write')	room-runtime
-agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not execute_skills	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not governed and memory_access(cfg.run_path).memo_mount	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not is_trigger_mode and (not cfg.room_execution)	no-child
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	MemoryRecallMiddleware(cfg.memory_recalls_placed)	switch
@@ -393,7 +390,7 @@ agent_runtime/subagents.py	build_subagents_config	private_chat	no-child
 agent_runtime/subagents.py	build_subagents_config	run_path='subagent'	mapper
 agent_runtime/tool_factory.py	create_tool_for_runtime	_build_current_datetime_tool(RoomClockTool)	switch
 agent_runtime/tool_factory.py	create_tool_for_runtime	is_room_clock_config(tool_config)	switch
-agent_runtime/tool_manifest.py	pins_new_manifest	bool(settings.tool_manifest_prompt_enabled) and source != 'resume' and (stored_manifest(metadata) is None)	room-lineage
+agent_runtime/tool_manifest.py	pins_new_manifest	source != 'resume'	room-lineage
 agent_runtime/tools/memory.py	build_memory_tools	is_trigger_mode or run_path == 'trigger'	no-personal
 agent_runtime/tools/memory.py	build_memory_tools	run_path='chat'	no-personal
 agent_runtime/tools/memory.py	build_memory_tools	user_uuid is None or isinstance(context, RoomExecutionContext)	no-personal
@@ -1126,6 +1123,7 @@ conversation_gate/metadata.py	VisibleTitles.for_list	web_input_path('ui', profil
 conversation_gate/model_messages.py	safe_message	policy.surface == 'room_text'	privacy
 conversation_gate/model_messages.py	safe_message	policy.surface == 'room_text' and message.name == RoomInstructionMiddleware.message_name	privacy
 conversation_gate/model_middleware.py	_RoomTextProvider.awrap_model_call	room is None or self.policy.surface != 'room_text'	privacy
+conversation_gate/model_middleware.py	_TextHistory._ask	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
 conversation_gate/model_middleware.py	_TextProvider._send	checked.tools	switch
 conversation_gate/model_middleware.py	_TextProvider._send	checked.tools	switch
 conversation_gate/model_middleware.py	_TextProvider._send	options: dict[str, Any] = {'disable_streaming': True}	switch
@@ -1667,6 +1665,7 @@ services/conversation_agent_context.py	async_subagent_targets	not chosen or not 
 services/conversation_agent_context.py	resolve_agent_context	agent is None or (room and agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD)	room-actor
 services/conversation_agent_context.py	resolve_agent_context	archive_days = 0	switch
 services/conversation_agent_context.py	resolve_agent_context	await earlier_instructions(db, context) if room else ()	room-instructions
+services/conversation_agent_context.py	resolve_agent_context	await question_dates(db, context) if room else ()	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	await read_run_instructions(db, context) if room else None	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	cfg.run_path = run_path	room-runtime
 services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.conversation_messages and settings.inbox_agent_sources_enabled and ((await effective_setting(db, CONVERSATION_MESSAGES, context)).value is True)	private-only
@@ -2742,6 +2741,7 @@ team/resume.py	follows	run.id in visited or run.source != 'resume' or (not run.p
 team/runtime.py	runtime_session	not create and (not child) and (not team.closed) and (run.source == 'resume')	no-child
 team/split_wait.py	blocked	approval.tenant_id != run.tenant_id or approval.org_id != run.org_id or approval.conversation_id != run.conversation_id or (approval.subject_user_id != run.user_id) or (approval.agent_id != run.agent_id) or (approval.decider_user_id != run.user_id) or approval.resumed_run_id or (approval.kind != 'tool') or (approval.source not in ('chat', 'subagent'))	no-child
 team/wakeup.py	queue_reply	source='chat'	no-child
+team/withdrawn.py	_answers_a_question	run.source != 'resume' and (not {RESUME, ACTIVATION} & (run.metadata_json or {}).keys())	no-child
 tool_gateway/availability.py	prove_archived_dispatch	binding.independent_job or binding.room_context is not None or ctx.workflow_run_id or (ctx.run_id != str(binding.run_id)) or (active_lease_run() != ctx.run_id) or (ctx.tenant_id != str(binding.tenant_id)) or (ctx.org_id != str(binding.org_id)) or (ctx.user_id != str(binding.user_id)) or (ctx.conversation_id and ctx.conversation_id != str(binding.conversation_id))	room-proof
 tool_gateway/dispatch.py	_reserve	decision.grant_id and run.source == 'resume' and ((run.run_source, run.invoker_type) == ('CHAT', 'user')) and (current.call.invocation_id is None) and (not current.call.read_only) and (current.call.tool_name == call.descriptor.call_name) and (current.call.resource_key == decision.target.resource_key)	approval
 tenancy/attribution.py	<module>	ExecutionSource = Literal['chat', 'trigger', 'api', 'workflow']	billing
@@ -2807,7 +2807,6 @@ agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_ask_us
 agent_runtime/runtime_config.py	AgentConfig.extended_room_controls	self.room_text_only and room is not None and (room.control_version == ROOM_CONTROL_VERSION)	room-controls
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.extended_room_controls	room-controls
 conversation_gate/message_tools.py	checked_tool_block	policy.surface != 'web_chat' and (policy.surface == 'room_text' or policy.mode != 'observe' or any((rule.direction == 'egress' for rule in policy.minimums)))	room-runtime
-conversation_gate/model_middleware.py	_TextHistory.awrap_model_call	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
 conversation_gate/model_middleware.py	_TextProvider._send	self.room is not None and self.policy.surface == 'room_text' and (isinstance(model, ChatAnthropic) or (isinstance(model, ChatOpenAI) and 'parallel_tool_calls' not in (model.disabled_params or {})))	room-controls
 conversation_gate/model_middleware.py	_TextProvider._send	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
 conversation_gate/model_middleware.py	_response	call['name'] == 'ask_user' and (not extended_room_controls) and set(call['args']) - {'question', 'options'}	room-controls

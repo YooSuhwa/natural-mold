@@ -45,7 +45,13 @@ _SKILLS: Final = (
     "대화'의 스킬 폴더 기준이고, SKILL.md 안의 상대 경로는 그 파일이 있는 폴더 기준입니다. "
     "{run}스킬 이름을 task의 subagent_type에 넣지 않습니다."
 )
-_RUN_SCRIPTS: Final = "스크립트는 execute_in_skill로 실행합니다. "
+RUN_SCRIPTS: Final = "스크립트는 execute_in_skill로 실행합니다. "
+
+_WITHHELD: Final = (
+    "## 확인하지 못한 스킬\n"
+    "일부 스킬의 설치 여부와 검사 결과를 확인할 수 없습니다. 해당 스킬이 필요한 경우 사용자에게 "
+    "설치와 검사 상태를 확인하도록 안내하세요."
+)
 
 _FIND_TOOLS: Final = (
     "- 목록에 없는 기능은 tool_search에 영문으로 검색하고, 찾은 뒤 call_tool로 실행합니다."
@@ -118,7 +124,7 @@ def skills_section(skills: Iterable[Mapping[str, Any]], *, execute: bool) -> str
                 lines.append(f"  {tool.key}: 지금 쓸 수 없습니다. 다른 도구로 대신하지 않습니다.")
     if not lines:
         return ""
-    return "\n".join([_SKILLS.format(run=_RUN_SCRIPTS if execute else ""), *lines])
+    return "\n".join([_SKILLS.format(run=RUN_SCRIPTS if execute else ""), *lines])
 
 
 def services_section(services: Mapping[str, str], *, search: bool = False) -> str:
@@ -171,6 +177,77 @@ def chat_section(
 def joined(sections: Sequence[str], chat: str) -> str:
     """The agent's own prompt and the sections of part A, then part B."""
     return "\n\n".join(part for part in (*sections, chat) if part)
+
+
+def run_zone() -> str:
+    """The time zone of the run's date tools."""
+    from app.agent_runtime.basic_tools import basis_now
+    from app.agent_runtime.temporal import DEFAULT_TIMEZONE
+
+    basis = basis_now()
+    return basis.zone if basis else DEFAULT_TIMEZONE
+
+
+def run_instructions(
+    prompt: str,
+    *,
+    thread_id: str,
+    files: bool,
+    skills: Iterable[Mapping[str, Any]] = (),
+    skills_folder: str | None = None,
+    execute: bool = False,
+    withheld: bool = False,
+    guides: Sequence[str] = (),
+    reads: str | None = None,
+    search: bool = False,
+    saves: str | None = None,
+    memo: str | None = None,
+    profile: str = "",
+) -> str:
+    """The instructions of a run with the agent's own ``prompt``, on every path the same.
+
+    ``files``: it writes files. ``withheld``: some of its skills could not be checked.
+    ``guides``: the sections of what only this kind of run does. ``profile`` stands last, so
+    that text of the person's own is never read as a section.
+    """
+    own, name = without_display_name(prompt)
+    listed = skills_section(skills, execute=execute)
+    return joined(
+        [
+            own,
+            COMMON,
+            FILES if files else "",
+            listed,
+            _WITHHELD if withheld else "",
+            memory_section(reads=reads is not None, search=search, saves=saves is not None),
+            *guides,
+        ],
+        chat_section(
+            zone=run_zone(),
+            name=name,
+            thread_id=thread_id if files else None,
+            skills_folder=skills_folder if listed else None,
+            reads=reads,
+            saves=saves,
+            memo=memo,
+            profile=profile,
+        ),
+    )
+
+
+def with_services(text: str, services: str) -> str:
+    """``services`` behind the common, file and skill rules, where every path puts them."""
+    if not services:
+        return text
+    fixed, *chat = split_layers(text)
+    if (at := fixed.rfind(COMMON)) < 0:
+        return with_rule(text, services)
+    sections = fixed[at:].split("\n\n")
+    kept = next(
+        (i for i, section in enumerate(sections) if not section.startswith(_FOR_HELPERS)),
+        len(sections),
+    )
+    return "".join([fixed[:at], "\n\n".join([*sections[:kept], services, *sections[kept:]]), *chat])
 
 
 def split_layers(text: str) -> list[str]:

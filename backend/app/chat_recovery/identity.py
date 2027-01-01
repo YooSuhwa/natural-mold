@@ -109,6 +109,7 @@ _SEPARATE_FIELDS = frozenset(
         "child_spend_models",
         "execution_credentials",
         "room_skill_connections",
+        "room_dates",
         "room_instructions",
         "room_instructions_placed",
         "room_resume_signature",
@@ -123,6 +124,7 @@ _SEPARATE_FIELDS = frozenset(
         "memory_run_id",
         "memory_search_scopes",
         "memory_recall_block",
+        "shared_memo",
         "memory_recalls_placed",
         "regeneration_note",
         "regenerated_question",
@@ -506,6 +508,7 @@ async def verify_prepared_recovery_inputs(
             "memory_read": cfg.memory_search_scopes,
             "recall": cfg.memory_recall_block,
             "recall_refs": cfg.recalled_memories,
+            **({"shared_memo": cfg.shared_memo} if cfg.shared_memo else {}),
             "memos": {
                 path: await asyncio.to_thread(_memo_hash, data_dir, path)
                 for path in memory_sources or ()

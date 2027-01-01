@@ -4,7 +4,9 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
+from app.agent_runtime.runtime.instructions import with_rule
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.model_middleware import PLACEHOLDER_GUIDANCE
 from tests import test_moldy_main_prompt as main
 from tests.test_conversation_gate_model import POLICY, _build_agent, _config, _RecordingModel
 from tests.test_moldy_self_task import main_run as main_run
@@ -40,4 +42,5 @@ async def test_dynamic_profile_in_system_guidance(db, main_run, action, display,
     else:
         await graph.ainvoke(state, _config())
         assert len(model.seen) == 1 and display not in model.seen[0][0].text
-        assert prompt.replace(display, "[이름]") in model.seen[0][0].text
+        masked = prompt.replace(display, "[이름]")
+        assert model.seen[0][0].text == with_rule(masked, PLACEHOLDER_GUIDANCE)

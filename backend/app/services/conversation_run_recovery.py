@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.basic_tools import basic_tools_scope
 from app.agent_runtime.run_error_codes import ROOM_BUDGET_RUN_CODES, run_error_code
-from app.agent_runtime.runtime.prompts import recovery_prompt_time
 from app.authz.conversation_run_scope import (
     RunConversationTarget,
     RunExecutionTarget,
@@ -310,7 +309,6 @@ async def _recover(
             with (
                 credentials,
                 pinned_profiles(await run_profiles(db, run) if can_take_over else None),
-                recovery_prompt_time(run.started_at),
                 basic_tools_scope(run.metadata_json),
             ):
                 cfg = await resolve_agent_context(

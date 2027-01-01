@@ -32,7 +32,7 @@ from tests.integration.test_conversation_queue_concurrency import (
 
 pytestmark = pytest.mark.integration
 
-BLOCK = "## 사용할 수 있는 도구\n- web_search: 웹을 검색합니다."
+BLOCK = "## 연결한 서비스\n- search_pages: Wiki"
 SERVER = "0f0f0f0f-aaaa-bbbb-cccc-0f0f0f0f0f0f"
 _BOUND_SECONDS = 10
 

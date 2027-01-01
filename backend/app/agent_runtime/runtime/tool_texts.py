@@ -15,7 +15,7 @@ from langchain.agents.middleware import TodoListMiddleware
 from langchain_core.tools import BaseTool
 from pydantic import Field
 
-from app.agent_runtime.runtime.instructions import helper_rules
+from app.agent_runtime.runtime.instructions import RUN_SCRIPTS, helper_rules
 
 TASK: Final = TASK_TOOL_DESCRIPTION.replace(
     "; it has the same capabilities as the main agent.",
@@ -25,7 +25,6 @@ TASK: Final = TASK_TOOL_DESCRIPTION.replace(
 HELPER: Final = DEFAULT_GENERAL_PURPOSE_DESCRIPTION.replace(
     " This agent has access to all tools as the main agent.", ""
 )
-_RUN_SCRIPTS: Final = "스크립트는 execute_in_skill로 실행합니다. "
 _NO_EXECUTE: Final = re.compile(r"\n- For regex search, use the execute tool[^\n]*")
 _AGENTS: Final = re.compile(
     r"\nAvailable agent types and the tools they have access to:\n(.*)\n\nSpecify subagent_type",
@@ -188,7 +187,7 @@ def rules_for_helper(system_prompt: str, *, scripts: bool = True) -> str:
     """The rules of its parent that a helper without its own instructions follows. ``scripts``:
     a script that the helper calls may run."""
     rules = helper_rules(system_prompt)
-    return rules if scripts else rules.replace(_RUN_SCRIPTS, "")
+    return rules if scripts else rules.replace(RUN_SCRIPTS, "")
 
 
 class TodoToolMiddleware(TodoListMiddleware):

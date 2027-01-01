@@ -165,6 +165,10 @@ class GatePolicy:
     _read_mac: Annotated[bytes, Field(exclude=True)] = field(
         default=b"", repr=False, compare=False, kw_only=True
     )
+    own_chat: Annotated[UUID | None, Field(exclude=True)] = field(
+        default=None, repr=False, compare=False, kw_only=True
+    )
+    """The chat this policy shows. The random ID in its file paths is not a person's number."""
 
     def matches_ingress_read(self, version: str) -> bool:
         return hmac.compare_digest(
@@ -305,7 +309,7 @@ class GatePolicy:
         from app.conversation_gate.decisions import GateReason, GateRejected
 
         try:
-            if not isinstance(raw, Mapping) or "_read_mac" in raw:
+            if not isinstance(raw, Mapping) or {"_read_mac", "own_chat"} & raw.keys():
                 raise ValueError
             fields = dict(raw)
             version = fields.pop("version")

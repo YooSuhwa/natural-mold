@@ -46,6 +46,7 @@ from app.agent_runtime.private_chat_summarization import private_chat_summarizer
 from app.agent_runtime.runtime.connection_guard_order import bind_child_approval
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime.repeated_steps import RepeatedStepsGuard
+from app.agent_runtime.runtime.tool_result_boundary import boundary_innermost
 from app.agent_runtime.summarization_defaults import create_summarization_middleware
 from app.conversation_gate.model_middleware import chat_model_build, irreversible_guard
 from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
@@ -223,12 +224,10 @@ def _guarded_child(
     if gate is not None and gate.surface == "web_chat" and gate.text_only_model:
         spec = protect_child(spec, gate, guard, None, backend)
     spec = bind_child_approval(spec, None, backend)
-    return {
-        **spec,
-        "middleware": with_tool_search(
-            model, spec.get("tools") or [], list(spec.get("middleware") or [])
-        ),
-    }
+    middleware = with_tool_search(
+        model, spec.get("tools") or [], list(spec.get("middleware") or [])
+    )
+    return {**spec, "middleware": boundary_innermost(middleware)}
 
 
 def _as_is(middleware: Sequence[Any] | None, **_kwargs: Any) -> list[Any]:

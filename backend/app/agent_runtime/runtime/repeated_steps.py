@@ -26,13 +26,13 @@ from typing import Any, Final
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 
+from app.agent_runtime.claude_cache_marks import NOTICE_NAME
 from app.agent_runtime.moldy_refused_calls import was_refused
 
 NOTICE_AT: Final = 3
 STOP_AT: Final = 10
 WAITING_STOP_AT: Final = 60
 LOOK_BACK: Final = 180
-NOTICE_NAME: Final = "moldy_repeated_steps"
 WAITING_RESULT_MAX: Final = 500
 _WAIT_TOOLS: Final = frozenset({"check_async_task", "list_async_tasks"})
 _WAIT_NAME: Final = re.compile(r"(^|[_\-.])(wait|sleep|poll|monitor)([_\-.]|$)", re.IGNORECASE)

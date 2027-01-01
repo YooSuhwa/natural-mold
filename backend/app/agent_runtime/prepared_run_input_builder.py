@@ -39,14 +39,14 @@ from app.agent_runtime.runtime.goal_run import (
     GoalRunMiddleware,
     goal_setup_allowed,
 )
+from app.agent_runtime.runtime.instructions import run_instructions
 from app.agent_runtime.runtime.interrupts import saved_interrupt_on
+from app.agent_runtime.runtime.memory_context import shared_memo_access, write_scopes
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_slots import root_input_stack
-from app.agent_runtime.runtime.root_context import (
-    RegenerationNoteMiddleware,
-    RoomInstructionMiddleware,
-)
+from app.agent_runtime.runtime.root_context import RegenerationNoteMiddleware, room_context
 from app.agent_runtime.runtime.shared_memo import memo_governed
+from app.agent_runtime.runtime.shared_memo_middleware import SharedMemoMiddleware
 from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
@@ -62,15 +62,6 @@ from app.guardrails.tool_risk import interrupts_for
 from app.storage.paths import run_data_path_or_none
 from app.tools.keys import ref_from_config
 from app.tools.risk import risk_from_tool_config, unattended_interrupt_policy
-
-_STORED_SKILL_RULES = (
-    "\n\n## 스킬 사용 규칙\n"
-    "스킬을 사용할 때는 반드시 read_file 도구로 SKILL.md를 먼저 읽고 "
-    "그 안의 지시를 직접 따르세요. "
-    "task의 subagent_type에 스킬 이름을 넣지 마세요. "
-    "subagent_type은 task 설명에 표시된 "
-    "available subagent types 목록에서 고르세요."
-)
 
 DELTA_CHANNELS: tuple[str, ...] = ("files", "messages")
 
@@ -99,6 +90,7 @@ class PreparedRunSources:
     run_root: Path
     children: tuple[PreparedChildSource, ...] = ()
     memory_prompt: str = ""
+    memory_reads: str | None = None
     is_trigger_mode: bool = False
     track_child_tasks: bool = False
     secret_reference_ids: tuple[str, ...] = ()
@@ -141,13 +133,6 @@ def _write_allowed(cfg: AgentConfig) -> bool:
     return not cfg.room_text_only and (
         not _stored(cfg) or cfg.runtime_policy.effective.filesystem.mode == "artifact_write"
     )
-
-
-def _prompt(base: str, cfg: AgentConfig, bindings: RuntimePreparationBindings) -> str:
-    prompt = bindings.system_prompt_with_temporal_context(base)
-    if _write_allowed(cfg):
-        prompt += "\n\n" + bindings.artifact_file_instruction_prompt(cfg.thread_id)
-    return prompt
 
 
 def _freeze_skills(cfg: AgentConfig, builder: SnapshotCatalogBuilder) -> str | None:
@@ -285,7 +270,9 @@ def _child_specs(
         spec: dict[str, Any] = {
             "name": child.runtime_name,
             "description": child.description,
-            "system_prompt": _prompt(child.base_prompt, cfg, bindings),
+            "system_prompt": run_instructions(
+                child.base_prompt, thread_id=str(cfg.thread_id), files=_write_allowed(cfg)
+            ),
             "model": child.model,
             "tools": list(tools.tools),
         }
@@ -323,6 +310,7 @@ def _collaboration_inputs(sources: PreparedRunSources) -> str:
             str(credential_pins(cfg)),
             cfg.model_system_prompt,
             sources.memory_prompt,
+            *([cfg.shared_memo] if cfg.shared_memo else []),
             str(sources.references),
             *([sources.team_memory] if sources.team_memory else []),
             [
@@ -351,7 +339,8 @@ def build_preparation_inputs(
     builder = SnapshotCatalogBuilder()
     skills_prefix = None if cfg.goal_followup else _freeze_skills(cfg, builder)
     memory = _freeze_agents_md(cfg, sources.data_dir, builder)
-    prompt = _prompt(cfg.model_system_prompt, cfg, bindings)
+    guides: list[str] = []
+    facts = [sources.memory_prompt] if sources.memory_prompt else []
     from app.agent_runtime.tools.room_question import (
         room_ask_user,
         room_ask_user_with_multiple_choices,
@@ -370,21 +359,12 @@ def build_preparation_inputs(
         question_tool = (
             room_ask_user_with_multiple_choices if cfg.extended_room_controls else room_ask_user
         )
-    if interactive:
-        prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
     schedule_stop_tool = None
     if cfg.schedule_stop is not None:
         from app.agent_runtime import schedule_stop
 
         schedule_stop_tool = schedule_stop.tool(cfg.schedule_stop, cfg.org_context)
-        prompt += "\n\n" + schedule_stop.prompt(cfg.schedule_stop)
-    if skills_prefix is not None:
-        prompt += _STORED_SKILL_RULES
-        block = bindings.build_skills_prompt(cfg.agent_skills or [])
-        if block:
-            prompt += "\n" + block.replace("/skills/", skills_prefix)
-    if sources.memory_prompt:
-        prompt += "\n\n" + sources.memory_prompt
+        facts.append(schedule_stop.prompt(cfg.schedule_stop))
     configs = bindings.build_skill_dependency_tool_configs(
         agent_skills=cfg.agent_skills or [],
         existing_tool_configs=cfg.tools_config,
@@ -433,13 +413,12 @@ def build_preparation_inputs(
             is_trigger_mode=False,
             prepared=True,
         )
-        prompt += "\n\n" + bindings.memory_tool_instruction_prompt(user_scope=True)
     if sources.main_read:
         from app.agent_runtime.moldy_platform import PROMPT
 
         if not interactive or cfg.run_path != "chat" or (cfg.goal_followup and sources.main_usable):
             raise unsupported("moldy_main")
-        prompt += "\n\n" + PROMPT
+        guides.append(PROMPT)
     root_tools = prepared_tool_set(
         configs,
         memory_tools=memory_tools,
@@ -460,16 +439,6 @@ def build_preparation_inputs(
         background_member=cfg.independent_job,
         references=sources.references if split else None,
     )
-    if sources.main_draft:
-        from app.agent_runtime import moldy_draft_tool
-
-        if moldy_draft_tool.DRAFT in root_tools.names:
-            prompt += "\n\n" + moldy_draft_tool.PROMPT
-    if sources.main_proposals:
-        from app.agent_runtime import moldy_proposals
-
-        if moldy_proposals.NAME in root_tools.names:
-            prompt += "\n\n" + moldy_proposals.PROMPT
     allow_children = not cfg.independent_job
     children, child_tools, child_sets = (
         _child_specs(sources, bindings, split=split) if allow_children else ([], {}, [])
@@ -502,8 +471,9 @@ def build_preparation_inputs(
         )
         child_sets.append(temporary)
         child_tools[f"root/{TEMP}"] = temporary.names
-        prompt += (
-            "\nStart a collaborative assignment with start_team_task. "
+        guides.append(
+            "## Team tasks\n"
+            "Start a collaborative assignment with start_team_task. "
             "You are the parent and can answer your own subagents. "
             "Copy subagent_type exactly from the registered task catalog, including any "
             "agent_ prefix. A role label or a teammate ID is not a subagent_type. "
@@ -545,9 +515,22 @@ def build_preparation_inputs(
     output.mkdir(parents=True, exist_ok=True)
     conversation_prefix = f"/conversations/{cfg.thread_id}"
     writes = _write_allowed(cfg)
+    reads = sources.memory_reads
+    prompt = run_instructions(
+        cfg.model_system_prompt,
+        thread_id=str(cfg.thread_id),
+        files=writes,
+        skills=(cfg.agent_skills or ()) if skills_prefix else (),
+        skills_folder=skills_prefix,
+        guides=guides,
+        reads=reads,
+        saves=write_scopes(cfg.run_path, reads or "both") if memory_tools else None,
+        memo=shared_memo_access(cfg) or ("read" if memory else None),
+        profile="\n\n".join(facts),
+    )
     root_middleware = root_input_stack(
         answer_observation=unattended_output(cfg, sources.run_id),
-        room_instructions=RoomInstructionMiddleware.for_config(cfg),
+        room_instructions=room_context(cfg),
         prepared_goal=goal_middleware,
         omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),
         steer=root_steer_middleware(
@@ -556,6 +539,7 @@ def build_preparation_inputs(
         memory_recall=[MemoryRecallMiddleware(cfg.memory_recalls_placed)]
         if cfg.memory_recalls_placed
         else (),
+        shared_memo=[SharedMemoMiddleware(cfg.shared_memo)] if cfg.shared_memo else (),
         regeneration=[RegenerationNoteMiddleware(cfg.regeneration_note)]
         if cfg.regeneration_note
         else (),

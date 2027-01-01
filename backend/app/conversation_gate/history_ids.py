@@ -57,6 +57,10 @@ def delegated_input_scope(delegated: bool = True) -> Iterator[None]:
         _delegated.reset(token)
 
 
+def is_delegated_input() -> bool:
+    return _delegated.get()
+
+
 _saved: ContextVar[bool] = ContextVar("saved_history", default=False)
 
 

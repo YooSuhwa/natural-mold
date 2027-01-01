@@ -387,37 +387,72 @@ def _random_run_uuid(text: str) -> bool:
     )
 
 
-def _artifact_thread_spans(policy: GatePolicy, text: str) -> tuple[tuple[int, int], ...]:
+def _own_chat(policy: GatePolicy) -> str | None:
+    """The random ID of the chat that this process runs, or that ``policy`` shows."""
     from langchain_core.runnables.config import ensure_config
 
-    from app.agent_runtime.runtime.prompts import _artifact_file_instruction_prompt
     from app.chat_recovery.fence import current_run_fence
     from app.tenancy.checkpoint_audit import run_configurable
 
     fence = current_run_fence()
-    if (
-        fence is None
-        or fence.generation <= 0
-        or fence.tenant.tenant_id != policy.tenant_id
-        or fence.conversation_id.version != 4
-    ):
-        return ()
-    thread = str(fence.conversation_id)
-    expected = run_configurable(thread, fence.run_id, policy.tenant_id)
-    actual = ensure_config().get("configurable", {})
-    if any(actual.get(key) != value for key, value in expected.items()):
-        return ()
-    template = _artifact_file_instruction_prompt(thread)
+    if fence is None:
+        chat = policy.own_chat
+    else:
+        chat = fence.conversation_id
+        expected = run_configurable(str(chat), fence.run_id, policy.tenant_id)
+        actual = ensure_config().get("configurable") or expected
+        if (
+            fence.generation <= 0
+            or fence.tenant.tenant_id != policy.tenant_id
+            or any(actual.get(key) != value for key, value in expected.items())
+        ):
+            return None
+    return str(chat) if chat is not None and chat.version == 4 else None
+
+
+def _earlier_rule_spans(text: str, chat: str) -> list[tuple[int, int]]:
+    """The chat's folder in the file rules of a run prepared before the last update."""
+    from app.agent_runtime.runtime.prompts import _artifact_file_instruction_prompt
+
+    template = _artifact_file_instruction_prompt(chat)
     if text.count(template) != 1:
-        return ()
+        return []
     base = text.index(template)
     end = base + len(template)
     if (base and text[base - 1] != "\n") or (end < len(text) and text[end] != "\n"):
-        return ()
-    return tuple(
+        return []
+    return [
         (base + path.start(1), base + path.end(1))
-        for path in re.finditer(rf"/conversations/({re.escape(thread)})/", template)
-    )
+        for path in re.finditer(rf"/conversations/({re.escape(chat)})/", template)
+    ]
+
+
+def _own_chat_spans(policy: GatePolicy, text: str, *, system: bool) -> list[tuple[int, int]]:
+    """Where the chat's own ID stands, with the short ID of a helper of this run in its folder.
+
+    In the ``system`` only the lines that Moldy writes count: the rest of it is other text.
+    """
+    from app.chat_recovery.fence import current_run_fence
+
+    chat = _own_chat(policy)
+    if chat is None or chat not in text:
+        return []
+    fence = current_run_fence()
+    helpers = {name for name, _agent in fence.child_paths} if fence else set()
+    known = None
+    if system:
+        from app.agent_runtime.runtime.instructions import chat_id_spans
+
+        known = {*chat_id_spans(text, chat), *_earlier_rule_spans(text, chat)}
+    spans = []
+    for path in re.finditer(
+        rf"(?<![0-9A-Za-z-])({chat})(?![0-9A-Za-z-])(?:/agents/agent_([0-9a-f]{{8}})(?=/))?", text
+    ):
+        if known is None or path.span(1) in known:
+            spans.append(path.span(1))
+            if f"root/agent_{path[2]}" in helpers:
+                spans.append(path.span(2))
+    return spans
 
 
 def _legacy_postal(text: str, finding: Finding) -> bool:
@@ -429,12 +464,10 @@ def _legacy_postal(text: str, finding: Finding) -> bool:
     )
 
 
-def _artifact_number(text: str, finding: Finding) -> bool:
-    return _legacy_postal(text, finding) or (
-        finding.pack == "kr"
-        and finding.entity == "PHONE"
-        and re.fullmatch(r"[0-9]+(?:-[0-9]+)*", text[finding.start : finding.end]) is not None
-    )
+def _server_number(text: str, finding: Finding) -> bool:
+    return (finding.pack, finding.entity) in _SERVER_UUID_COLLISIONS and re.fullmatch(
+        r"[0-9]+(?:-[0-9]+)*", text[finding.start : finding.end]
+    ) is not None
 
 
 def _runtime_postal_collision(text: str, finding: Finding) -> bool:
@@ -538,7 +571,11 @@ async def inspect_with_observations(
     direction: Direction = "ingress",
     source_id: str | None = None,
     model_system: bool = False,
+    own_chat: bool = False,
 ) -> tuple[str, tuple[tuple[str, int], ...]]:
+    """``own_chat``: the app or the model wrote this ingress text, so the chat's own ID in it is a
+    file path. Everything that leaves is such text, or a question that was checked before.
+    """
     if policy.mode == "off":
         return text, ()
     minimums = [rule for rule in policy.minimums if rule.direction == direction]
@@ -597,15 +634,14 @@ async def inspect_with_observations(
             redactions: list[Finding] = []
             observed: set[tuple[str, int, int]] = set()
             server_bound = identifier in ("server", "scoped") and canonical_runtime_uuid(text)
-            artifact_spans = (
-                _artifact_thread_spans(policy, text)
-                if model_system
+            own_spans = (
+                _own_chat_spans(policy, text, system=model_system)
+                if (own_chat or model_system or direction == "egress")
                 and source_id is None
                 and not identifier
-                and direction == "ingress"
                 and policy.surface == "web_chat"
                 and policy.mode == "enforce"
-                and any(_artifact_number(text, hit) for hit in found)
+                and any(_server_number(text, hit) for hit in found)
                 else ()
             )
             approved_call = (
@@ -638,9 +674,9 @@ async def inspect_with_observations(
                         finding.entity not in overrides
                         and any(
                             start <= finding.start and finding.end <= end
-                            for start, end in artifact_spans
+                            for start, end in own_spans
                         )
-                        and _artifact_number(text, finding)
+                        and _server_number(text, finding)
                     )
                     or (identifier == "runtime" and _runtime_postal_collision(text, finding))
                     or (server_bound and (finding.pack, finding.entity) in _SERVER_UUID_COLLISIONS)
@@ -693,9 +729,10 @@ async def inspect_text(
     *,
     identifier: bool | Literal["runtime", "server", "scoped"] = False,
     direction: Direction = "ingress",
+    own_chat: bool = False,
 ) -> str:
     safe, _ = await inspect_with_observations(
-        policy, text, identifier=identifier, direction=direction
+        policy, text, identifier=identifier, direction=direction, own_chat=own_chat
     )
     return safe
 

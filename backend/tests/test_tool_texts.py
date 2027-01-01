@@ -42,6 +42,7 @@ from tests.test_moldy_sent_requests import talk as talk
 from tests.test_moldy_sessions import configured as configured
 from tests.test_request_prefix_chats import _use_prepared_runs
 from tests.test_request_prefix_chats import chat as chat
+from tests.test_told_skill_paths import link_documents
 from tests.test_told_skill_paths import writer as writer
 
 WORDS = dict(
@@ -52,7 +53,6 @@ WORDS = dict(
 FORM = json.loads(WORDS.pop("ask_user 입력 형식"))
 MAIN = WORDS.pop("메인 대화의 지침")
 USAGE = WORDS.pop("비용 조회 결과")
-SKILLS = "## 스킬\n스크립트는 execute_in_skill로 실행합니다. 스킬 이름은 도구 이름이 아닙니다."
 OWN = "담당자가 쓴 지침입니다."
 CHAT = "## 이번 대화\n- 시간대: Asia/Seoul"
 HAND_OVER = tool_texts.TASK.format(available_agents=f"- general-purpose: {tool_texts.HELPER}")
@@ -155,7 +155,7 @@ def test_every_model_reads_the_same_about_its_helper(model: str) -> None:
 async def _instruct(chat: ClaudeChat) -> None:
     async with TestSession() as db:
         agent = await db.get_one(Agent, chat.agent_id)
-        agent.system_prompt = "\n\n".join([OWN, COMMON, FILES, SKILLS, CHAT])
+        agent.system_prompt = OWN
         await db.commit()
 
 
@@ -195,26 +195,49 @@ async def test_the_helper_is_told_to_run_scripts_only_where_it_can(
     await _instruct(writer)
     root, helper, _ = await _hand_over(writer)
 
-    assert tool_texts._RUN_SCRIPTS in system_of(root)
-    assert (tool_texts._RUN_SCRIPTS in system_of(helper)) is (mode == "legacy")
-    assert "스킬 이름은 도구 이름이 아닙니다." in system_of(helper)
+    assert tool_texts.RUN_SCRIPTS in system_of(root)
+    assert (tool_texts.RUN_SCRIPTS in system_of(helper)) is (mode == "legacy")
+    assert "스킬 이름을 task의 subagent_type에 넣지 않습니다." in system_of(helper)
+
+
+@everywhere
+async def test_a_linked_agent_has_its_own_instructions_and_the_same_rules(
+    chat: ClaudeChat, prepared: bool
+) -> None:
+    if prepared:
+        await _use_prepared_runs(chat)
+    name = await chat.add_helper()
+    await _instruct(chat)
+    _, helper, _ = await _hand_over(chat, name)
+
+    said = system_of(helper)
+    assert said.startswith("당신은 자료를 찾는 도우미입니다.")
+    for rules in (COMMON, FILES, CHAT):
+        assert said.count(rules) == 1
+    assert OWN not in said
 
 
 @ordinary
-async def test_a_linked_agent_keeps_its_own_instructions(writer: ClaudeChat) -> None:
+@pytest.mark.parametrize("mode", ["legacy", "enforce"])
+async def test_a_linked_agent_is_told_to_run_scripts_only_where_it_can(
+    writer: ClaudeChat, mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "skill_policy_mode", mode)
     name = await writer.add_helper()
-    await _instruct(writer)
+    await link_documents(name)
     _, helper, _ = await _hand_over(writer, name)
 
-    assert "당신은 자료를 찾는 도우미입니다." in system_of(helper)
-    assert COMMON not in system_of(helper)
+    assert "## 스킬\n" in system_of(helper)
+    assert (tool_texts.RUN_SCRIPTS in system_of(helper)) is (mode == "legacy")
 
 
 @pytest.fixture
 def before_update(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
-    """The app as it was: other texts of the tools, and no rules for the helper."""
+    """The app as it was: other instructions and texts of the tools, no rules for the helper."""
     runtime = "app.agent_runtime"
     with monkeypatch.context() as old:
+        for module in ("runtime.instructions", "prepared_run_input_builder"):
+            old.setattr(f"{runtime}.{module}.run_instructions", lambda prompt, **_: prompt)
         for module in (
             "deep_agent_factory",
             "filesystem_permission_middleware",
@@ -247,7 +270,7 @@ async def test_a_helper_that_waited_for_an_approval_goes_on_after_the_update(
     assert (await chat.resume({"type": "approve"})).status == "completed"
     after = chat.requests[-2]
     assert tools_of(after)["glob"] != tools_of(helper)["glob"]
-    assert (COMMON in system_of(after)) is not linked
+    assert COMMON not in system_of(helper) and COMMON in system_of(after)
     assert f"Updated file {path}" in told(after)
 
 

@@ -16,10 +16,15 @@ from deepagents.backends import StateBackend
 from deepagents.middleware import subagents as installed_subagents
 from deepagents.middleware.filesystem import FilesystemPermission
 from deepagents.middleware.subagents import SUBAGENT_RESPONSE_FORMAT_CONFIG_KEY as FORMAT_KEY
+from deepagents.profiles.harness.harness_profiles import (
+    GeneralPurposeSubagentProfile,
+    HarnessProfile,
+)
 from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain_core.exceptions import ModelRefusalError
 from langchain_core.messages import AIMessage
 
+from app.agent_runtime import prepared_child_stack
 from app.agent_runtime.lease_bound_tool import LeaseBoundToolMiddleware
 from app.agent_runtime.prepared_child_launch import (
     ChildLaunchKey,
@@ -128,6 +133,30 @@ async def test_children_match_the_installed_stack_and_compiled_tools(monkeypatch
                 await child.ainvoke({"messages": [("user", "Hi")]})
     assert "write_file" in _compiled_tools(runnables[("root/general-purpose", "default")])
     assert set(prepared["general-purpose"]["interrupt_on"]) >= {"echo", "write_file"}
+
+
+def test_a_prompt_that_the_library_adds_never_replaces_the_rules_of_the_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run that is not prepared writes this child itself, so the library's prompt is no part."""
+    root_model = model(AIMessage("done"))
+    catalog = build_prepared_child_catalog(
+        [],
+        model=root_model,
+        tools=[],
+        permissions=None,
+        stored_policy={},
+        helper_rules="Cite each source.",
+    )
+    library = HarnessProfile(
+        general_purpose_subagent=GeneralPurposeSubagentProfile(system_prompt="Library prompt.")
+    )
+    monkeypatch.setattr(prepared_child_stack, "_harness_profile_for_model", lambda *_: library)
+
+    [child] = catalog.children.values()
+    spec = prepared_child_stack.prepared_child_spec(child, backend=StateBackend())
+
+    assert spec["system_prompt"].endswith("Cite each source.")
 
 
 def _researcher(researcher_model: Any, **extra: Any) -> dict[str, Any]:

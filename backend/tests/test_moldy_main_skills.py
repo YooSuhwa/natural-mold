@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -33,8 +34,10 @@ ordinary = pytest.mark.parametrize("talk", ["ordinary", "saved key"], indirect=T
 def skill_file(body: dict[str, Any], slug: str) -> str:
     """Where the instructions of a skill are, as the model is told."""
     said = str(body["system"])
-    end = said.index(f"/skills/{slug}/SKILL.md")
-    return said[said.rindex("/runtime/", 0, end) : end] + f"/skills/{slug}/SKILL.md"
+    assert f"({slug}/SKILL.md)" in said
+    folder = re.search(r"- 스킬 폴더: (/runtime/[^\\\s]+/skills/)", said)
+    assert folder
+    return f"{folder[1]}{slug}/SKILL.md"
 
 
 async def connect_memo(talk: Talk, db: Any, monkeypatch: Any, tmp_path: Any) -> None:

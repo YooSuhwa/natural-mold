@@ -53,17 +53,20 @@ async def checked_json(
     direction: Direction,
     depth: int = 0,
     ids: ServerIds = NO_IDS,
+    own_chat: bool = False,
 ) -> Any:
     """Never rewrite a schema key or silently turn an unknown object into text."""
     if depth > 20:
         raise GateRejected(GateReason.LIMIT_EXCEEDED)
     if isinstance(value, str):
-        return await checked_message_text(policy, value, direction=direction)
+        return await checked_message_text(policy, value, direction=direction, own_chat=own_chat)
     if value is None or type(value) in (int, bool) or type(value) is float and math.isfinite(value):
         return value
     if isinstance(value, list):
         return [
-            await checked_json(policy, item, direction=direction, depth=depth + 1, ids=ids)
+            await checked_json(
+                policy, item, direction=direction, depth=depth + 1, ids=ids, own_chat=own_chat
+            )
             for item in value
         ]
     if isinstance(value, dict):
@@ -83,7 +86,7 @@ async def checked_json(
                     continue
                 slot = NO_IDS
             result[key] = await checked_json(
-                policy, item, direction=direction, depth=depth + 1, ids=slot
+                policy, item, direction=direction, depth=depth + 1, ids=slot, own_chat=own_chat
             )
         return result
     raise GateRejected(GateReason.UNSUPPORTED_FIELD)

@@ -115,7 +115,7 @@ async def test_only_the_root_agent_gets_recall_and_search(
     async def fake_context(cfg: AgentConfig) -> tuple[str, list[dict[str, Any]]]:
         cfg.memory_recalls_placed = (RECALL,)
         cfg.memory_search_scopes = "both"
-        return "## 기억 사용 규칙", [{"id": "m", "scope": "user", "content": "x", "path": "auto"}]
+        return "", [{"id": "m", "scope": "user", "content": "x", "path": "auto"}]
 
     monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
@@ -138,7 +138,8 @@ async def test_only_the_root_agent_gets_recall_and_search(
     recall = [m for m in components.middleware if isinstance(m, MemoryRecallMiddleware)]
     assert ("search_memory" in names) is root
     assert bool(recall) is root
-    assert ("## 기억 찾기" in components.system_prompt) is root
+    assert ("\n\n## 기억\n" in components.system_prompt) is root
+    assert ("search_memory로 전문을 확인하고" in components.system_prompt) is root
     assert BLOCK not in components.system_prompt
     if root:
         assert cfg.memory_run_id == "00000000-0000-0000-0000-00000000abcd"
