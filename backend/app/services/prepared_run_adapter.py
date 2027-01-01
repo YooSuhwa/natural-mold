@@ -393,6 +393,7 @@ class PreparedRunResolver:
                 db, ReferenceScope(request.context, agent.id, run.conversation_id, run_id=run.id)
             )
         from app.agent_runtime.basic_tools import basic_tools_scope
+        from app.agent_runtime.moldy_refused_calls import reason_without_contracts
         from app.services.moldy_platform import authorized_source, read
         from app.services.tool_request_plan import MAIN_VIEW
 
@@ -400,6 +401,11 @@ class PreparedRunResolver:
         view = meta.get(MAIN_VIEW) is True
         main_shown = view or meta.get("moldy_main_tools_v1") is True
         asked = run.execution_contract_version == 1 and not cfg.goal_followup
+        reason = (
+            await reason_without_contracts(db, request.context)
+            if main_shown and not asked
+            else None
+        )
         with basic_tools_scope(run.metadata_json):
             prepared = build_preparation_inputs(
                 PreparedRunSources(
@@ -407,6 +413,7 @@ class PreparedRunResolver:
                     main_proposals=main_shown,
                     main_tools=main_shown,
                     main_usable=asked,
+                    main_reason=reason,
                     main_read=read
                     if (
                         (view or meta.get("moldy_platform_read") and authorized_source(run))
