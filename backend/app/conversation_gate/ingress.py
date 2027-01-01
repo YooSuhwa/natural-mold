@@ -427,13 +427,6 @@ def _earlier_rule_spans(text: str, chat: str) -> list[tuple[int, int]]:
     ]
 
 
-_LISTED_SKILLS: Final = (
-    r"^(?:\*\*[^`\n]+ Skills\*\*: |  -> Read )"
-    r"`/runtime/({chat})/(?:agents/[A-Za-z0-9_.-]+/)?skills/[^`\n]*`"
-)
-"""The lines that Deep Agents writes about the skills of a run."""
-
-
 def _own_chat_spans(policy: GatePolicy, text: str, *, system: bool) -> list[tuple[int, int]]:
     """Where the chat's own ID stands, with the short agent ID behind it in a helper's folder.
 
@@ -446,12 +439,7 @@ def _own_chat_spans(policy: GatePolicy, text: str, *, system: bool) -> list[tupl
     if system:
         from app.agent_runtime.runtime.instructions import chat_id_spans
 
-        listed = re.finditer(_LISTED_SKILLS.format(chat=chat), text, re.M)
-        known = {
-            *chat_id_spans(text, chat),
-            *_earlier_rule_spans(text, chat),
-            *(line.span(1) for line in listed),
-        }
+        known = {*chat_id_spans(text, chat), *_earlier_rule_spans(text, chat)}
     spans = []
     for path in re.finditer(
         rf"(?<![0-9A-Za-z-])({chat})(?![0-9A-Za-z-])(?:/agents/agent_([0-9a-f]{{8}})(?=/))?", text

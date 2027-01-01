@@ -46,6 +46,7 @@
       "retained-second",
       "SummarizationMiddleware",
       "HumanInTheLoopMiddleware",
+      "SkillsMiddleware",
       "ModelRefusalMiddleware",
       "PatchToolCallsMiddleware",
       "ChildFailureResult"
@@ -71,6 +72,7 @@
           "TodoListMiddleware",
           "SummarizationMiddleware",
           "HumanInTheLoopMiddleware",
+          "SkillsMiddleware",
           "ModelRefusalMiddleware"
         ],
         "name": "general-purpose",

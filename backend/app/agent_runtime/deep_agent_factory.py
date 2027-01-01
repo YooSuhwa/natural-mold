@@ -11,6 +11,7 @@ from deepagents.backends import BackendProtocol, StateBackend
 from deepagents.middleware.async_subagents import AsyncSubAgent
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission
 from deepagents.middleware.memory import MemoryMiddleware
+from deepagents.middleware.skills import SkillsMiddleware
 from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT, CompiledSubAgent, SubAgent
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.human_in_the_loop import InterruptOnConfig
@@ -378,6 +379,24 @@ def _with_parent_rules(
     ]
 
 
+def _with_listed_skills(
+    middleware: list[Any], subagents: list[dict[str, Any]], skills: list[str] | None, backend: Any
+) -> tuple[list[Any], list[dict[str, Any]]]:
+    """Deep Agents reads the skills but does not tell of them: Moldy's instructions list them."""
+
+    def told(stack: list[Any], sources: list[str] | None) -> list[Any]:
+        if not sources:
+            return stack
+        return [*stack, SkillsMiddleware(backend=backend, sources=sources, system_prompt=None)]
+
+    return told(middleware, skills), [
+        spec
+        if "runnable" in spec or "graph_id" in spec
+        else {**spec, "middleware": told(list(spec.get("middleware") or []), spec.get("skills"))}
+        for spec in subagents
+    ]
+
+
 def protect_child(
     spec: dict[str, Any],
     policy: GatePolicy,
@@ -709,6 +728,9 @@ def build_agent_impl(
         }
         for spec in compatible_subagents
     ]
+    compatible_middleware, compatible_subagents = _with_listed_skills(
+        compatible_middleware, compatible_subagents, skills, resolved_backend
+    )
     compatible_middleware, compatible_subagents = with_tool_result_boundary(
         compatible_middleware, compatible_subagents
     )
