@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,9 +17,11 @@ from app.config import settings
 from app.exceptions import AppError
 from app.feature_settings import CHAT_PAST_CONVERSATIONS
 from app.models.conversation import Conversation
-from app.models.conversation_artifact import ConversationArtifact
+from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.models.conversation_run import ConversationRun
 from app.models.organization import Tenant
-from app.models.team import Team
+from app.models.team import Split, Team
+from app.services.execution_contract.identity import digest
 from tests.anthropic_wire import THINKING, tool_use
 from tests.claude_chat import ClaudeChat
 from tests.claude_requests import misfit_thinking, rewritten, spoken
@@ -29,7 +32,14 @@ from tests.test_team_in_chats import REPORT, TeamChat, _says
 from tests.test_team_in_chats import chat as chat
 from tests.test_team_in_chats import completed_local_run as completed_local_run
 from tests.test_team_in_chats import team as team
-from tests.test_team_withdrawn_in_chats import SUMS_UP, _ask, _starts_alike, _stops, _told
+from tests.test_team_withdrawn_in_chats import (
+    SUMS_UP,
+    _a_helper_works_alone,
+    _ask,
+    _starts_alike,
+    _stops,
+    _told,
+)
 from tests.test_team_withdrawn_on_screen import _open
 
 pytestmark = pytest.mark.parametrize("team", ["shared"], indirect=True)
@@ -69,11 +79,17 @@ async def _edit(model: type[Any], key: UUID, **values: Any) -> None:
         await db.commit()
 
 
-async def _finds(chat: ClaudeChat, past: Past, *, file: bool) -> None:
-    looks = tool_use("search_conversations", {"query": "예산"}, "toolu_find")
+def _looks(past: Past, *, file: bool) -> list[dict[str, Any]]:
     if file:
-        looks = tool_use("read_artifact", {"artifact_id": str(past.file)}, "toolu_find")
-    chat.wire.script = [[THINKING, looks], _says(FOUND)]
+        return [
+            THINKING,
+            tool_use("read_artifact", {"artifact_id": str(past.file)}, "toolu_find"),
+        ]
+    return [THINKING, tool_use("search_conversations", {"query": "예산"}, "toolu_find")]
+
+
+async def _finds(chat: ClaudeChat, past: Past, *, file: bool) -> None:
+    chat.wire.script = [_looks(past, file=file), _says(FOUND)]
     assert (await chat.ask("예산 찾아 줘")).status == "completed"
     assert (f"<h1>{FILE}" if file else TITLE) in str(chat.requests[-1])
 
@@ -150,6 +166,81 @@ async def test_the_chat_goes_on_without_what_may_not_be_read_any_more(
     assert _told(later, REPORT) == _told(later, SUMS_UP) == [0, 1]
     assert spoken(later[0])[-2:] == [("user", "예산 찾아 줘"), ("user", "하나")]
     assert _starts_alike(later) and not rewritten(later) and not misfit_thinking(chat.requests)
+
+
+@pytest.mark.parametrize("file", [False, True])
+@pytest.mark.parametrize("at_once", [False, True])
+async def test_a_helper_works_without_the_team_after_the_chat_looked_into_others(
+    team: TeamChat, past: Past, file: bool, at_once: bool
+) -> None:
+    chat, hidden = team.chat, (TITLE, f"<h1>{FILE}", FOUND)
+    if at_once:
+        looks = _looks(past, file=file)
+        await _a_helper_works_alone(team, "예산을 더 찾아 줘", looks, hidden=hidden)
+    else:
+        await _finds(chat, past, file=file)
+    await _a_helper_works_alone(team, "더 찾아 줘", hidden=hidden)
+    await _ask(chat, "하나")
+    assert (f"<h1>{FILE}" if file else TITLE) in str(chat.requests[-1])
+    assert all(one["tools"] == team.asked[0]["tools"] for one in team.asked)
+    assert not misfit_thinking(chat.requests)
+
+
+async def test_a_split_is_refused_after_the_chat_looked_into_others(
+    team: TeamChat, past: Past
+) -> None:
+    chat = team.chat
+    await _finds(chat, past, file=False)
+    work = {"subagent_type": team.helper, "description": "자료를 찾아 줘"}
+    chat.wire.script = [[THINKING, tool_use("start_team_task", work, "toolu_start")], _says("끝")]
+    assert (await chat.ask("나눠서 찾아 줘")).status == "completed"
+    assert "team_unavailable" in str(chat.requests[-1]["messages"][-1])
+    async with TestSession() as db:
+        assert not await db.scalar(select(Split.id))
+
+
+async def _was_kept_by_an_older_version(chat: ClaudeChat, past: Past) -> None:
+    """The file was kept together with its names and its chat."""
+    async with TestSession() as db:
+        file = await db.get_one(ConversationArtifact, past.file)
+        version = await db.get_one(ArtifactVersion, file.current_version_id)
+        other = await db.get_one(Conversation, past.chat.id)
+        seen = digest([other.active_branch_checkpoint_id, str(other.updated_at), other.title])
+        names = [file.display_name, file.logical_path, version.original_filename]
+        kept = [str(other.id), seen, str(version.id), version.sha256, *names, version.object_key]
+        changed = 0
+        for run in await db.scalars(select(ConversationRun).filter_by(conversation_id=chat.id)):
+            sources = dict((run.metadata_json or {}).get("team_sources_v1", {}))
+            if f"file/{past.file}" in sources:
+                sources[f"file/{past.file}"] = digest(kept)
+                run.metadata_json = {**(run.metadata_json or {}), "team_sources_v1": sources}
+                changed += 1
+        assert changed == 1
+        await db.commit()
+
+
+@pytest.mark.parametrize("helped", [True, False])
+@pytest.mark.parametrize("same", [True, False])
+async def test_a_file_that_was_read_before_an_update_stays_while_nothing_changed(
+    team: TeamChat, past: Past, tmp_path: Path, same: bool, helped: bool
+) -> None:
+    chat = team.chat if helped else await _next_chat(team.chat)
+    await _finds(chat, past, file=True)
+    await _was_kept_by_an_older_version(chat, past)
+    if not same:
+        async with TestSession() as db:
+            file = await db.get_one(ConversationArtifact, past.file)
+            version = await db.get_one(ArtifactVersion, file.current_version_id)
+            (tmp_path / "objects" / version.object_key).write_bytes(b"new")
+            file.sha256 = version.sha256 = hashlib.sha256(b"new").hexdigest()
+            await db.commit()
+    first = len(chat.requests)
+    await _ask(chat, "하나", "둘")
+
+    later = chat.requests[first:]
+    assert _told(later, f"<h1>{FILE}") == _told(later, FOUND) == ([0, 1] if same else [])
+    assert (FOUND in (await _open(chat)).said("assistant")) is same
+    assert not rewritten(later) and not misfit_thinking(chat.requests)
 
 
 async def test_a_chat_without_a_team_goes_on_too(team: TeamChat, past: Past) -> None:

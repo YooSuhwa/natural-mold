@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -23,7 +25,9 @@ from app.agent_runtime.runtime_config import AsyncSubagentTarget
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.async_tasks import service
 from app.async_tasks.service import TaskRefused, TaskScope
-from app.authz.execution_access import Pins
+from app.authz.company_catalog import CREDENTIAL_ORGS_KEY, with_designation
+from app.authz.execution_access import Pins, check_access
+from app.authz.tool_definitions import DefinitionPin
 from app.chat_recovery.fence import (
     ExecutionAuthorityUnavailable,
     ExecutionPermissionChanged,
@@ -42,10 +46,15 @@ from app.conversation_runs.sources import (
 )
 from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
+from app.models.authz import ResourceGrant
+from app.models.connection_profile import ConnectionProfile
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
-from app.models.organization import Organization
+from app.models.credential import Credential
+from app.models.organization import Organization, Tenant
+from app.models.resource_credential_binding import ResourceCredentialBinding
+from app.models.skill import AgentSkillLink
 from app.models.team import Split, Task, Team
 from app.services.ag_ui_queue_branch import pin_selected_queue_head
 from app.services.conversation_goal_interrupts import waiting_goal_input_reason
@@ -66,6 +75,7 @@ from app.services.queue_result_access import (
     result_origins,
     unshown_results,
 )
+from app.skills.creation import TextSkillCreation
 from app.team import context
 from app.team.access import clock
 from app.team.context import can_read_thread
@@ -76,6 +86,9 @@ from app.team.settings import TeamPolicy, save_policy
 from app.team.withdrawn import Mark, leave_out, left_out, unshown
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
+from tests.authz.unit_scope_fixture import create_test_text_skill
+from tests.execution_contract.test_access import running
+from tests.execution_contract.test_access_many_tools import KINDS, Attached
 from tests.test_async_tasks import OWNER, Parent, _parent_run, _run, _start, messaging_parent
 from tests.test_async_tasks import background_work_on as background_work_on
 from tests.test_async_tasks import parent as parent
@@ -535,3 +548,112 @@ async def test_the_result_of_a_team_task_is_left_out_from_the_call_that_brought_
         assert await can_read_thread(db, owner, fence.conversation_id, without=without)
     finally:
         await registry.terminalize(seed.run_id)
+
+
+async def _company(db, tools: list[Attached], *, reaches: bool) -> None:
+    key = await db.get_one(Credential, tools[0].pin.credential_id)
+    key.scope, key.is_system, key.org_id, key.user_id = "tenant", True, None, None
+    company = await db.get_one(Tenant, OWNER.tenant_id)
+    orgs = (OWNER.org_id,) if reaches else ()
+    company.settings = with_designation(company.settings, CREDENTIAL_ORGS_KEY, key.id, orgs)
+
+
+async def _blocked(db, tools: list[Attached]) -> None:
+    db.add(
+        ResourceGrant(
+            org_id=OWNER.org_id,
+            tenant_id=OWNER.tenant_id,
+            resource_type="mcp_tool",
+            resource_id=tools[0].tool.id,
+            relation="blocked",
+            principal_type="user",
+            principal_id=OWNER.user_id,
+        )
+    )
+
+
+async def _another_account(db, tools: list[Attached]) -> None:
+    """It is used from now on, and the first one stays connected."""
+    used = tools[0].binding
+    assert used
+    mine = {"user_id": OWNER.user_id, "org_id": OWNER.org_id, "tenant_id": OWNER.tenant_id}
+    other = Credential(
+        **mine, id=uuid4(), definition_key="t", name="다른 계정", data_encrypted="x", key_id="k"
+    )
+    profile = ConnectionProfile(
+        **mine, id=uuid4(), definition_key="t", label="처음 계정", credential_id=used.credential_id
+    )
+    db.add_all([other, profile])
+    await db.flush()
+    used.profile_id, used.is_default = profile.id, False
+    await db.flush()
+    same = {"resource_type": used.resource_type, "resource_id": used.resource_id}
+    db.add(ResourceCredentialBinding(**mine, **same, credential_id=other.id))
+
+
+async def _gone(db, tools: list[Attached]) -> None:
+    await db.delete(tools[0].binding)
+
+
+def _at(where: str, **values: Any) -> Callable[[Any, list[Attached]], Awaitable[None]]:
+    async def change(_: Any, tools: list[Attached]) -> None:
+        for name, value in values.items():
+            setattr(getattr(tools[0], where), name, value)
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("kind", "change", "stays"),
+    [
+        ("tool", _at("tool", description="다른 일을 합니다"), True),
+        ("tool", _at("tool", registration_state="pending"), True),
+        ("tool", _another_account, True),
+        ("tool", _gone, False),
+        ("tool", _at("tool", enabled=False), False),
+        ("tool", _at("tool", registration_state="rejected"), False),
+        ("tool", _at("link", link_status="broken"), False),
+        ("mcp", _at("tool", approved_fingerprint="f" * 64, review_state="pending"), True),
+        ("mcp", _at("server", url="https://other.example.test"), True),
+        ("mcp", partial(_company, reaches=True), True),
+        ("mcp", partial(_company, reaches=False), False),
+        ("mcp", _at("server", credential_id=None), False),
+        ("mcp", _at("server", registration_state="rejected"), False),
+        ("mcp", _at("tool", enabled=False), False),
+        ("mcp", _at("link", link_status="broken"), False),
+        ("mcp", _blocked, False),
+    ],
+)
+async def test_what_was_written_with_a_tool_stays_until_the_right_to_it_is_taken(
+    db, kind: str, change: Callable[[Any, list[Attached]], Awaitable[None]], stays: bool
+) -> None:
+    _, actor = await running(db)
+    assert actor.actor_agent_id
+    tools = await KINDS[kind](db, OWNER, actor.actor_agent_id, 2)
+    pins, participant = Pins(OWNER, tuple(tool.pin for tool in tools)), actor.participant_id
+    await db.commit()
+    assert (await check_access(db, participant, "publish", pins, again=True)).allowed
+    await db.commit()
+    await change(db, tools)
+    await db.commit()
+    now = await check_access(db, participant, "publish", pins, again=True)
+    assert now.code == ("allow" if stays else "denied")
+    await db.commit()
+    assert not (await check_access(db, participant, "publish", pins)).allowed
+
+
+@pytest.mark.parametrize("status", ["active", "broken"])
+async def test_what_was_written_with_a_skill_stays_when_it_was_updated(db, status: str) -> None:
+    _, actor = await running(db)
+    words = "---\nname: sum-up\ndescription: 요약\n---\n요약해 주세요."
+    made = TextSkillCreation(name="요약", slug="sum-up", description="요약", content=words)
+    skill = await create_test_text_skill(db, made, OWNER)
+    link = AgentSkillLink(agent_id=actor.actor_agent_id, skill_id=skill.id, link_status=status)
+    db.add(link)
+    pins = Pins(OWNER, (DefinitionPin("skill", skill.id, "the version before", False),))
+    participant = actor.participant_id
+    await db.commit()
+    now = await check_access(db, participant, "publish", pins, again=True)
+    assert now.allowed == (status == "active")
+    await db.commit()
+    assert not (await check_access(db, participant, "publish", pins)).allowed

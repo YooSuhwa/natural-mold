@@ -8,7 +8,6 @@ from typing import Any, Final
 
 from deepagents.backends import CompositeBackend, FilesystemBackend
 from deepagents.backends.protocol import BackendProtocol
-from deepagents.backends.utils import EMPTY_OLD_STRING_ERROR
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission, FsToolName
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
@@ -38,7 +37,7 @@ _MODEL_MISTAKES: Final = (
     NOTHING_THERE,
     "Line offset ",
     "String ",
-    EMPTY_OLD_STRING_ERROR.removeprefix("Error: "),
+    "old_string ",
 )
 """How errors begin that name nothing of the server and say that no file was changed."""
 

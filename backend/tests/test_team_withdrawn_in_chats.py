@@ -4,25 +4,33 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any
 from uuid import UUID, uuid5
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from app.agent_runtime import (
     private_chat_summarization,
     runtime_agent_builder,
     summarization_defaults,
 )
+from app.authz.denials import authz_unavailable
 from app.chat_recovery.fence import withdrawn_by
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text
+from app.credentials import tester
+from app.credentials.creation import CredentialCreation
 from app.models.agent import Agent
+from app.models.credential import Credential
+from app.models.emergency_stop import EmergencyStop
 from app.models.message_attachment import MessageAttachment
 from app.models.organization import Organization, Tenant
+from app.models.team import Message, Task
+from app.models.tool import AgentToolLink, Tool
 from app.schemas.conversation_gate import ConversationGateConfig, DetectionAction
 from app.services import chat_resource_context_sources
 from app.services.tenants.versioning import bump_timestamp
@@ -30,9 +38,9 @@ from app.team import messages
 from app.team.contract import new_reference
 from app.team.settings import TeamPolicy, read_policy, save_policy
 from tests.anthropic_wire import THINKING, tool_use
-from tests.authz.unit_scope_fixture import unit_context
-from tests.claude_chat import ClaudeChat, summarize_at
-from tests.claude_requests import Request, misfit_thinking, rewritten, spoken
+from tests.authz.unit_scope_fixture import create_test_credential, unit_context
+from tests.claude_chat import Answer, ClaudeChat, summarize_at
+from tests.claude_requests import Request, misfit_thinking, rewritten, spoken, texts
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_conversation_gate_web_input_shapes import _publish_policy
 from tests.test_request_prefix_files import _upload
@@ -92,6 +100,34 @@ async def _reads_a_file(team: TeamChat) -> str:
     team.chat.wire.script = [_says("파일 답")]
     await team.chat.ask("파일 봐", **_from_other_chats(file))
     return file
+
+
+async def _a_helper_works_alone(
+    team: TeamChat, question: str, *before: Answer, hidden: tuple[str, ...]
+) -> None:
+    """It is asked after ``before`` and may not write to the team. It is only told its task."""
+    chat = team.chat
+    counts = [select(func.count()).select_from(model) for model in (Task, Message)]
+    async with TestSession() as db:
+        known = [await db.scalar(count) for count in counts]
+    first = len(chat.requests)
+    work = {"subagent_type": team.helper, "description": "자료를 더 찾아 줘"}
+    sent = {"to": str(new_reference()), "kind": "report", "text": REPORT}
+    chat.wire.script = [
+        *before,
+        [THINKING, tool_use("task", work, f"toolu_task{first}")],
+        [THINKING, tool_use("list_teammates", {}, f"toolu_list{first}")],
+        [THINKING, tool_use("send_team_message", sent, f"toolu_send{first}")],
+        _says("더 찾았습니다."),
+        _says("더 정리했습니다."),
+    ]
+    assert (await chat.ask(question)).status == "completed"
+    helper = [one for one in chat.requests[first:] if one not in team.asked]
+    assert len(helper) == 3 and texts(helper[0])[-1].endswith("자료를 더 찾아 줘")
+    assert str(helper[-1]).count("team_unavailable") == 2 and not _told(helper, *hidden)
+    assert "더 찾았습니다." in str(team.asked[-1]["messages"])
+    async with TestSession() as db:
+        assert [await db.scalar(count) for count in counts] == known
 
 
 def _told(requests: list[Request], *words: str) -> list[int]:
@@ -171,6 +207,19 @@ async def test_the_chat_goes_on_after_a_file_of_another_chat_was_deleted(
     assert not rewritten(later) and not misfit_thinking(chat.requests)
 
 
+@pytest.mark.parametrize("gone", [False, True])
+async def test_a_helper_works_without_the_team_after_a_file_of_another_chat_was_read(
+    team: TeamChat, gone: bool
+) -> None:
+    chat, file = team.chat, await _reads_a_file(team)
+    if gone:
+        await _remove(file)
+    for question in ("더 찾아 줘", "한 번 더 찾아 줘"):
+        await _a_helper_works_alone(team, question, hidden=("계획서 내용", "파일 답", "파일 봐"))
+    await _ask(chat, "하나")
+    assert not misfit_thinking(chat.requests)
+
+
 @prepared
 async def test_a_file_of_another_chat_stays_when_it_was_only_renamed(team: TeamChat) -> None:
     chat, file = team.chat, await _reads_a_file(team)
@@ -229,6 +278,158 @@ async def test_a_report_that_the_rules_of_now_let_through_stays(
     later = team.asked[2:]
     assert _told(later, REPORT) == _told(later, SUMS_UP) == [0, 1]
     assert _starts_alike(later) and not misfit_thinking(chat.requests)
+
+
+async def _helper_key(team: TeamChat) -> str:
+    """The path of a key that only the helper uses."""
+    async with TestSession() as db:
+        made = CredentialCreation("anthropic", "도우미 키", {"api_key": "sk-ant-helper"})
+        key = await create_test_credential(db, made, unit_context(TEST_USER_ID))
+        await db.execute(
+            update(Agent).where(Agent.id != team.chat.agent_id).values(llm_credential_id=key.id)
+        )
+        await db.commit()
+        return f"/api/credentials/{key.id}"
+
+
+async def _patch_key(chat: ClaudeChat, key: str, **values: Any) -> None:
+    tag = (await chat.client.get(key)).headers["etag"]
+    changed = await chat.client.patch(key, json=values, headers={"If-Match": tag})
+    assert changed.status_code == 200, changed.text
+
+
+@pytest.mark.parametrize("changed", ["tested", "renamed", "renewed", "signed out"])
+async def test_a_report_stays_when_the_key_of_its_sender_was_only_changed(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    chat, key = team.chat, await _helper_key(team)
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+    if changed == "tested":
+
+        async def works(*_args: Any) -> tester.TestResult:
+            return tester.TestResult(True, 200, "ok", {})
+
+        monkeypatch.setattr("app.routers.credentials.CredentialTester.run", works)
+        assert (await chat.client.post(f"{key}/test")).status_code == 200
+    elif changed == "signed out":
+        async with TestSession() as db:
+            (await db.get_one(Credential, UUID(key[-36:]))).status = "auth_needed"
+            await db.commit()
+    else:
+        new = {"name": "새 이름"} if changed == "renamed" else {"data": {"api_key": "sk-ant-new"}}
+        await _patch_key(chat, key, **new)
+    await _ask(chat, "하나", "둘")
+
+    later = team.asked[2:]
+    assert _told(later, REPORT) == _told(later, SUMS_UP) == [0, 1]
+    assert _starts_alike(later) and not misfit_thinking(chat.requests)
+
+
+@pytest.mark.parametrize("taken", ["disabled", "deleted"])
+async def test_a_report_is_left_out_when_the_key_of_its_sender_was_taken_away(
+    team: TeamChat, taken: str
+) -> None:
+    chat, key = team.chat, await _helper_key(team)
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+    if taken == "disabled":
+        await _patch_key(chat, key, status="disabled")
+    else:
+        async with TestSession() as db:
+            away = update(Agent).where(Agent.id != chat.agent_id).values(llm_credential_id=None)
+            await db.execute(away)
+            await db.commit()
+        tag = (await chat.client.get(key)).headers["etag"]
+        gone = await chat.client.delete(key, headers={"If-Match": tag})
+        assert gone.status_code == 204, gone.text
+    await _ask(chat, "하나", "둘")
+    assert not _told(team.asked[2:], REPORT, SUMS_UP)
+
+
+@prepared
+@pytest.mark.parametrize("whose", ["helper", "main"])
+@pytest.mark.parametrize("changed", ["described", "detached", "switched off"])
+async def test_a_report_stays_when_a_tool_was_only_changed(
+    team: TeamChat, whose: str, changed: str
+) -> None:
+    chat = team.chat
+    async with TestSession() as db:
+        main = await db.get_one(Agent, chat.agent_id)
+        helper = await db.scalar(select(Agent.id).where(Agent.id != main.id))
+        tool = Tool(
+            org_id=main.org_id,
+            tenant_id=main.tenant_id,
+            user_id=main.user_id,
+            definition_key="builtin:calculator",
+            name="계산기",
+            parameters={},
+        )
+        db.add(tool)
+        await db.flush()
+        link = AgentToolLink(agent_id=main.id if whose == "main" else helper, tool_id=tool.id)
+        db.add(link)
+        await db.commit()
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+    assert await team.states() == ["consumed"]
+    async with TestSession() as db:
+        tool, link = await db.merge(tool), await db.merge(link)
+        if changed == "detached":
+            await db.delete(link)
+        elif changed == "described":
+            tool.description = "두 수를 계산합니다."
+        else:
+            tool.enabled = False
+        await db.commit()
+    await _ask(chat, "하나", "둘")
+
+    later = team.asked[2:]
+    stays = [] if changed == "switched off" else [0, 1]
+    assert _told(later, REPORT) == _told(later, SUMS_UP) == stays
+    assert _starts_alike(later) and not misfit_thinking(chat.requests)
+
+
+async def test_a_report_is_back_after_its_sender_was_stopped_for_a_while(team: TeamChat) -> None:
+    chat = team.chat
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+    async with TestSession() as db:
+        helper = (await db.scalars(select(Agent).where(Agent.id != chat.agent_id))).one()
+        stop = EmergencyStop(
+            tenant_id=helper.tenant_id,
+            scope_type="agent",
+            scope_id=helper.id,
+            reason="점검",
+            stopped_at=datetime.now(UTC),
+        )
+        db.add(stop)
+        await db.commit()
+    await _ask(chat, "하나")
+    async with TestSession() as db:
+        await db.delete(await db.merge(stop))
+        await db.commit()
+    await _ask(chat, "둘")
+    assert _told(team.asked[2:], REPORT) == [0, 1]
+
+
+async def test_only_the_run_stops_while_the_right_to_the_helper_cannot_be_asked(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = team.chat
+    team.told(_says(SUMS_UP))
+    assert (await chat.ask("시장 조사")).status == "completed"
+
+    async def silent(*_args: Any) -> None:
+        raise authz_unavailable()
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.authz.child_task_authorization._require_delegation", silent)
+        await _stops(chat, chat.ask("하나"), "authority_unavailable", shown="STALE_POLICY")
+    await _ask(chat, "둘")
+    later = team.asked[2:]
+    assert _told(later, REPORT) == list(range(len(later)))
+    assert not any(withdrawn_by(run.metadata_json) for run in await chat.runs())
 
 
 @prepared

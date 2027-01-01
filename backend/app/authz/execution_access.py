@@ -22,6 +22,7 @@ from app.authz.run_agent_loader import authorize_shared_tree
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.tool_definitions import (
     DefinitionPin,
+    definitions_withdrawn,
     function_definitions_current,
     mcp_definitions_current,
 )
@@ -32,6 +33,9 @@ from app.models.credential import Credential
 from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.organization import Organization
 from app.services.agent_lifecycle_locks import read_agent_tree
+
+_CONNECTED = ("active", "auth_needed", "expired")
+"""The states of a key that is still the account's, if only after a new sign-in."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,8 +65,10 @@ def utc(value: datetime) -> datetime:
 
 
 async def check_access(
-    db: AsyncSession, participant_id: UUID, action: str, pinned_refs: Pins
+    db: AsyncSession, participant_id: UUID, action: str, pinned_refs: Pins, *, again: bool = False
 ) -> Decision:
+    """``again``: for one who reads again what was written with these pins. The keys, tools and
+    skills may have changed since, so only the rights to them are asked for."""
     pins = pinned_refs
     ctx = pins.context
     if action not in {"read", "send", "prepare", "publish", "resume", "connect", "model", "child"}:
@@ -131,21 +137,15 @@ async def check_access(
         or actor.policy_version != (run.runtime_policy_hash or str(run.runtime_policy_version))
     ):
         return Decision("stale")
-    from app.authz.skill_execution_pins import current_skill
-
-    kinds: dict[str, list[DefinitionPin]] = {"mcp": [], "skill": [], "tool": []}
-    for definition in definition_pins(pins.credentials):
-        kinds[definition.kind].append(definition)
     agent, subject = actor.actor_agent_id, actor.credential_subject_user_id
-    if not await mcp_definitions_current(db, ctx, agent, kinds["mcp"]):
-        return Decision("stale")
-    for skill in sorted(kinds["skill"], key=lambda p: p.resource_id.bytes):
-        if not await current_skill(db, ctx, subject, agent, skill):
-            return Decision("stale")
-    if not await function_definitions_current(db, ctx, agent, kinds["tool"]):
+    definitions = definition_pins(pins.credentials)
+    if again:
+        if await definitions_withdrawn(db, ctx, agent, definitions):
+            return Decision("denied")
+    elif not await _definitions_current(db, ctx, subject, agent, definitions):
         return Decision("stale")
     resources = [p for p in pins.credentials if isinstance(p, ResourcePin)]
-    if not await bindings_current(db, ctx, subject, resources):
+    if not await bindings_current(db, ctx, subject, resources, again=again):
         return Decision("denied")
     credentials = {(resource.credential_id, resource.revision) for resource in resources}
     credentials.update(p for p in pins.credentials if isinstance(p, tuple))
@@ -156,9 +156,9 @@ async def check_access(
             .execution_options(populate_existing=True)
             .with_for_update()
         )
-        if not row or row.status != "active":
+        if not row or row.status not in (_CONNECTED if again else ("active",)):
             return Decision("denied")
-        if row.connection_revision != revision:
+        if not again and row.connection_revision != revision:
             return Decision("stale")
         if row.scope == "tenant":
             if not await company_credential_usable(
@@ -176,3 +176,19 @@ async def check_access(
         ):
             return Decision("denied")
     return Decision("allow", epoch)
+
+
+async def _definitions_current(
+    db: AsyncSession, ctx: OrgContext, subject: UUID, agent: UUID, pins: list[DefinitionPin]
+) -> bool:
+    from app.authz.skill_execution_pins import current_skill
+
+    kinds: dict[str, list[DefinitionPin]] = {"mcp": [], "skill": [], "tool": []}
+    for definition in pins:
+        kinds[definition.kind].append(definition)
+    if not await mcp_definitions_current(db, ctx, agent, kinds["mcp"]):
+        return False
+    for skill in sorted(kinds["skill"], key=lambda p: p.resource_id.bytes):
+        if not await current_skill(db, ctx, subject, agent, skill):
+            return False
+    return await function_definitions_current(db, ctx, agent, kinds["tool"])

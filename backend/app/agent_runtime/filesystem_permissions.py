@@ -11,6 +11,7 @@ from wcmatch import glob as wcglob
 FilesystemAccess = Literal["allow", "deny", "interrupt"]
 FilesystemOperation = Literal["read", "write"]
 FILESYSTEM_PERMISSION_DENIED: Final = "Error: filesystem permission denied"
+FILE_TOOLS: Final = frozenset({"ls", "read_file", "write_file", "edit_file", "glob", "grep"})
 _MATCH_FLAGS: Final = wcglob.GLOBSTAR | wcglob.BRACE | wcglob.DOTGLOB
 _RULE_META: Final = frozenset("*?[]{}!%")
 _SERVER_WRITTEN_NAMES: Final = frozenset({".previews"})

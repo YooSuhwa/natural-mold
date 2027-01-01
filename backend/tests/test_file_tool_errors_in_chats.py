@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+from app.agent_runtime import runtime_filesystem_secure_backend
+from app.models.conversation_run import ConversationRun
 from tests.anthropic_wire import THINKING, text, tool_use
 from tests.claude_chat import ClaudeChat
 from tests.claude_requests import Request
@@ -59,25 +61,68 @@ async def test_the_model_reads_that_nothing_is_there(chat: ClaudeChat, prepared:
     assert {one.llm_path == "lease" for one in await chat.runs()} == {prepared}
 
 
+async def _approved(chat: ClaudeChat) -> ConversationRun:
+    run = await chat.ask(SALES)
+    while run.status == "interrupted":
+        run = await chat.resume({"type": "approve"})
+    return run
+
+
 async def test_an_edit_that_does_not_fit_says_why(chat: ClaudeChat) -> None:
-    path = f"/conversations/{chat.id}/report.md"
-    edit = {"file_path": path, "old_string": "이익", "new_string": "손실"}
+    own = f"/conversations/{chat.id}"
+    path = f"{own}/report.md"
+
+    def edit(old: str, file: str = path) -> tuple[str, dict[str, Any]]:
+        return "edit_file", {"file_path": file, "old_string": old, "new_string": "손실"}
+
     chat.wire.script = [
         *_calls(
             written=("write_file", {"file_path": path, "content": "매출 3건"}),
-            edited=("edit_file", edit),
+            absent=edit("이익"),
+            newline=edit("매출 3건\n"),
+            empty=edit(""),
+            no_file=edit("이익", f"{own}/draft.md"),
+            no_folder=edit("이익", f"{own}/drafts/draft.md"),
             behind=("read_file", {"file_path": path, "offset": 50}),
         ),
         [THINKING, text("보고서에 그 말이 없습니다.")],
     ]
-    run = await chat.ask(SALES)
-    while run.status == "interrupted":
-        run = await chat.resume({"type": "approve"})
+    run = await _approved(chat)
     assert run.status == "completed", run.error_code
 
     read = _results(chat.requests[-1])
-    assert "String not found in file: '이익'" in read["edited"]
+    assert "String not found in file: '이익'" in read["absent"]
+    assert "does not end with a newline" in read["newline"]
+    assert "cannot be empty" in read["empty"]
+    assert MISSING[0] in read["no_file"] and MISSING[0] in read["no_folder"]
     assert "exceeds file length" in read["behind"]
+
+
+@pytest.mark.parametrize("error", [PermissionError, FileNotFoundError])
+async def test_an_edit_that_may_have_been_saved_ends_the_answer(
+    chat: ClaudeChat, monkeypatch: pytest.MonkeyPatch, error: type[OSError]
+) -> None:
+    path = f"/conversations/{chat.id}/report.md"
+    save = runtime_filesystem_secure_backend.atomic_replace_private
+
+    def saved_then_failed(*args: Any) -> None:
+        save(*args)
+        if args[-1]:
+            raise error
+
+    monkeypatch.setattr(
+        runtime_filesystem_secure_backend, "atomic_replace_private", saved_then_failed
+    )
+    edit = {"file_path": path, "old_string": "매출", "new_string": "손실"}
+    chat.wire.script = [
+        *_calls(
+            written=("write_file", {"file_path": path, "content": "매출 3건"}),
+            edited=("edit_file", edit),
+        ),
+        [THINKING, text("고쳤습니다.")],
+    ]
+    with pytest.raises(AssertionError, match="recovery_effect_unconfirmed"):
+        await _approved(chat)
 
 
 async def test_a_file_that_is_no_text_does_not_end_the_answer(

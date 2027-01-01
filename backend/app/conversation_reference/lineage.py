@@ -125,7 +125,10 @@ async def record(db: AsyncSession, scope: ReferenceScope, keys: list[str]) -> No
 
 async def recheck(db: AsyncSession, scope: ReferenceScope, sources: object) -> bool:
     """Whether all that a run read may still be read. The chats may have another name and may
-    have gone on, but a file has to hold what was read."""
+    have gone on, but a file has to hold what was read.
+
+    Runs of an older version kept the file together with its names and its chat, and not its
+    contents alone. What they read counts as the same while none of these changed."""
     if not isinstance(sources, dict) or not sources:
         return False
     try:
@@ -143,7 +146,19 @@ async def recheck(db: AsyncSession, scope: ReferenceScope, sources: object) -> b
         return True
     file, version = ConversationArtifact, aliased(ArtifactVersion)
     held = await db.execute(
-        select(file.id, version.sha256, version.object_key).where(
+        select(
+            file.id,
+            Conversation.active_branch_checkpoint_id,
+            Conversation.updated_at,
+            Conversation.title,
+            Conversation.id,
+            version.id,
+            version.sha256,
+            file.display_name,
+            file.logical_path,
+            version.original_filename,
+            version.object_key,
+        ).where(
             *_ordinary(scope),
             *_ready_files(scope),
             file.id.in_(files),
@@ -152,9 +167,9 @@ async def recheck(db: AsyncSession, scope: ReferenceScope, sources: object) -> b
             version.sha256 == file.sha256,
         )
     )
-    same = [
-        fid
-        for fid, sha, obj in held
-        if sources[f"file/{fid}"] == sha and await matches_object(scope.context.tenant_id, obj, sha)
-    ]
-    return len(same) == len(files)
+    same = 0
+    for fid, branch, updated, title, cid, vid, sha, *names, obj in held:
+        older = [str(cid), digest([branch, str(updated), title]), str(vid), sha, *names, obj]
+        if sources[f"file/{fid}"] in (sha, digest(older)):
+            same += await matches_object(scope.context.tenant_id, obj, sha)
+    return same == len(files)
