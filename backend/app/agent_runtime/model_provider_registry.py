@@ -10,6 +10,7 @@ from langchain_openai import ChatOpenAI
 from app.agent_runtime.claude_cache_marks import ClaudeCacheMarks
 from app.agent_runtime.gateway_cost import GatewayChatOpenAI
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI
+from app.agent_runtime.openrouter_session import OpenRouterSession
 from app.agent_runtime.tool_choice import OptionalToolChoice
 from app.config import settings
 
@@ -18,7 +19,7 @@ class ClaudeChatAnthropic(OptionalToolChoice, ChatAnthropic):
     """Anthropic's own connection."""
 
 
-class RoutedChatOpenAI(OptionalToolChoice, ClaudeCacheMarks, ChatOpenAI):
+class RoutedChatOpenAI(OptionalToolChoice, ClaudeCacheMarks, OpenRouterSession, ChatOpenAI):
     """OpenRouter and other OpenAI-form routes, which can serve a Claude model."""
 
 
