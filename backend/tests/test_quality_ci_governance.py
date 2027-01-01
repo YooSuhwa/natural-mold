@@ -50,6 +50,7 @@ WATCH = "ci-watch.yml"
 NIGHTLY = "nightly-e2e.yml"
 SLOW_TESTS = "nightly-tests.yml"
 SECURITY = "security.yml"
+PR_FORMAT = "pr-format.yml"
 READS_CODEQL = r'python3 scripts/codeql_results\.py "\$RUNNER_TEMP/codeql-results"'
 LOOKS_UP_DEPENDENCIES = r'python3 scripts/new_dependencies\.py "\$BASE" "\$HEAD"'
 LOOKS_FOR_SECRETS = (
@@ -361,10 +362,10 @@ def checks_are_never_softened(workflows: Workflows) -> list[str]:
 
 
 def every_job_decides_a_required_check(workflows: Workflows) -> list[str]:
-    ci, security = workflows["ci.yml"]["jobs"], workflows.get(SECURITY, {}).get("jobs", {})
-    if duplicates := ci.keys() & security.keys():
-        return [f"required check names must be unique: {sorted(duplicates)}"]
-    jobs = ci | security
+    parts = [workflows.get(name, {}).get("jobs", {}) for name in ("ci.yml", SECURITY, PR_FORMAT)]
+    jobs = {job_id: job for part in parts for job_id, job in part.items()}
+    if len(jobs) < sum(map(len, parts)):
+        return ["required check names must be unique"]
     required = _required_checks()
     reported = {job.get("name", job_id) for job_id, job in jobs.items()}
     problems = [f"no job reports the required check {name}" for name in required - reported]
@@ -445,6 +446,14 @@ def required_security_checks(workflows: Workflows) -> list[str]:
         ):
             problems.append(f"{job} must {duty}")
     return problems
+
+
+def edited_descriptions_are_checked_again(workflows: Workflows) -> list[str]:
+    """A description changes without a push, and a push needs its own result."""
+    wanted = {"opened", "edited", "reopened", "synchronize"}
+    if set(workflows[PR_FORMAT]["on"]["pull_request"]["types"]) >= wanted:
+        return []
+    return [f"{PR_FORMAT} must run when a pull request is {', '.join(sorted(wanted))}"]
 
 
 def every_commit_on_main_is_tested(workflows: Workflows) -> list[str]:
@@ -743,6 +752,10 @@ def _watch_job(workflows: Workflows) -> Block:
     return _job({WATCH: workflows[WATCH]}, r"ci_watch\.py")
 
 
+def _pull_request_types(workflows: Workflows) -> list[str]:
+    return workflows[PR_FORMAT]["on"]["pull_request"]["types"]
+
+
 def _ratchet(workflows: Workflows) -> Block:
     return _job(workflows, r"coverage_ratchet\.py")
 
@@ -875,6 +888,7 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "job nobody needs": lambda w: w["ci.yml"]["jobs"].update(extra={"steps": []}),
         "required name changed": lambda w: w["ci.yml"]["jobs"]["backend"].update(name="Backend"),
         "not run on main": lambda w: w["ci.yml"]["jobs"]["frontend"].update(PULL_REQUEST_ONLY),
+        "same name twice": lambda w: w["ci.yml"]["jobs"].update(w[PR_FORMAT]["jobs"]),
         "skipped when a job fails": lambda w: w["ci.yml"]["jobs"]["backend"].pop("if"),
         "red on a cancelled run": lambda w: w["ci.yml"]["jobs"]["backend"].update(ALWAYS),
         "results not always read": lambda w: _step(w, READS_UNIT).update(MAIN_ONLY),
@@ -911,6 +925,10 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "unpinned secret hygiene": lambda w: _edit(
             _step(w, LOOKS_FOR_SECRETS), r"@sha256:\w+", ":latest"
         ),
+    },
+    edited_descriptions_are_checked_again: {
+        "description edited later": lambda w: _pull_request_types(w).remove("edited"),
+        "commit pushed later": lambda w: _pull_request_types(w).remove("synchronize"),
     },
     every_commit_on_main_is_tested: {
         "waiting run replaced": lambda w: w["ci.yml"]["concurrency"].update(

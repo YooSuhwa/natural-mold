@@ -21,11 +21,13 @@ const flag = (name) => {
   return value
 }
 const runId = flag('--run')
-const headed = args.includes('--headed') ? (args.splice(args.indexOf('--headed'), 1), true) : false
+const option = (name) => args.includes(name) && args.splice(args.indexOf(name), 1).length > 0
+const headed = option('--headed')
+const video = option('--video')
 if (runId && !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(runId)) throw new Error('Invalid run ID')
 const journeyArg = args[0]
 if (!journeyArg || journeyArg.startsWith('-') || args.length !== 1) {
-  console.error('usage: drive.mjs <journey.mjs|name> [--run <run-id>] [--headed]')
+  console.error('usage: drive.mjs <journey.mjs|name> [--run <run-id>] [--headed] [--video]')
   process.exit(64)
 }
 
@@ -92,11 +94,13 @@ const { chromiumTrustArgs } = await import(pathToFileURL(path.join(repo, 'fronte
 const { setDefaultCACertificates, getCACertificates } = await import('node:tls')
 setDefaultCACertificates([...getCACertificates('default'), fs.readFileSync(path.join(state.WORK, 'tls/ca.crt'), 'utf8')])
 const browser = await chromium.launch({ headless: !headed, args: chromiumTrustArgs(state.WORK) })
+const viewport = { width: 1440, height: 900 }
 const context = await browser.newContext({
   baseURL: state.APP_URL,
   locale: locale === 'en' ? 'en-US' : 'ko-KR',
   timezoneId: 'Asia/Seoul',
-  viewport: { width: 1440, height: 900 },
+  viewport,
+  ...(video && { recordVideo: { size: viewport, showActions: { fontSize: 1 } } }),
 })
 await context.addCookies([{ name: 'moldy_locale', value: locale, url: state.APP_URL }])
 await context.tracing.start({ screenshots: true, snapshots: true })
@@ -195,6 +199,8 @@ try {
     exitCode = 1
   }
   try {
+    await context.close()
+    await page.video()?.saveAs(path.join(outDir, 'video.webm'))
     await browser.close()
     checkEvidence(outDir)
   } catch (error) {
