@@ -861,8 +861,9 @@ class DocumentTools:
 
         Files that no longer fit together leave whole and for good, the oldest first. The
         shortage counts in tenths of the window, so the next calls have room. Only what the last
-        question with files brought is cut to the room that is left. ``described`` has what
-        stands for each image description once it leaves.
+        question with files brought is cut to the room that is left. Its image descriptions stay
+        once they were answered, until less than a tenth is left for its files. ``described`` has
+        what stands for each image description once it leaves.
         """
         limit = input_limit(window, request)
         whole = model_input_window(window, request) or 0
@@ -919,11 +920,10 @@ class DocumentTools:
             )
             if not leaving:
                 sizes = {unit.place: unit.cost for unit in state.units if unit.kind == "file"}
-                told = {
-                    unit.place: unit.cost
-                    for unit in state.units
-                    if unit.kind == "described" and unit.place[0] > answered
-                }
+                every = {unit.place: unit.cost for unit in state.units if unit.kind == "described"}
+                told = {place: size for place, size in every.items() if place[0] > answered}
+                if sum(sizes.values()) + sum(told.values()) - over < step:
+                    told = every
                 shared = {**sizes, **told}
                 room = sum(shared.values()) - over
                 shares = _fair_shares(shared, _steady(room, step))

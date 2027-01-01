@@ -429,18 +429,30 @@ async def test_the_image_descriptions_of_one_question_share_the_room(tmp_path, w
     assert whole.count("■") == 7 * 8_000
 
 
-async def test_a_long_result_does_not_shorten_the_image_descriptions_that_were_sent(tmp_path):
+async def test_image_descriptions_give_way_only_to_a_result_that_leaves_no_room(tmp_path):
     images = [_pinned(tmp_path, f"{n}.png", "image/png", _png((n + 1, 1))) for n in range(3)]
     chat = Chat(*images, describe_image=AsyncMock(return_value="■" * 8_000))
     chat.ask("비교해 줘", *[_ref(image, "image_description") for image in images])
+
+    async def after(result: str) -> list[str]:
+        ident = f"call-{len(chat.messages)}"
+        call = {"id": ident, "name": "web_search", "args": {}}
+        chat.messages += [
+            AIMessage("", tool_calls=[call]),
+            ToolMessage(result, tool_call_id=ident),
+        ]
+        return await chat.send(again=True)
+
     first = await chat.send(window=40_000)
     assert first[0].count("■") == 3 * 8_000
-    call = {"id": "call", "name": "web_search", "args": {}}
-    chat.messages += [
-        AIMessage("", tool_calls=[call]),
-        ToolMessage("가" * 60_000, tool_call_id="call"),
-    ]
-    assert (await chat.send(again=True))[:1] == first
+    assert (await after("가" * 8_000))[:1] == first
+    shorter = await after("가" * 60_000)
+    assert 0 < shorter[0].count("■") < 40_000 * 0.9 - 4_096 - 68_000 / 4
+    assert shorter[0].count("…]") == 3
+    assert (await after("짧은 결과"))[:1] == shorter[:1]
+    chat.messages.append(AIMessage("답"))
+    chat.ask("고마워")
+    assert (await chat.send(window=40_000))[:1] == shorter[:1]
 
 
 @pytest.mark.parametrize("window", [32_000, 64_000])
