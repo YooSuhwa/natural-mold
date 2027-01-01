@@ -12,6 +12,7 @@ from deepagents.backends.protocol import FileInfo, GlobResult, GrepMatch, GrepRe
 from deepagents.backends.utils import compile_grep_include_glob
 
 from app.agent_runtime.runtime_filesystem_secure_fd import (
+    NOTHING_THERE,
     FilesystemIdentityChanged,
     open_private_regular,
     open_verified_child_directory,
@@ -85,9 +86,9 @@ def secure_ls(
     try:
         descriptor = _open_directory(root, parts)
     except (OSError, ValueError):
-        descriptor = None
-    if descriptor is None:
         return LsResult(error="filesystem access denied")
+    if descriptor is None:
+        return LsResult(error=NOTHING_THERE)
     entries: list[FileInfo] = []
     try:
         for name in sorted(os.listdir(descriptor)):  # noqa: PTH208 -- dirfd pins the directory
@@ -154,7 +155,7 @@ def secure_glob(
         return GlobResult(error="filesystem access denied", matches=[])
     descriptor = _open_directory(root, parts)
     if descriptor is None:
-        return GlobResult(error="filesystem access denied", matches=[])
+        return GlobResult(error=NOTHING_THERE, matches=[])
     matches: list[FileInfo] = []
     try:
         for relative, file_descriptor, metadata in _walk(descriptor, excluded_top_level):
@@ -189,6 +190,8 @@ def secure_grep(
         return GrepResult(error="filesystem access denied", matches=[])
     try:
         descriptor = _open_directory(root, parts)
+        if descriptor is None:
+            return GrepResult(error=NOTHING_THERE, matches=[])
     except (OSError, ValueError):
         descriptor = None
     if descriptor is None:

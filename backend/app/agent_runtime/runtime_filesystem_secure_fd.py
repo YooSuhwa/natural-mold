@@ -11,6 +11,8 @@ from pathlib import Path
 from app.agent_runtime.filesystem_permissions import canonicalize_virtual_path
 from app.agent_runtime.offload_storage_fd import directory_flags, nofollow_flags
 
+NOTHING_THERE = "no file or folder exists at this path"
+
 
 class FilesystemIdentityChanged(PermissionError):
     """A filesystem name resolved to a different inode between inspection and open."""
@@ -164,6 +166,7 @@ def atomic_replace_private(
 
 
 __all__ = [
+    "NOTHING_THERE",
     "FilesystemIdentityChanged",
     "atomic_replace_private",
     "open_private_regular",
