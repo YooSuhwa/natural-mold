@@ -118,7 +118,10 @@ class SecureRuntimeFilesystemBackend(FilesystemBackend):
         replace_all: bool = False,
     ) -> EditResult:
         try:
-            parent, name = self._open_parent(file_path, create=False)
+            try:
+                parent, name = self._open_parent(file_path, create=False)
+            except FileNotFoundError:
+                return EditResult(error=NOTHING_THERE)
             try:
                 current = _open_existing(parent, name)
                 if current is None:
@@ -143,8 +146,6 @@ class SecureRuntimeFilesystemBackend(FilesystemBackend):
             finally:
                 os.close(parent)
             return EditResult(path=file_path, occurrences=occurrences)
-        except FileNotFoundError:
-            return EditResult(error=NOTHING_THERE)
         except (OSError, UnicodeError, ValueError):
             return EditResult(error="filesystem access denied")
 
