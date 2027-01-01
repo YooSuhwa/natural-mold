@@ -2690,6 +2690,11 @@ services/run_feature_settings.py	configure_run_steering	wanted and cfg.run_path 
 services/run_model_routing.py	_open_choice	Conversation.source == 'ui'	private-only
 services/run_model_routing.py	_open_choice	ConversationRunInput.source == 'chat'	private-only
 services/run_model_routing.py	routed_model_id	row is None or row.routed_model_id is not None or row.source != 'resume'	private-only
+services/run_preview.py	<module>	source='ui'	private-only
+services/run_preview.py	_chat_tools	cfg.run_path != 'chat' or way == 'lease'	private-only
+services/run_preview.py	_config	'trigger' if trigger else 'chat'	private-only
+services/run_preview.py	_config	run_path='trigger' if trigger else 'chat'	private-only
+services/run_preview.py	_memory_tools	run_path=cfg.run_path	private-only
 services/share_service.py	_publishable	conversation.source in PRIVATE_CHAT_SOURCES or not await can_read_thread(db, context, conversation.id, public=True)	no-share
 services/share_service.py	load_share_with_conversation_and_agent	conversation is None or conversation.agent_id is None or conversation.source in PRIVATE_CHAT_SOURCES or (conversation.source == ROOM_SOURCE)	no-share
 services/share_service.py	load_share_with_conversation_and_agent	conversation.source == INDEPENDENT_JOB_SOURCE	no-share
@@ -2710,8 +2715,8 @@ services/tool_connection_wait_open.py	record_checkpoint_wait	target is None or t
 services/tool_connection_wait_worker.py	_current_links	load_execution_conversation(db, conversation_id, context)	room-proof
 services/tool_connection_wait_worker.py	_current_links	source=AgentRunSource.CHAT	origin
 services/tool_connection_waits.py	snapshot_waits	ConversationRun.source == 'resume'	private-read
-services/tool_manifest_preview.py	tool_manifest_preview	'trigger' if trigger else 'chat'	private-only
-services/tool_manifest_preview.py	tool_manifest_preview	source=AgentRunSource.CHAT	origin
+services/tool_manifest_preview.py	run_preview	'trigger' if trigger else 'chat'	private-only
+services/tool_manifest_preview.py	run_preview	source=AgentRunSource.CHAT	origin
 services/trace_debug_spans.py	source_from_events	public_source if isinstance(public_source, str) else 'chat'	display-label
 services/trace_debug_spans.py	source_from_events	return 'chat'	display-label
 services/trace_storage.py	get_readable_conversation_traces	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
