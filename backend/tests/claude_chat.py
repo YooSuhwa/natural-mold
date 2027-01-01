@@ -32,6 +32,7 @@ from app.models.model import Model
 from app.models.organization import Tenant
 from app.schemas.conversation_gate import ConversationGateConfig, DetectionAction
 from app.services.ag_ui_fork_checkpoints import _load_checkpoint_messages
+from app.services.conversation_run_worker import get_run_task_registry
 from tests.anthropic_wire import THINKING, AnthropicWire, direct_claude, text, tool_use
 from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import (
@@ -177,11 +178,15 @@ class ClaudeChat:
             return list(rows)
 
     async def last_run(self) -> ConversationRun:
-        """The newest run, once none works. A goal starts more runs by itself."""
+        """The newest run, once none works or still saves what follows its status.
+
+        A goal starts more runs by itself.
+        """
         async with asyncio.timeout(30):
             while True:
+                working = get_run_task_registry().active_run_ids()
                 runs = await self.runs()
-                if not any(run.is_active for run in runs):
+                if not any(run.is_active or run.id in working for run in runs):
                     assert runs[-1].status in ("completed", "interrupted"), runs[-1].error_code
                     return runs[-1]
                 await asyncio.sleep(0.02)
