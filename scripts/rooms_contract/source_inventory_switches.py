@@ -396,7 +396,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("agent_runtime/runtime/memory_context.py", "load_memory_context_in"): {
-        "render_shared_memo_prompt(await load_shared_memo(cfg, db))": (
+        "cfg.shared_memo = (await load_shared_memo(cfg, db)).content.strip()": (
             "Allow the enabled agent-owned shared memo as read-only reference under governance."
         ),
     },

@@ -315,7 +315,7 @@ agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_searc
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.recalled_memories = None	switch
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.room_execution is not None	no-personal
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.run_path == 'trigger'	no-personal
-agent_runtime/runtime/memory_context.py	load_memory_context_in	render_shared_memo_prompt(await load_shared_memo(cfg, db))	switch
+agent_runtime/runtime/memory_context.py	load_memory_context_in	cfg.shared_memo = (await load_shared_memo(cfg, db)).content.strip()	switch
 agent_runtime/runtime/memory_context.py	memory_write_policy_in	cfg.room_execution is not None or (isinstance(cfg, OrganizationChatConfig) and (not cfg.memory_writes_allowed)) or user_uuid is None or (not memory_access(cfg.run_path).write_tools)	no-personal
 agent_runtime/runtime/memory_context.py	memory_write_policy_in	is_trigger_mode or cfg.run_path == 'trigger'	no-personal
 agent_runtime/runtime/memory_context.py	memory_write_policy_in	isinstance(cfg, OrganizationChatConfig) and (not cfg.memory_writes_allowed)	switch
