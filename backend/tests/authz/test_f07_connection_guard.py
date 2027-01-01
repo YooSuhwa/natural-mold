@@ -14,7 +14,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolCall
 
 from app.agent_runtime.run_error_codes import denial_error_code
 from app.agent_runtime.runtime.connection_guard_items import ConnectionBlockedError, refusal
@@ -286,7 +286,7 @@ async def test_the_last_check_refuses_unknown_tools_and_fresh_denials() -> None:
 
 @pytest.mark.parametrize("code", ["skipped", "auth_required", "owner_reconnect_required"])
 def test_a_refused_connection_keeps_the_answer_off_account_details(code: str) -> None:
-    call = {"name": "post_message", "args": {}, "id": "call-a", "type": "tool_call"}
+    call = ToolCall(name="post_message", args={}, id="call-a", type="tool_call")
     assert "do not ask for account details or explain how to sign in" in str(
         refusal(call, code).content
     )
