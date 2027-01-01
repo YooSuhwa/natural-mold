@@ -1231,6 +1231,17 @@ class E2EScriptedChatModel(BaseChatModel):
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
+        if "E2E_GATE_MEMORY_CONTEXT" in human_text:
+            note_present = any(
+                message.type == "tool"
+                and "Use concise sentences. Contact [이메일]." in _message_text(message)
+                for message in messages
+            )
+            message = AIMessage(
+                content="Operating note available." if note_present else "Operating note missing.",
+                usage_metadata=TOKEN_USAGE_METADATA.copy(),
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         if settings.app_env == "dev" and settings.e2e_scripted_model_enabled:
             write = re.fullmatch(r"E2E_GATEWAY_WRITE (gateway_write_[0-9a-f]{8})", human_text)
             if write and write[1] in self._bound_tool_names:
@@ -1490,17 +1501,6 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-        if "E2E_GATE_MEMORY_CONTEXT" in human_text:
-            note_present = any(
-                message.type == "system"
-                and "Use concise sentences. Contact [이메일]." in _message_text(message)
-                for message in messages
-            )
-            message = AIMessage(
-                content="Operating note available." if note_present else "Operating note missing.",
-                usage_metadata=TOKEN_USAGE_METADATA.copy(),
-            )
-            return ChatResult(generations=[ChatGeneration(message=message)])
         if SLOW_STREAM_MARKER in human_text:
             message = AIMessage(content="".join(_slow_stream_parts()))
             return ChatResult(generations=[ChatGeneration(message=message)])

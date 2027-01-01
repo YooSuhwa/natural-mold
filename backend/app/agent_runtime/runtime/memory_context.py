@@ -18,7 +18,6 @@ from app.agent_runtime.runtime.shared_memo import (
     load_shared_memo,
     memo_governed,
     memory_session,
-    render_shared_memo_prompt,
 )
 from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
@@ -93,13 +92,13 @@ def write_scopes(run_path: str, read_scopes: str | None) -> str | None:
     return "user" if user else "agent" if agent else None
 
 
-def shared_memo_access(cfg: AgentConfig, profile: str, *, proposals: bool = False) -> str | None:
+def shared_memo_access(cfg: AgentConfig, *, proposals: bool = False) -> str | None:
     """How this run may use the agent's shared memo: ``propose`` a change, ``read`` it, or not
-    at all. ``profile`` holds the memo of a governed run."""
+    at all. ``cfg.shared_memo`` holds the memo of a governed run."""
     if proposals:
         return "propose"
     mounted = bool(cfg.agent_id) and not memo_governed() and memory_access(cfg.run_path).memo_mount
-    return "read" if mounted or "<shared_agent_notes>" in profile else None
+    return "read" if mounted or cfg.shared_memo else None
 
 
 async def _load_memory_context(cfg: AgentConfig) -> tuple[str, list[dict[str, Any]]]:
@@ -116,13 +115,11 @@ async def load_memory_context_in(
     cfg: AgentConfig, db: AsyncSession | None
 ) -> tuple[str, list[dict[str, Any]]]:
     """``_load_memory_context`` reading through ``db`` (the prepared adapter's
-    locked transaction); ``None`` is the legacy fresh-session read. Governed runs
-    (F-09) also get the agent's shared memo, framed as reference material."""
-    prompt, briefs = await _user_memory_context_in(cfg, db)
-    memo = render_shared_memo_prompt(await load_shared_memo(cfg, db))
-    if memo:
-        prompt = f"{prompt}\n\n{memo}" if prompt else memo
-    return prompt, briefs
+    locked transaction); ``None`` is the legacy fresh-session read. ``cfg.shared_memo`` holds
+    the agent's shared memo for ``SharedMemoMiddleware`` in a governed run (F-09)."""
+    context = await _user_memory_context_in(cfg, db)
+    cfg.shared_memo = (await load_shared_memo(cfg, db)).content.strip()
+    return context
 
 
 async def _user_memory_context_in(

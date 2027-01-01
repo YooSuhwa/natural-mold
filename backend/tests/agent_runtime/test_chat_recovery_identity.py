@@ -321,6 +321,8 @@ async def test_replacement_compares_actual_prepared_memory_and_tools_before_disp
         ):
             with pytest.raises(RecoveryPolicyChanged):
                 await verify_prepared_recovery_inputs(cfg, **{**kwargs, **changes})
+        with pytest.raises(RecoveryPolicyChanged):
+            await verify_prepared_recovery_inputs(replace(cfg, shared_memo="New note"), **kwargs)
         memo.write_text("Changed reference", encoding="utf-8")
         with pytest.raises(RecoveryPolicyChanged) as exc:
             await verify_prepared_recovery_inputs(cfg, **kwargs)

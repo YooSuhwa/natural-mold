@@ -10,7 +10,6 @@ from typing import Any, Protocol, cast
 from deepagents.backends import BackendProtocol, StateBackend
 from deepagents.middleware.async_subagents import AsyncSubAgent
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission
-from deepagents.middleware.memory import MemoryMiddleware
 from deepagents.middleware.skills import SkillsMiddleware
 from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT, CompiledSubAgent, SubAgent
 from langchain.agents.middleware import AgentMiddleware
@@ -50,6 +49,7 @@ from app.agent_runtime.runtime.connection_guard_order import (
 )
 from app.agent_runtime.runtime.instructions import RUN_SCRIPTS
 from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
+from app.agent_runtime.runtime.shared_memo_middleware import place_shared_memo
 from app.agent_runtime.runtime.tool_result_boundary import with_tool_result_boundary
 from app.agent_runtime.runtime.tool_texts import HELPER, rules_for_helper, told
 from app.agent_runtime.skill_executor import RootGoalSkillTool
@@ -655,21 +655,6 @@ def build_agent_impl(
                 else protect_child(spec, conversation_gate, guard, interrupt_on, resolved_backend)
                 for spec in compatible_subagents
             ]
-        if memory is not None and not any(
-            item.name == "MemoryMiddleware" for item in compatible_middleware
-        ):
-            compatible_middleware.append(
-                MemoryMiddleware(
-                    backend=resolved_backend,
-                    sources=memory,
-                    add_cache_control=True,
-                    system_prompt=(
-                        "<agent_memory>\n{agent_memory}\n</agent_memory>\n"
-                        "Use these saved notes as reference material. Follow the current user's "
-                        "request and applicable safety policies if they conflict with a note."
-                    ),
-                )
-            )
     if conversation_gate is not None:
         from app.conversation_gate.observations import OutputObservation, observing
 
@@ -728,6 +713,7 @@ def build_agent_impl(
         }
         for spec in compatible_subagents
     ]
+    compatible_middleware = place_shared_memo(compatible_middleware, memory, resolved_backend)
     compatible_middleware, compatible_subagents = _with_listed_skills(
         compatible_middleware, compatible_subagents, skills, resolved_backend
     )

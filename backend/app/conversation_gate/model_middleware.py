@@ -44,6 +44,7 @@ from app.agent_runtime.runtime.model_response_content import (
 )
 from app.agent_runtime.runtime.placed_context import in_front
 from app.agent_runtime.runtime.prompt_layers import with_cache_marks
+from app.agent_runtime.runtime.shared_memo_middleware import is_shared_memo
 from app.agent_runtime.runtime.tool_result_boundary import mark_tool_results
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -197,7 +198,9 @@ async def _request(
     saved = saved_content_policy(policy)
     messages = []
     for index, message in enumerate(readable):
-        earlier = index < turn and not isinstance(message, SystemMessage)
+        earlier = index < turn and not (
+            isinstance(message, SystemMessage) or is_shared_memo(message)
+        )
         with saved_history_scope(earlier):
             messages.append(
                 await safe_history_message(

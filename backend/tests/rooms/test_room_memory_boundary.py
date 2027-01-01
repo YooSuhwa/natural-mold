@@ -95,9 +95,8 @@ async def test_room_memory_on_normal_and_prepared_paths(
         assert briefs == [] and cfg.memory_search_scopes is None
         assert cfg.memory_recall_block is None and cfg.recalled_memories is None
         assert cfg.memory_recalls_placed == ()
-        assert ("<shared_agent_notes>" in prompt) is framed
-        assert ("owner-approved-shared-note" in prompt) is framed
-        assert "other-agent-note" not in prompt and "private-" not in prompt
+        assert cfg.shared_memo == ("owner-approved-shared-note" if framed else "")
+        assert prompt == ""
         assert await memory_write_policy_in(cfg, session, is_trigger_mode=False) == "off"
         assert not await memo_proposals_enabled(cfg, session)
     lookup.assert_not_awaited()
@@ -110,6 +109,7 @@ async def test_room_memory_on_normal_and_prepared_paths(
         memo_path.unlink()
         memo_path.symlink_to(other)
         assert await load_memory_context_in(cfg, db) == ("", [])
+        assert cfg.shared_memo == ""
     assert (
         build_memory_tools(
             context=scope,

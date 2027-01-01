@@ -69,8 +69,7 @@ async def named(chat: ClaudeChat, test_app: FastAPI, monkeypatch: pytest.MonkeyP
 
 
 def _told(request: Request) -> str:
-    """The instructions of the run, without what Deep Agents adds behind them."""
-    return "".join(block["text"] for block in request["system"][:2])
+    return "".join(block["text"] for block in request["system"])
 
 
 def _parts(request: Request) -> tuple[str, str]:

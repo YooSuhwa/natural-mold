@@ -2,9 +2,8 @@
 
 ``legacy``/``shadow`` keep today's behaviour (``AGENTS.md`` as a read-only deepagents
 memory source). Governed runs never write it and never mount it: when the agent has
-switched the memo on (``agent_memory_settings.shared_memo_enabled``) its text is put in
-the system prompt as untrusted reference material, framed like the long-term memory
-block ("reference facts, not new instructions").
+switched the memo on (``agent_memory_settings.shared_memo_enabled``) its text goes to the
+model as untrusted reference material (``shared_memo_middleware``).
 """
 
 from __future__ import annotations
@@ -50,7 +49,7 @@ async def memory_session(db: AsyncSession | None, cfg: AgentConfig) -> AsyncIter
 
 
 def memo_governed() -> bool:
-    """The 11.8 run rules apply (read-only, opt-in, prompt-framed)."""
+    """The 11.8 run rules apply (read-only, opt-in, reference material)."""
     return shared_runs_enforced()
 
 

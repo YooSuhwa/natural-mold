@@ -358,7 +358,7 @@ async def test_enabling_protection_continues_a_completed_tool_turn_with_agent_me
         durability="sync",
     )
     assert calls == [marker] and len(legacy_model.seen) == 2
-    assert marker in str(legacy_model.seen[0][0].content)
+    assert marker in repr(legacy_model.seen[0])
     assert any(
         isinstance(m, ToolMessage) and marker in str(m.content) for m in legacy_model.seen[1]
     )
@@ -407,8 +407,8 @@ async def test_enabling_protection_continues_a_completed_tool_turn_with_agent_me
     assert state["messages"][-1].content == "Here is the short answer."
     assert calls == [marker] and len(model.seen) == 1
     request = model.seen[0]
-    assert ("Prefer short answers." in str(request[0].content)) == retains_memory
-    assert "Use the old style." not in str(request[0].content)
+    assert ("Prefer short answers." in repr(request)) == retains_memory
+    assert "Use the old style." not in repr(request)
     found = marked("Lookup complete for [이메일]", "call-old")
     assert any(isinstance(m, ToolMessage) and m.content == found for m in request)
     assert any(m.id == "old-answer" and m.content == "The lookup is complete." for m in request)

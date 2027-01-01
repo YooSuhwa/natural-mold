@@ -48,6 +48,7 @@ from app.agent_runtime.runtime.model_refusal import (
 from app.agent_runtime.runtime.repeated_steps import RepeatedStepsGuard
 from app.agent_runtime.runtime.root_context import RegenerationNoteMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
+from app.agent_runtime.runtime.shared_memo_middleware import SharedMemoMiddleware
 from app.agent_runtime.runtime.stream_guard import PartialStreamMiddleware
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
@@ -489,7 +490,7 @@ async def prepare_runtime_components_impl(
         profile, recalled_memories = await bindings.load_memory_context(cfg)
         facts += [profile] if profile else []
         reads = cfg.memory_search_scopes
-        memo = memory_context.shared_memo_access(cfg, profile, proposals=memo_proposals)
+        memo = memory_context.shared_memo_access(cfg, proposals=memo_proposals)
         if recalled_memories:
             cfg.recalled_memories = recalled_memories
         if cfg.memory_search_scopes is not None:
@@ -503,6 +504,8 @@ async def prepare_runtime_components_impl(
             )
         if cfg.memory_recalls_placed:
             middleware.append(MemoryRecallMiddleware(cfg.memory_recalls_placed))
+        if cfg.shared_memo:
+            middleware.append(SharedMemoMiddleware(cfg.shared_memo))
     if memory_tools_enabled:
         saves = memory_context.write_scopes(
             "trigger" if is_trigger_mode else cfg.run_path, reads or "both"

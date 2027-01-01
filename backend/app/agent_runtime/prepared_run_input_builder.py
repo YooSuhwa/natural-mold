@@ -49,6 +49,7 @@ from app.agent_runtime.runtime.root_context import (
     RoomInstructionMiddleware,
 )
 from app.agent_runtime.runtime.shared_memo import memo_governed
+from app.agent_runtime.runtime.shared_memo_middleware import SharedMemoMiddleware
 from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
@@ -312,6 +313,7 @@ def _collaboration_inputs(sources: PreparedRunSources) -> str:
             str(credential_pins(cfg)),
             cfg.model_system_prompt,
             sources.memory_prompt,
+            *([cfg.shared_memo] if cfg.shared_memo else []),
             str(sources.references),
             *([sources.team_memory] if sources.team_memory else []),
             [
@@ -526,7 +528,7 @@ def build_preparation_inputs(
         guides=guides,
         reads=reads,
         saves=write_scopes(cfg.run_path, reads or "both") if memory_tools else None,
-        memo=shared_memo_access(cfg, sources.memory_prompt) or ("read" if memory else None),
+        memo=shared_memo_access(cfg) or ("read" if memory else None),
         profile="\n\n".join(facts),
     )
     root_middleware = root_input_stack(
@@ -540,6 +542,7 @@ def build_preparation_inputs(
         memory_recall=[MemoryRecallMiddleware(cfg.memory_recalls_placed)]
         if cfg.memory_recalls_placed
         else (),
+        shared_memo=[SharedMemoMiddleware(cfg.shared_memo)] if cfg.shared_memo else (),
         regeneration=[RegenerationNoteMiddleware(cfg.regeneration_note)]
         if cfg.regeneration_note
         else (),

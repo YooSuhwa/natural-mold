@@ -16,6 +16,8 @@ Why each group is needed:
   (``connection_guard_order``);
 * file reads (``_get_backend_read_file_type``): the secure backends read files the way
   the stock backend does;
+* the shared memo (``_strip_html_comments``): the memo file reads as Deep Agents would read
+  it, without its HTML comments;
 * team member graphs (``compiled_subagents``): the protected checkpointer must know the
   names used by the graphs that the ``task`` tool keeps to itself;
 * tool texts (``offered_tools``): Deep Agents takes another one only from a profile that every
@@ -49,6 +51,7 @@ from deepagents.graph import (
 from deepagents.middleware._fs_interrupt import _build_interrupt_on_from_permissions
 from deepagents.middleware._prompt_caching import append_prompt_caching_middleware
 from deepagents.middleware._tool_exclusion import _ToolExclusionMiddleware
+from deepagents.middleware.memory import _strip_html_comments
 from deepagents.middleware.summarization import (
     _decode_data_url,
     _extract_data_url,
@@ -97,6 +100,7 @@ __all__ = [
     "_merge_fs_interrupt_on",
     "_passed_skills_sources",
     "_rewrite_data_url_blocks",
+    "_strip_html_comments",
     "_validate_excluded_middleware_config",
     "_verify_excluded_middleware_coverage",
     "append_prompt_caching_middleware",
