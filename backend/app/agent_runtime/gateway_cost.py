@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 
 import httpx2
 import openai
@@ -21,6 +21,7 @@ from langchain_openai.chat_models.base import OpenAIContextOverflowError
 from pydantic import Field, PrivateAttr
 
 from app.agent_runtime.claude_cache_marks import ClaudeCacheMarks
+from app.agent_runtime.lease_provider_retry_policy import SendAgain
 from app.agent_runtime.openrouter_session import OpenRouterSession
 from app.agent_runtime.tool_choice import OptionalToolChoice
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
@@ -142,8 +143,11 @@ class GatewayChatOpenAI(OptionalToolChoice, ClaudeCacheMarks, OpenRouterSession,
     """A gateway may answer the same request with a stored answer; a regenerated one must not."""
 
     stores_answers: bool = Field(default=False, exclude=True, repr=False)
+    _resends: ClassVar[bool] = True
+    """Whether a request that was refused with the field goes once more from here. A model with a
+    guard leaves it to the guard, which asks for permission before every send."""
     _takes_no_field: bool = PrivateAttr(default=False)
-    _refused: list[BaseMessage] | None = PrivateAttr(default=None)
+    _refused: list[list[BaseMessage]] = PrivateAttr(default_factory=list)
 
     def _get_request_payload(
         self,
@@ -162,7 +166,7 @@ class GatewayChatOpenAI(OptionalToolChoice, ClaudeCacheMarks, OpenRouterSession,
     def _asks_fresh(self, messages: list[BaseMessage]) -> bool:
         if not self.stores_answers or self._takes_no_field or not _regenerating():
             return False
-        return messages != self._refused
+        return messages not in self._refused
 
     @contextmanager
     def _with_the_field(self, messages: list[BaseMessage]) -> Iterator[None]:
@@ -172,8 +176,10 @@ class GatewayChatOpenAI(OptionalToolChoice, ClaudeCacheMarks, OpenRouterSession,
         """
         try:
             yield
-        except (openai.BadRequestError, openai.UnprocessableEntityError):
-            self._refused = messages
+        except (openai.BadRequestError, openai.UnprocessableEntityError) as error:
+            self._refused.append(messages)
+            if not self._resends:
+                raise SendAgain from error
 
     @contextmanager
     def _without_the_field(self, messages: list[BaseMessage]) -> Iterator[None]:
@@ -181,12 +187,12 @@ class GatewayChatOpenAI(OptionalToolChoice, ClaudeCacheMarks, OpenRouterSession,
 
         A busy server tells nothing, so a retry of that request goes without the field too.
         """
-        again = messages == self._refused
+        again = messages in self._refused
         try:
             yield
         except (openai.BadRequestError, openai.UnprocessableEntityError):
             if again:
-                self._refused = None
+                self._refused.remove(messages)
             raise
         if again:
             self._takes_no_field = True

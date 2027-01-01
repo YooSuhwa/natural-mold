@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import AsyncIterator
+from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx2
@@ -15,12 +17,16 @@ import pytest
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
 
+from app.agent_runtime.lease_model_factory import LeaseModelSpec, create_lease_chat_model
+from app.agent_runtime.stream_retry_authority import StreamAttemptDenied, bind_stream_attempt_check
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.chat_recovery.fence import claim_run_owner, run_fence_scope
-from app.llm_gateway.contracts import Route, Usage
+from app.llm_gateway.attempts import Limits
+from app.llm_gateway.contracts import Failure, LLMErrorKind, Route, Usage
+from app.llm_gateway.gates import LeasePermit, ordinary_permit
 from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_fork_branch import FORK_SELECTION_KEY
-from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
+from tests.authz.lease_provider_wire import Wire, guard_for, model_for, one_wire_for_both_paths
 from tests.llm_gateway.fakes import ANSWERS, Notes, frame, model
 
 GATEWAY = "https://gateway.example.test/v1"
@@ -234,7 +240,7 @@ async def test_a_refusal_for_another_reason_is_not_asked_again_without_the_field
 
 @every_answer
 @pytest.mark.parametrize("refusal", [None, "temperature is out of range"])
-async def test_the_second_request_is_part_of_the_same_reservation(
+async def test_the_second_request_is_a_send_of_its_own_on_the_same_reservation(
     monkeypatch: pytest.MonkeyPatch, stream: bool, refusal: str | None
 ) -> None:
     notes, server = Notes(), Strict(400, refusal)
@@ -246,8 +252,110 @@ async def test_the_second_request_is_part_of_the_same_reservation(
     ):
         await _ask(model(ledger=notes, route_=target), stream)
     assert len(server.bodies) == 2
-    assert len(notes.opened) == len(notes.closed) == 1
-    assert notes.closed[0].state == ("failed" if refusal else "success")
+    assert [sends for _, sends, _ in notes.opened] == [1, 2] and not notes.abandoned
+    rejected, answered = notes.closed
+    assert (rejected.state, rejected.final) == ("failed", False)
+    assert rejected.failure == Failure(LLMErrorKind.BAD_REQUEST, "no", 400)
+    assert (answered.state, answered.final) == ("failed" if refusal else "success", True)
+
+
+@asynccontextmanager
+async def _guarded(path: str, permit: Any, notes: Notes) -> AsyncIterator[BaseChatModel]:
+    """The model of an ordinary chat or of a leased run, with the permission that it asks for."""
+    if path == "gateway":
+        target = Route("openai_compatible", ASKED, "test", GATEWAY)
+        yield model(ledger=notes, route_=target, permit_opener=permit)
+        return
+    guard = replace(guard_for(Wire()), permit_opener=permit)
+    spec = LeaseModelSpec("openai_compatible", ASKED, "test", GATEWAY)
+    owned = create_lease_chat_model(spec, guard=guard)
+    try:
+        yield owned.model
+    finally:
+        await owned.aclose()
+
+
+every_guard = pytest.mark.parametrize("path", ["gateway", "leased"])
+
+
+@every_guard
+@every_answer
+@pytest.mark.parametrize("ended", [StreamAttemptDenied, asyncio.CancelledError])
+async def test_nothing_is_sent_again_once_the_run_was_stopped(
+    monkeypatch: pytest.MonkeyPatch, path: str, stream: bool, ended: type[BaseException]
+) -> None:
+    async def check(_prepared: bool) -> None:
+        if server.bodies and ended is StreamAttemptDenied:
+            raise StreamAttemptDenied
+        if server.bodies:
+            asked.cancel()
+            await asyncio.Event().wait()
+
+    permit = ordinary_permit if path == "gateway" else LeasePermit(Wire())
+    notes = Notes()
+    with (
+        one_wire_for_both_paths(monkeypatch, server := Strict(400)),
+        _run("regenerate"),
+        bind_stream_attempt_check(check),
+    ):
+        async with _guarded(path, permit, notes) as chat:
+            asked = asyncio.create_task(_ask(chat, stream))
+            with pytest.raises(ended):
+                await asked
+    assert [body.get("cache") for body in server.bodies] == [{"no-cache": True}]
+    if path == "gateway":
+        assert len(notes.opened) == len(notes.abandoned) == 1
+
+
+@every_guard
+@every_answer
+async def test_every_request_has_a_permission_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, path: str, stream: bool
+) -> None:
+    permits, server = Wire(), Strict(400)
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        permits.events.append(("send",))
+        return server(request)
+
+    with one_wire_for_both_paths(monkeypatch, respond), _run("regenerate"):
+        async with _guarded(path, permits, Notes()) as chat:
+            assert await _ask(chat, stream) == "답 2"
+    assert [event[0] for event in permits.events] == ["open", "send", "close"] * 2
+
+
+@every_answer
+async def test_an_agent_that_retries_nothing_still_regenerates(
+    monkeypatch: pytest.MonkeyPatch, stream: bool
+) -> None:
+    target = Route("openai_compatible", ASKED, "test", GATEWAY)
+    with one_wire_for_both_paths(monkeypatch, server := Busy(500)), _run("regenerate"):
+        chat = model(ledger=Notes(), route_=target, limits=Limits(1, 1))
+        with pytest.raises(openai.InternalServerError):
+            await _ask(chat, stream, "하나")
+        assert await _ask(chat, stream, "둘") == "답 4"
+    assert ["cache" in body for body in server.bodies] == [True, False, True, False]
+
+
+@every_guard
+@every_answer
+async def test_two_answers_at_once_each_leave_the_field_out_once(
+    monkeypatch: pytest.MonkeyPatch, path: str, stream: bool
+) -> None:
+    server, both = Strict(400), asyncio.Event()
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        answer = server(request)
+        assert len(server.bodies) <= 4
+        if len(server.bodies) == 2:
+            both.set()
+        await both.wait()
+        return answer
+
+    with one_wire_for_both_paths(monkeypatch, cast(Any, respond)), _run("regenerate"):
+        async with _guarded(path, ordinary_permit, Notes()) as chat:
+            await asyncio.gather(_ask(chat, stream, "하나"), _ask(chat, stream, "둘"))
+    assert ["cache" in body for body in server.bodies] == [True, True, False, False]
 
 
 @every_path

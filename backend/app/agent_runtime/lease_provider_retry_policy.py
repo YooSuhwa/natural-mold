@@ -27,6 +27,13 @@ _RETRYABLE_TYPES: tuple[type[BaseException], ...] = (
 )
 
 
+class SendAgain(Exception):
+    """An optional field was refused, so the same request may go once more without it, at once.
+
+    Whoever asks for permission before each send makes this one too.
+    """
+
+
 def _status_code(exc: BaseException) -> int | None:
     for candidate in (getattr(exc, "status_code", None), getattr(exc, "code", None)):
         if isinstance(candidate, int):

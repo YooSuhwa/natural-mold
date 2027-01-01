@@ -156,6 +156,8 @@ class RouteCall:
     effect_id: UUID | None = None
     reservation_id: UUID | None = None
     sends: int = 0
+    uncounted: int = 0
+    """The sends that an optional field cost. They use up no retry."""
     spans: CallSpans | None = None
     health_selection: Selection | None = None
 

@@ -29,6 +29,7 @@ from app.agent_runtime.gateway_cost import (
     keep_gateway_cost,
 )
 from app.agent_runtime.lease_bound_model import LeaseSendGuard, _aclose
+from app.agent_runtime.lease_provider_retry_policy import SendAgain
 from app.agent_runtime.runtime.model_refusal import refusal_in_message, resending_refused_request
 from app.agent_runtime.stream_retry_authority import current_model_attempt
 from app.agent_runtime.stream_retry_policy import (
@@ -354,6 +355,12 @@ class GatewayGuard(LeaseSendGuard):
         if gateway_unreachable:
             failure = Failure(LLMErrorKind.GATEWAY)
         latency = round((monotonic() - started) * 1000)
+        if isinstance(error, SendAgain):
+            call.uncounted += 1
+            call.logical.sends -= 1
+            refused = Outcome("failed", failure=failure, final=False, latency_ms=latency)
+            await self._close(call, ticket, refused)
+            return 0.0
         try:
             excluded = await self._record_health(call, failure)
         except asyncio.CancelledError:
@@ -367,7 +374,7 @@ class GatewayGuard(LeaseSendGuard):
             if excluded or once
             else wait_before_retry(
                 failure,
-                route_sends=call.sends,
+                route_sends=call.sends - call.uncounted,
                 total_sends=call.logical.sends,
                 limits=Limits(1, 1) if call.spec.purpose == "chat_refusal_retry" else self.limits,
             )

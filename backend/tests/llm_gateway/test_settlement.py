@@ -52,6 +52,7 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.llm_gateway.fakes import Cut, Provider, frame, model, no_wait, route
 from tests.llm_gateway.test_attempts import LONG, QUOTA, WRONG
+from tests.llm_gateway.test_gateway_answers import _run
 
 INPUT = Decimal("0.000001")
 OUTPUT = Decimal("0.000004")
@@ -138,6 +139,39 @@ async def test_only_the_model_that_answered_is_charged_after_a_refusal(
         ANSWER,
         "catalog",
     )
+    await _budget(db, ANSWER)
+
+
+@pytest.mark.parametrize("stream", [True, False], ids=["stream", "whole"])
+async def test_a_refused_field_costs_nothing_and_its_resend_keeps_the_reservation(
+    db: AsyncSession,
+    priced_call: tuple[CallSpec, Route],
+    monkeypatch: pytest.MonkeyPatch,
+    stream: bool,
+) -> None:
+    spec, first = priced_call
+    usage = {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14}
+    answer = [frame("다시 쓴 답") | {"usage": usage}] if stream else "다시 쓴 답"
+    server = Provider((400, {"message": "unknown field: cache"}), answer).install(monkeypatch)
+    gateway = replace(first, provider="openai_compatible")
+    chat = model(ledger=PostgresLedger(TestSession), spec=spec, route_=gateway)
+    with _run("regenerate"):
+        if stream:
+            text = "".join([piece.text async for piece in chat.astream("창고 재고")])
+        else:
+            text = (await chat.ainvoke("창고 재고")).text
+    assert text == "다시 쓴 답"
+    assert ["cache" in body for _, body, _ in server.sent] == [True, False]
+    refused, answered = await db.scalars(select(Attempt).order_by(Attempt.attempt_no))
+    assert (refused.outcome, refused.error_kind, refused.lost_amount) == (
+        "failed",
+        "bad_request",
+        None,
+    )
+    assert (answered.attempt_no, answered.outcome) == (2, "success")
+    hold = (await db.scalars(select(Reservation))).one()
+    assert refused.effect_id == answered.effect_id == hold.effect_id
+    assert (hold.state, hold.actual_amount) == ("settled", ANSWER)
     await _budget(db, ANSWER)
 
 

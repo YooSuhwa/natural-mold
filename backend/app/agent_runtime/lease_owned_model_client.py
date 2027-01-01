@@ -26,7 +26,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import cached_property
 from types import ModuleType
-from typing import Any
+from typing import Any, ClassVar
 
 import anthropic
 import httpx
@@ -140,6 +140,7 @@ class OwnedHttpClients:
 class LeaseChatOpenAI(LeaseBoundChatModelMixin, ConversationCacheChatOpenAI):
     """``ChatOpenAI`` bound to one lease guard and its own HTTP clients."""
 
+    _resends: ClassVar[bool] = False
     _lease_guard: LeaseSendGuard | None = PrivateAttr(default=None)
 
 

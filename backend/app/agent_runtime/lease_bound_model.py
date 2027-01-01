@@ -34,6 +34,7 @@ from app.agent_runtime.lease_dispatch_permit import (
 )
 from app.agent_runtime.lease_provider_retry_policy import (
     LeaseProviderRetryPolicy,
+    SendAgain,
     is_retryable_provider_error,
 )
 from app.agent_runtime.runtime_config import PreparedRunLease
@@ -168,6 +169,8 @@ class LeaseSendGuard:
             try:
                 async with self._permit():
                     return await attempt()
+            except SendAgain:
+                continue
             except Exception as exc:
                 await self._backoff_or_raise(exc, number)
             number += 1
@@ -239,6 +242,8 @@ class LeaseSendGuard:
                 except (DispatchDeniedError, LeaseProviderTransportError, StreamAttemptDenied):
                     record("denied")
                     raise
+                except SendAgain:
+                    continue
                 except Exception as exc:
                     if enabled and not admitted:
                         record("denied")
