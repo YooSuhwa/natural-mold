@@ -592,6 +592,9 @@ async def test_a_later_answer_is_made_again_without_the_report(
 
     later = team.asked[first:]
     assert not _told(later, REPORT, SUMS_UP, "보고대로라면")
+    assert "바로 아래 질문의 답을 다시" in str(later[0]["messages"])
+    assert "이전 답변" not in str(later[0]["messages"])
+    assert "이전 답변과 다른" in str(later[2]["messages"])
     assert "하나 답" in str(later[2]["messages"])
     assert [words for _, words in spoken(later[-1])] == [
         "시장 조사",

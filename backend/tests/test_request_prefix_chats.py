@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
@@ -174,13 +174,17 @@ async def test_each_question_keeps_its_recall_in_front(chat: ClaudeChat) -> None
     assert len(kept_thinking(chat.requests[-1])) == 5
 
 
-async def test_an_instruction_added_while_a_run_works(chat: ClaudeChat) -> None:
+def _adds(chat: ClaudeChat, words: str) -> Callable[[], Awaitable[None]]:
     async def add() -> None:
-        body = steer_envelope(chat.id, (await chat.runs())[-1].id, text="광고비는 빼 줘")
+        body = steer_envelope(chat.id, (await chat.runs())[-1].id, text=words)
         sent = await chat.client.post(f"/api/conversations/{chat.id}/ag-ui/runs", json=body)
         assert sent.status_code == 200, sent.text
 
-    chat.wire.meanwhile[2] = add
+    return add
+
+
+async def test_an_instruction_added_while_a_run_works(chat: ClaudeChat) -> None:
+    chat.wire.meanwhile[2] = _adds(chat, "광고비는 빼 줘")
     await _ask_all(chat)
 
     _changed_from(chat)
@@ -217,6 +221,28 @@ async def test_an_answer_written_again(chat: ClaudeChat, prepared: bool) -> None
         assert "재생성" not in str(request["system"])
     assert not any("## 재생성 요청" in text for text in texts(chat.requests[6]))
     assert "재생성" not in str(await chat.stored())
+    assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+async def test_the_answer_to_something_added_is_written_again(
+    chat: ClaudeChat, prepared: bool
+) -> None:
+    if prepared:
+        await _use_prepared_runs(chat)
+    added = "환율 기준도 알려 줘"
+    unit, rate = [THINKING, text("백만 원입니다.")], [THINKING, text("분기 평균입니다.")]
+    chat.wire.script = [unit, rate]
+    chat.wire.meanwhile[0] = _adds(chat, added)
+    await chat.ask(SALES)
+    await chat.ask_before("current_datetime")
+    assert (await chat.regenerate(added)).status == "interrupted"
+    assert (await chat.resume({"type": "approve"})).status == "completed"
+
+    first, resumed = (texts(request) for request in chat.requests[2:4])
+    note = first[first.index(SALES) - 1]
+    assert "추가한 말의 답을 다시" in note and note.endswith("분기 평균입니다.")
+    assert resumed[: len(first)] == first
     assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
 
 

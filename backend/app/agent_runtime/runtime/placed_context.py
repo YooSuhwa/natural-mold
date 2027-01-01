@@ -69,17 +69,27 @@ def current_question(request: ModelRequest) -> str | None:
     return latest_question(branch(request))
 
 
+def _is_question(message: BaseMessage) -> bool:
+    """What a person adds while a run works is not a new question."""
+    return (
+        isinstance(message, HumanMessage)
+        and not message.response_metadata.get(STEER_INPUT_MARKER)
+        and not _is_summary(message)
+    )
+
+
 def latest_question(messages: Sequence[BaseMessage]) -> str | None:
-    """The id of the last question. What a person adds while a run works is not a new one."""
+    return next((m.id for m in reversed(messages) if m.id and _is_question(m)), None)
+
+
+def has_answer(messages: Sequence[BaseMessage]) -> bool:
+    """Whether the last question has an answer, so that only what was added to it waits for one."""
     for message in reversed(messages):
-        if (
-            isinstance(message, HumanMessage)
-            and message.id
-            and not message.response_metadata.get(STEER_INPUT_MARKER)
-            and not _is_summary(message)
-        ):
-            return message.id
-    return None
+        if isinstance(message, AIMessage) and not message.tool_calls:
+            return True
+        if _is_question(message):
+            return False
+    return False
 
 
 def still_told[T](
@@ -181,6 +191,7 @@ __all__ = [
     "RootContextMiddleware",
     "branch",
     "current_question",
+    "has_answer",
     "in_front",
     "latest_question",
     "put_back",

@@ -8,12 +8,16 @@ from uuid import UUID
 
 from langchain.agents.middleware import ModelRequest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 
 from app.agent_runtime.runtime.goal_run import GoalRunMiddleware
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_slots import root_input_stack
-from app.agent_runtime.runtime.placed_context import PlacedRecall, RootContextMiddleware
+from app.agent_runtime.runtime.placed_context import (
+    PlacedRecall,
+    RootContextMiddleware,
+    has_answer,
+)
 from app.agent_runtime.runtime.root_context import (
     RegenerationNoteMiddleware,
     RoomInstructionMiddleware,
@@ -65,6 +69,24 @@ def test_what_is_added_while_a_run_works_does_not_move_the_text() -> None:
         "첫 질문",
         "표로",
     ]
+
+
+def test_the_note_leaves_with_its_question() -> None:
+    note = RegenerationNoteMiddleware("안내")
+
+    assert _sent(note, FIRST, ANSWER, SECOND) == ["첫 질문", "안내", "둘째 질문"]
+    assert _sent(note, SUMMARY, branch=[FIRST, ANSWER, SECOND]) == ["요약"]
+
+
+def test_what_was_added_waits_alone_only_after_the_question_had_its_answer() -> None:
+    added = HumanMessage("표로", id="s", response_metadata={STEER_INPUT_MARKER: {"seq": 1}})
+    call = AIMessage("볼게요", tool_calls=[{"name": "find", "args": {}, "id": "c1"}])
+    found = ToolMessage("자료", tool_call_id="c1")
+
+    assert has_answer([FIRST, ANSWER, added])
+    assert has_answer([FIRST, ANSWER, added, call, found])
+    assert not has_answer([FIRST, call, found, added])
+    assert not has_answer([FIRST, ANSWER, SECOND])
 
 
 def test_a_text_is_told_again_only_after_it_changed() -> None:

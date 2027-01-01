@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.agent_runtime.runtime.placed_context import RootContextMiddleware
+from langchain.agents.middleware import ModelRequest
+
+from app.agent_runtime.runtime.placed_context import RootContextMiddleware, put_back, still_told
 from app.conversation_gate.decisions import GateReason, GateRejected
 
 if TYPE_CHECKING:
@@ -12,9 +14,14 @@ if TYPE_CHECKING:
 
 
 class RegenerationNoteMiddleware(RootContextMiddleware):
-    """What to do differently in the answer that is written again. Only this run sends it."""
+    """What to do differently in the answer that is written again. Only this run sends it, and
+    it leaves with its question when a summary replaces that."""
 
     message_name = "moldy_regeneration"
+
+    def _request(self, request: ModelRequest) -> ModelRequest:
+        placed = [item for item in still_told(request, self._placed) if item[0]]
+        return put_back(request, placed, self.message_name)
 
 
 class RoomDateMiddleware(RootContextMiddleware):

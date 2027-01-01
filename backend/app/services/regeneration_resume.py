@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
 from app.agent_runtime.memory_paths import origin_run
-from app.agent_runtime.runtime.placed_context import latest_question
+from app.agent_runtime.runtime.placed_context import has_answer, latest_question
 from app.agent_runtime.runtime_config import AgentConfig
 from app.guardrails.pinning import admission_policy_for_run
 from app.models.conversation_run import ConversationRun
@@ -34,6 +34,7 @@ def remember_regeneration(
             "checkpoint_id": payload["expected_head"],
             "answer_id": answer.id if answer else None,
             "question_id": latest_question(history),
+            "added": has_answer(history),
         },
     }
 
@@ -59,7 +60,7 @@ async def continue_regeneration(
         answer = await _as_the_model_may_read_it(run, cfg, answer) if answer else None
         if answer is None:
             return cfg
-    told = with_regeneration_guidance(cfg, answer)
+    told = with_regeneration_guidance(cfg, answer, added=source.get("added") is True)
     return replace(told, regenerated_question=source.get("question_id"))
 
 
