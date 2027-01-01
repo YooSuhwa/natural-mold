@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -132,7 +133,7 @@ async def test_only_the_model_reads_it(chat: ClaudeChat, write: Write) -> None:
         ]
     seen = [str(await chat.stored()), *(answer.text for answer in shown), *rows]
     assert all(answer.is_success and "답변 1" in answer.text for answer in shown)
-    for hidden in (MEMO, "shared_memo.md", "call_shared_memo"):
+    for hidden in (MEMO, "shared_memo.md", "sharedmem"):
         assert not any(hidden in one for one in seen)
 
 
@@ -154,6 +155,15 @@ async def test_a_file_with_only_hidden_comments_sends_nothing(
     await chat.ask(SALES)
 
     assert [_memo(request) for request in chat.requests] == [None, None]
+
+
+async def test_any_provider_takes_the_id_of_its_call(chat: ClaudeChat, write: Write) -> None:
+    """Mistral takes nine letters or digits, and every other provider takes those as well."""
+    await write(chat, MEMO)
+    await chat.ask(SALES)
+
+    [call, *_] = [one for one in chat.requests[0]["messages"] if one["role"] == "assistant"]
+    assert re.fullmatch("[A-Za-z0-9]{9}", call["content"][0]["id"])
 
 
 @governed

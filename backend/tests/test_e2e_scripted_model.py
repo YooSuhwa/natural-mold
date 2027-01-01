@@ -475,12 +475,12 @@ def test_room_literal_mention_is_only_reply_text(marker_in_system: bool) -> None
 @pytest.mark.parametrize("told", ["result", "instructions", "nowhere"])
 def test_the_gate_script_looks_for_the_shared_memo_where_a_model_reads_it(told: str) -> None:
     note = "Use concise sentences. Contact [이메일]."
-    read = {"name": "read_file", "args": {}, "id": "call_shared_memo", "type": "tool_call"}
+    read = {"name": "read_file", "args": {}, "id": "sharedmem", "type": "tool_call"}
     messages = [
         SystemMessage(note if told == "instructions" else "지침"),
         HumanMessage("E2E_GATE_MEMORY_CONTEXT"),
         AIMessage("", tool_calls=[read]),
-        ToolMessage(note if told == "result" else "", tool_call_id="call_shared_memo"),
+        ToolMessage(note if told == "result" else "", tool_call_id="sharedmem"),
     ]
     answer = E2EScriptedChatModel().invoke(messages)
 

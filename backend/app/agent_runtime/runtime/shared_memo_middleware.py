@@ -25,7 +25,8 @@ from app.agent_runtime.runtime.model_response_content import with_instruction
 from app.agent_runtime.runtime.placed_context import without_placed
 from app.agent_runtime.runtime.shared_memo import SharedMemo, render_shared_memo_prompt
 
-_CALL: Final = "call_shared_memo"
+_CALL: Final = "sharedmem"
+"""Nine letters or digits, the only IDs that some Mistral models take."""
 _TOOL: Final = "read_file"
 
 
