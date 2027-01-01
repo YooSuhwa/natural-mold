@@ -56,6 +56,31 @@ def rewritten(requests: Sequence[Request]) -> dict[int, str]:
     return found
 
 
+def _shown(block: dict[str, Any]) -> str:
+    content = block.get("content")
+    return block.get("text") or "".join(map(_shown, _blocks(content))) or block["type"]
+
+
+def cache_marks(request: Request) -> list[tuple[str, str]]:
+    """Where a request is cached, in the order that Claude reads it."""
+    marks = [("request", "")] if "cache_control" in request else []
+    marks += [("tool", t["name"]) for t in request.get("tools") or [] if "cache_control" in t]
+    blocks = [("system", block) for block in _blocks(request.get("system"))]
+    for message in request["messages"]:
+        blocks += [(message["role"], block) for block in _blocks(message["content"])]
+    return marks + [(kind, _shown(block)) for kind, block in blocks if "cache_control" in block]
+
+
+def uncached_ends(requests: Sequence[Request]) -> dict[int, tuple[str, str]]:
+    """The requests that mark another place than where the one before them ended, though they go
+    on from it. Claude would have to find that cache within twenty blocks."""
+    found = {}
+    for number, (before, after) in enumerate(pairwise(requests), 1):
+        if not rewritten([before, after]) and cache_marks(after)[-2] != cache_marks(before)[-1]:
+            found[number] = cache_marks(before)[-1]
+    return found
+
+
 def _thoughts(message: dict[str, Any]) -> list[str]:
     return [
         block.get("signature") or block["data"]

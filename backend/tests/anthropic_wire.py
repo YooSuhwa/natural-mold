@@ -40,6 +40,7 @@ class AnthropicWire:
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/v1/messages"
         body = json.loads(request.content)
+        assert request.content.count(b'"cache_control"') <= 4, "Claude refuses a fifth cache mark"
         self.requests.append(body)
         blocks = self.answers[len(self.requests) - 1]
         called = any(block["type"] == "tool_use" for block in blocks)

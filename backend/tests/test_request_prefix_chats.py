@@ -17,7 +17,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import document_tools
-from app.agent_runtime.runtime import tool_result_boundary
+from app.agent_runtime.runtime import prompt_layers
 from app.agent_runtime.runtime_policy import (
     ReferencePolicyV1,
     RuntimePolicyV1,
@@ -43,7 +43,14 @@ from app.services.regeneration_resume import REGENERATED_KEY
 from tests.agent_avatar_support import png_bytes
 from tests.anthropic_wire import REDACTED, THINKING, text, tool_use
 from tests.claude_chat import ClaudeChat, open_claude_chat, summarize_at
-from tests.claude_requests import Request, kept_thinking, misfit_thinking, rewritten, texts
+from tests.claude_requests import (
+    Request,
+    kept_thinking,
+    misfit_thinking,
+    rewritten,
+    texts,
+    uncached_ends,
+)
 from tests.conftest import TestSession
 from tests.feature_setting_helpers import set_company_default
 from tests.test_approval_inbox import _url
@@ -107,6 +114,7 @@ def _changed_from(chat: ClaudeChat, *numbers: int) -> None:
     """Only the requests of these numbers do not start with the one before them."""
     assert list(changed := rewritten(chat.requests)) == list(numbers), changed
     assert not misfit_thinking(chat.requests)
+    assert not uncached_ends(chat.requests)
 
 
 async def _ask_all(chat: ClaudeChat) -> None:
@@ -539,9 +547,7 @@ async def test_a_run_that_waited_for_approval(
     await chat.ask_before("current_datetime")
     with monkeypatch.context() as older:
         if started == "before":
-            older.setattr(
-                tool_result_boundary, "astamped", AsyncMock(side_effect=lambda *given: given[0])
-            )
+            older.setattr(prompt_layers, "astamped", AsyncMock(side_effect=lambda *given: given[0]))
         assert (await chat.ask(SALES)).status == "interrupted"
     if started == "before":
         async with TestSession() as db:
@@ -668,13 +674,13 @@ async def test_another_chat_that_reads_this_one_gets_what_was_said_and_nothing_e
     chat.wire.script = [[reads], [text("읽었습니다.")]]
     assert (await replace(chat, id=other.id).ask("지난 대화를 읽어 줘")).status == "completed"
 
-    [result] = [
+    [[result]] = [
         block["content"]
         for message in chat.requests[-1]["messages"]
         for block in message["content"]
         if isinstance(block, dict) and block["type"] == "tool_result"
     ]
-    lines = result.splitlines()
+    lines = result["text"].splitlines()
     assert lines[lines.index(f"user: {SALES}") :] == [
         f"user: {SALES}",
         "assistant: 백만 원 단위입니다.",
@@ -683,7 +689,7 @@ async def test_another_chat_that_reads_this_one_gets_what_was_said_and_nothing_e
         "</past_conversation>",
     ]
     for private in ("old-private-thought", "thought-", "recalled_memories", "재생성"):
-        assert private not in result
+        assert private not in result["text"]
 
 
 async def test_only_the_model_reads_them(chat: ClaudeChat) -> None:

@@ -17,6 +17,7 @@ from langchain_core.messages import (
 from langchain_core.messages.ai import UsageMetadata
 
 from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
+from app.agent_runtime.claude_cache_marks import NOTICE_NAME
 from app.agent_runtime.message_ids import is_auto_message_id
 from app.agent_runtime.runtime.memory_recall_middleware import RECALL_MESSAGE_NAME
 from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
@@ -324,7 +325,8 @@ async def safe_message(
         )
     if isinstance(message, SystemMessage):
         return SystemMessage(id=ident, content=text, response_metadata=metadata)
-    name = message.name if message.name in (INBOX_AUTHOR, RECALL_MESSAGE_NAME) else None
+    kept = (INBOX_AUTHOR, RECALL_MESSAGE_NAME, NOTICE_NAME)
+    name = message.name if message.name in kept else None
     if policy.surface == "room_text" and message.name == RoomInstructionMiddleware.message_name:
         name = message.name
     return HumanMessage(

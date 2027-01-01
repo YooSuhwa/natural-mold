@@ -1,0 +1,122 @@
+"""Where a request to a Claude model is cached: four marks, which is as many as one may have.
+
+The last tool, the part of the system text that every chat shares, the end of the request before
+this one, and the end of this one. The mark in the middle finds the cache of the request before
+however much a turn has added since: Claude looks back twenty blocks at most.
+
+``runtime.prompt_layers`` sets them for Anthropic's own connection. For a route in the OpenAI
+form they go on the finished request: LangChain drops the mark of a tool result and does not
+read one from a tool, and LiteLLM reads a tool's mark beside ``function``, not inside it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from typing import Any, Final
+
+from app.agent_runtime.runtime.instructions import split_layers
+
+MARK: Final = {"cache_control": {"type": "ephemeral"}}
+NOTICE_NAME: Final = "moldy_repeated_steps"
+"""The one text that ends a request and is not in the next one, so a mark on it is wasted."""
+
+
+def text_blocks(content: Any) -> list[Any]:
+    """One shape for a text whether or not it has a mark, and no mark of anyone else."""
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}] if content.strip() else []
+    return [
+        {"type": "text", "text": block}
+        if isinstance(block, str)
+        else {key: value for key, value in block.items() if key != "cache_control"}
+        for block in content or ()
+    ]
+
+
+def system_layers(content: Any) -> list[Any]:
+    """The system text with a mark behind what every chat shares, or behind all of it."""
+    layers: list[Any] = []
+    shared = None
+    for block in text_blocks(content):
+        first, *chat = split_layers(str(block.get("text") or ""))
+        layers += [{**block, "text": part} for part in (first, *chat)]
+        if chat:
+            shared = len(layers) - 2
+    if layers:
+        at = len(layers) - 1 if shared is None else shared
+        layers[at] = {**layers[at], **MARK}
+    return layers
+
+
+def marked_ends(turns: Sequence[list[Any] | None], kinds: Collection[str]) -> dict[int, list[Any]]:
+    """The blocks to send instead for the message that ends this request and for the one that
+    ended the request before. ``None`` is an answer of the model, ``[]`` cannot take a mark."""
+    marked: dict[int, list[Any]] = {}
+
+    def mark(before: int) -> None:
+        for at in range(before - 1, -1, -1):
+            blocks = turns[at] or []
+            for index in range(len(blocks) - 1, -1, -1):
+                block = blocks[index]
+                kind = block.get("type")
+                if kind in kinds and (kind != "text" or block["text"].strip()):
+                    marked[at] = [*blocks[:index], {**block, **MARK}, *blocks[index + 1 :]]
+                    return
+
+    mark(len(turns))
+    mark(max((at for at, blocks in enumerate(turns) if blocks is None), default=0))
+    return marked
+
+
+def _told(message: Mapping[str, Any]) -> list[Any] | None:
+    if message["role"] == "assistant":
+        return None
+    if message["role"] == "system" or message.get("name") == NOTICE_NAME:
+        return []
+    return text_blocks(message.get("content"))
+
+
+def marked_request(payload: dict[str, Any]) -> dict[str, Any]:
+    """An OpenAI-form request with its marks. One without tools and without a chat's own part is
+    a short helper call, such as a title, that is not asked again."""
+    first, *rest = payload.get("messages") or [{}]
+    if first.get("role") != "system":
+        return payload
+    layers = system_layers(first["content"])
+    tools = payload.get("tools")
+    if not layers or not (tools or len(layers) > 1):
+        return payload
+    turns = [_told(message) for message in rest]
+    sent = {at: blocks for at, blocks in enumerate(turns) if blocks} | marked_ends(turns, {"text"})
+    marked = {
+        **payload,
+        "messages": [
+            {**first, "content": layers},
+            *(
+                {**message, "content": sent[at]} if at in sent else message
+                for at, message in enumerate(rest)
+            ),
+        ],
+    }
+    if tools:
+        marked["tools"] = [*tools[:-1], {**tools[-1], **MARK}]
+    return marked
+
+
+class ClaudeCacheMarks:
+    """Mixed into the OpenAI-form clients that can serve a Claude model."""
+
+    def _get_request_payload(self, input_: Any, **kwargs: Any) -> dict[str, Any]:
+        payload = super()._get_request_payload(input_, **kwargs)  # type: ignore[misc]
+        return marked_request(payload) if "claude" in str(payload.get("model")).lower() else payload
+
+
+__all__ = [
+    "MARK",
+    "NOTICE_NAME",
+    "ClaudeCacheMarks",
+    "marked_ends",
+    "marked_request",
+    "system_layers",
+    "text_blocks",
+]

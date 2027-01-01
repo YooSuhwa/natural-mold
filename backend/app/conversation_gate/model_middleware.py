@@ -25,7 +25,6 @@ from langchain.agents.middleware.types import (
     hook_config,
 )
 from langchain_anthropic import ChatAnthropic
-from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables.config import ensure_config, var_child_runnable_config
@@ -44,6 +43,7 @@ from app.agent_runtime.runtime.model_response_content import (
     hit_output_limit,
 )
 from app.agent_runtime.runtime.placed_context import in_front
+from app.agent_runtime.runtime.prompt_layers import with_cache_marks
 from app.agent_runtime.runtime.tool_result_boundary import mark_tool_results
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -443,7 +443,6 @@ class _TextProvider(ModelRefusalMiddleware):
         self.room = room
         self.material_guard = material_guard
         self.legacy_input = legacy_input
-        self.caching = AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore")
         self._tool_model: tuple[BaseChatModel, BaseChatModel] | None = None
 
     @property
@@ -590,7 +589,7 @@ class _TextProvider(ModelRefusalMiddleware):
                 )
 
         async def send(ready: ModelRequest) -> Any:
-            return await self.caching.awrap_model_call(mark_tool_results(ready), handler)
+            return await handler(with_cache_marks(mark_tool_results(ready)))
 
         config = ensure_config()
         config["run_id"] = call_id or new_model_call_id()

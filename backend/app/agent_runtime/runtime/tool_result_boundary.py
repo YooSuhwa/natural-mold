@@ -29,7 +29,8 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from typing import Any, Final, cast
+from functools import partial
+from typing import Any, Final
 
 from deepagents.middleware.filesystem import FilesystemPermission
 from langchain.agents.middleware import ModelRefusalMiddleware
@@ -37,12 +38,7 @@ from langchain.agents.middleware.types import ModelRequest
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 
 from app.agent_runtime.filesystem_permission_middleware import _skill_entry_path
-from app.agent_runtime.runtime.kept_thinking import (
-    astamped,
-    awith_fitting_thinking,
-    stamped,
-    with_fitting_thinking,
-)
+from app.agent_runtime.runtime.prompt_layers import asend_layers, send_layers
 from app.agent_runtime.tools import memory
 from app.agent_runtime.tools.ask_user import ask_user
 from app.agent_runtime.tools.room_question import (
@@ -209,7 +205,7 @@ class ToolResultBoundary(ModelRefusalMiddleware):
     """Deep Agents' refusal step, the innermost one, sending marked tool results.
 
     It takes that slot by name, which the general-purpose subagent inherits as well. Nothing
-    changes the request after it, so it also leaves out the thinking that no longer fits.
+    changes the request after it, so what depends on the whole request is settled here too.
     """
 
     @property
@@ -217,15 +213,14 @@ class ToolResultBoundary(ModelRefusalMiddleware):
         return SLOT
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
-        request, before = with_fitting_thinking(mark_tool_results(request))
-        return stamped(super().wrap_model_call(request, handler), request, before)
+        send = partial(super().wrap_model_call, handler=handler)
+        return send_layers(mark_tool_results(request), send)
 
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        request, before = await awith_fitting_thinking(mark_tool_results(request))
-        response = await super().awrap_model_call(cast(ModelRequest, request), handler)
-        return await astamped(response, request, before)
+        send = partial(super().awrap_model_call, handler=handler)
+        return await asend_layers(mark_tool_results(request), send)
 
 
 def with_tool_result_boundary(

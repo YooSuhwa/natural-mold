@@ -32,12 +32,13 @@ from tests.anthropic_wire import (
     tool_use,
 )
 from tests.authz.lease_provider_wire import model_for
+from tests.claude_requests import cache_marks
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:The v3 streaming protocol on Pregel is experimental"
 )
 EMAIL = "fixture.privacy@example.org"
-CACHED = {"type": "ephemeral", "ttl": "5m"}
+ASKED = ("user", "봄 행사 메모를 저장해 주세요.")
 both_paths = pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
 both_kinds = pytest.mark.parametrize(
     ("model_name", "thoughts"),
@@ -121,7 +122,9 @@ async def test_claude_answers(
     assert messages[-1].content == "저장할 내용을 알려 주세요."
     assert SIGNATURE not in sent + repr(messages)
     [request] = wire.requests
-    assert request["cache_control"] == CACHED
+    tool_end, (place, instructions), *ends = cache_marks(request)
+    assert (tool_end, place, ends) == (("tool", "save_note"), "system", [ASKED])
+    assert instructions.startswith("System")
 
 
 @both_paths
@@ -148,7 +151,8 @@ async def test_claude_uses_a_tool_and_answers_with_its_result(
     assert [block["type"] for block in called["content"]] == ["text", "tool_use"]
     [block] = result["content"]
     assert (block["type"], block["tool_use_id"]) == ("tool_result", "toolu_01Aa")
-    assert request["cache_control"] == CACHED
+    assert cache_marks(request)[2:] == [ASKED, ("user", block["content"][0]["text"])]
+    assert "봄 행사 저장함" in block["content"][0]["text"]
 
 
 @both_paths
