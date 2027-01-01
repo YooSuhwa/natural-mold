@@ -208,13 +208,15 @@ async def rotate(db, run, old, worker, built, anchor):
 
 
 async def prepare(db, run, ctx, user, worker, sessions, anchor):
+    from app.agent_runtime.runtime.prompts import recovery_prompt_time
+
     registry = get_prepared_run_registry()
     resolver = PreparedRunResolver(
         PreparedRunRequest(
             ctx, chat_config_resolver(user, ctx), prepared_run_root(), team_split=True
         )
     )
-    with credentials_as_stored():
+    with credentials_as_stored(), recovery_prompt_time(run.started_at):
         inputs = await resolver(db, run)
     transient = OnceCloser()
     for closer in inputs.transient_closers:

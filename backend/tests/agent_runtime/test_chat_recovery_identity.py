@@ -19,7 +19,10 @@ from app.agent_runtime.attachment_inputs import AttachmentInputs
 from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.runtime.instructions import run_instructions
 from app.agent_runtime.runtime.placed_context import PlacedRecall
-from app.agent_runtime.runtime.prompts import _system_prompt_with_temporal_context
+from app.agent_runtime.runtime.prompts import (
+    _system_prompt_with_temporal_context,
+    recovery_prompt_time,
+)
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.tool_factory import create_builtin_tool
 from app.authz.org_context import OrgContext
@@ -212,6 +215,8 @@ async def test_takeover_crossing_seoul_midnight_keeps_the_prompt_but_the_clock_t
         original = run_instructions(cfg.system_prompt, thread_id=cfg.thread_id, files=True)
         built_by_date = _system_prompt_with_temporal_context(cfg.system_prompt)
     wall = datetime(2026, 11, 27, 15, 3, tzinfo=UTC)
+    with recovery_prompt_time(start):
+        assert _system_prompt_with_temporal_context(cfg.system_prompt) == built_by_date
     with run_fence_scope(replace(fence, generation=2, worker_instance_id="worker-b")):
         again = run_instructions(cfg.system_prompt, thread_id=cfg.thread_id, files=True)
         assert again == original and "2026" not in original and "23시" not in original
