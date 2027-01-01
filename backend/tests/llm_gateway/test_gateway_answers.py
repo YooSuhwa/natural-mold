@@ -358,6 +358,50 @@ async def test_two_answers_at_once_each_leave_the_field_out_once(
     assert ["cache" in body for body in server.bodies] == [True, True, False, False]
 
 
+@every_guard
+@every_answer
+async def test_the_same_question_asked_twice_at_once_reports_the_refusal_twice(
+    monkeypatch: pytest.MonkeyPatch, path: str, stream: bool
+) -> None:
+    server, first, both = Strict(400, "the input is too long"), asyncio.Event(), asyncio.Event()
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        answer = server(request)
+        plain = ["cache" in body for body in server.bodies].count(False)
+        if plain:
+            (first if plain == 1 else both).set()
+            await both.wait()
+        return answer
+
+    with one_wire_for_both_paths(monkeypatch, cast(Any, respond)), _run("regenerate"):
+        async with _guarded(path, ordinary_permit, Notes()) as chat:
+            earlier = asyncio.create_task(_ask(chat, stream))
+            await first.wait()
+            later = asyncio.create_task(_ask(chat, stream))
+            errors = await asyncio.gather(earlier, later, return_exceptions=True)
+    assert all(isinstance(error, openai.BadRequestError) for error in errors)
+    assert ["cache" in body for body in server.bodies] == [True, False, False]
+
+
+@every_path
+@every_answer
+async def test_a_refusal_by_policy_is_reported_as_the_provider_gave_it(
+    monkeypatch: pytest.MonkeyPatch, leased: bool | str, stream: bool
+) -> None:
+    sent: list[bool] = []
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        sent.append("cache" in json.loads(request.content))
+        error = {"message": "blocked by policy", "code": "content_filter"}
+        return httpx2.Response(400, json={"error": error})
+
+    with one_wire_for_both_paths(monkeypatch, refuse), _run("regenerate"):
+        async with model_for(leased, "openai_compatible", GATEWAY) as chat:
+            with pytest.raises(openai.BadRequestError, match="blocked by policy"):
+                await _ask(chat, stream)
+    assert sent == [True, False]
+
+
 @every_path
 @every_answer
 async def test_a_server_that_does_not_know_the_field_refuses_it_only_once(

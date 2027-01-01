@@ -191,7 +191,7 @@ class GatewayChatOpenAI(OptionalToolChoice, ClaudeCacheMarks, OpenRouterSession,
         try:
             yield
         except (openai.BadRequestError, openai.UnprocessableEntityError):
-            if again:
+            if again and messages in self._refused:
                 self._refused.remove(messages)
             raise
         if again:

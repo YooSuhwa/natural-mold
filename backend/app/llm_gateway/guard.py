@@ -507,6 +507,8 @@ class GatewayGuard(LeaseSendGuard):
                     chunk = await anext(chunks, _END)
                 for held in waiting if first_token is None else ():
                     yield held
+            except SendAgain as error:
+                wait = await self._fail(record, ticket, error, started)
             except (Exception, asyncio.CancelledError, GeneratorExit) as error:
                 failure = classify(error)
                 if refused is not None or failure.kind is LLMErrorKind.REFUSAL:
