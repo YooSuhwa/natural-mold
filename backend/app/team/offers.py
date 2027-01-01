@@ -143,6 +143,21 @@ async def prepared_agents(
     return revisions
 
 
+def may_split(cfg: AgentConfig) -> bool:
+    """Whether the agent is one whose chat can share its work out to linked agents."""
+    return bool(
+        settings.team_split_enabled
+        and settings.team_messaging_enabled
+        and cfg.subagents_config
+        and not cfg.tools_config
+        and not cfg.agent_skills
+        and not cfg.model_fallback_chain
+        and not cfg.async_subagents
+        and not cfg.workflow_tools
+        and not cfg.conversation_messages
+    )
+
+
 async def split_candidate(run_id: UUID, cfg: AgentConfig) -> bool:
     from sqlalchemy import select
 
@@ -151,17 +166,7 @@ async def split_candidate(run_id: UUID, cfg: AgentConfig) -> bool:
     from app.models.conversation_run import ConversationRun
     from app.services import agent_execution_runtime
 
-    if (
-        not settings.team_split_enabled
-        or not settings.team_messaging_enabled
-        or not cfg.subagents_config
-        or cfg.tools_config
-        or cfg.agent_skills
-        or cfg.model_fallback_chain
-        or cfg.async_subagents
-        or cfg.workflow_tools
-        or cfg.conversation_messages
-    ):
+    if not may_split(cfg):
         return False
     ctx = cfg.org_context
     children = [m.agent_id for m in cfg.child_spend_models.values() if m.agent_id]

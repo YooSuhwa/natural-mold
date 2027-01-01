@@ -27,6 +27,27 @@ from app.team.split_proof import issue, latest, renew, seal, start_digest, token
 TEMP = "temporary-researcher"
 START = "start_team_task"
 WAIT = "wait_team_task"
+TEAM_TASKS = (
+    "## Team tasks\n"
+    "Start a collaborative assignment with start_team_task. "
+    "You are the parent and can answer your own subagents. "
+    "Copy subagent_type exactly from the registered task catalog, including any "
+    "agent_ prefix. A role label or a teammate ID is not a subagent_type. "
+    "Use only the requested roles. Never delegate your own role. "
+    "Use temporary-researcher only for a requested role without a registered agent. "
+    "Keep each task description to a short statement of the actual assignment. "
+    "Keep tool parameters out of it. Never invent missing evidence or ask a "
+    "subagent to fabricate it. Report any remaining gaps. "
+    "By default omit await_question. A single assignee should ask you directly. "
+    "Only when two different subagents must consult each other, "
+    "start their data source with await_question=true then immediately start "
+    "the asker with await_question=false. The asker should find its peer by public "
+    "scope and ask a required question directly. Do not relay peer data. "
+    "Wait by task_id, one tool call at a time. "
+    "For an incoming team question use reply_team_message if you know the answer. "
+    "If the user must decide, use request_user_decision, never ask_user for it. "
+    "Answer any question and wait again before finishing."
+)
 
 
 @dataclass

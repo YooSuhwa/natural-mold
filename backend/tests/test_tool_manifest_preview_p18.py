@@ -38,7 +38,7 @@ from app.agent_runtime.assistant import assistant_agent
 from app.agent_runtime.builder.sub_agents import helpers, prompt_generator
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import resolve_runtime_policy, runtime_policy_to_json
-from app.agent_runtime.tool_manifest import preview_tool_manifest
+from app.agent_runtime.tool_manifest import build_services_prompt, planned_tools
 from app.authz.runtime_access_planner import RuntimeAccessPlan
 from app.chat_recovery.fence import claim_run_owner, run_fence_scope
 from app.config import settings
@@ -55,7 +55,7 @@ from app.schemas.builder import AgentCreationIntent, ToolRecommendation
 from app.services import tool_manifest_preview as tool_manifest_preview_module
 from app.services.authorized_runtime import prepare_authorized_runtime
 from app.services.conversation_run_creation import create_run
-from app.services.tool_manifest_preview import tool_manifest_preview
+from app.services.tool_manifest_preview import run_preview, tool_manifest_preview
 from tests.authz.agent_route_fixture import ME, authz_override, seed_agent
 from tests.authz.agent_route_fixture import enforce as enforce_agents
 from tests.authz.d04_support import add_server
@@ -600,13 +600,10 @@ async def test_an_expired_oauth_token_is_never_refreshed_and_a_refused_one_needs
     _no_refresh(monkeypatch)
     authz = _allowed(agent, wiki, tools=(mail,))
 
-    projected: list[dict[str, str]] = []
-    prompt = await tool_manifest_preview(
-        db, await loaded(db, agent), unit_context(CALLER), authz, projected=projected
-    )
+    run = await run_preview(db, await loaded(db, agent), unit_context(CALLER), authz)
 
-    assert prompt == "\n".join([HEADING, "- wiki-tool: wiki"])
-    exposures = {tool["name"]: tool["exposure"] for tool in projected}
+    assert run and run.services == "\n".join([HEADING, "- wiki-tool: wiki"])
+    exposures = {tool["name"]: tool["exposure"] for tool in run.tools}
     assert (exposures["gmail_send"], exposures["wiki-tool"]) == (exposure, exposure)
     rows = (await db.scalars(select(Credential).where(Credential.user_id == CALLER))).all()
     assert [row.status for row in rows] == [status, status]
@@ -861,7 +858,7 @@ async def test_the_preview_names_the_tools_as_the_run_does(
     run_block = HEADING + components.system_prompt.split(HEADING, 1)[1].split("\n\n", 1)[0]
     reached = len(server.requests)
 
-    preview = preview_tool_manifest(configs, skipped)
+    preview = build_services_prompt(configs, planned_tools(configs, skipped).tools)
 
     assert preview == run_block
     assert len(server.requests) == reached
@@ -1173,8 +1170,8 @@ async def test_preview_uses_saved_timezone_before_browser(
         },
     )
     assert preview.status_code == 200, preview.text
-    calendar = next(b["text"] for b in preview.json()["blocks"] if b["origin"] == "calendar")
-    assert "America/New_York" in calendar
+    [chat] = [b["text"] for b in preview.json()["blocks"] if b["origin"] == "chat"]
+    assert "- 시간대: America/New_York" in chat.split("\n")
 
 
 async def test_draft_uses_actual_calendar_version_and_tool_sources(
@@ -1205,7 +1202,7 @@ async def test_draft_uses_actual_calendar_version_and_tool_sources(
         monkeypatch.setattr(settings, "execution_contract_mode", mode)
         result = await snapshot()
         assert "calculator" not in str(result["tools"])
-        assert "calendar" not in [b["origin"] for b in result["blocks"]]
+        assert "chat" in [b["origin"] for b in result["blocks"]]
     monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
     monkeypatch.setattr(settings, "execution_contract_trials", {})
     assert "calculator" not in str((await snapshot())["tools"])
@@ -1245,13 +1242,14 @@ async def test_unsaved_delegation_never_exposes_the_childs_tools(client, manifes
     response = await client.post("/api/agents/prompt-preview", json=payload)
     assert response.status_code == 200, response.text
     assert "web_search" not in response.text and child not in response.text
-    assert [
-        tool["name"] for tool in response.json()["tools"] if tool["origin"] == "delegation"
-    ] == ["task"]
     original = await client.post(
         "/api/agents/prompt-preview", json={"agent_id": owner, "draft": {}}
     )
-    assert "delegation" not in original.text
+    origins = [
+        {tool["name"]: tool["origin"] for tool in shown.json()["tools"]}["task"]
+        for shown in (response, original)
+    ]
+    assert origins == ["delegation", "platform"]
 
 
 async def test_trigger_preview_omits_interactive_tools_and_uses_schedule_zone(
@@ -1266,8 +1264,8 @@ async def test_trigger_preview_omits_interactive_tools_and_uses_schedule_zone(
     }
     response = await client.post("/api/agents/prompt-preview", json=payload)
     assert response.status_code == 200, response.text
-    [calendar] = [b["text"] for b in response.json()["blocks"] if b["origin"] == "calendar"]
-    assert calendar == "## 이번 대화\n- 시간대: Europe/Paris"
+    [chat] = [b["text"] for b in response.json()["blocks"] if b["origin"] == "chat"]
+    assert chat.startswith("## 이번 대화\n- 시간대: Europe/Paris\n")
     assert "ask_user" not in response.text and "calculator" in response.text
 
 

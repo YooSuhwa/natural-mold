@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from langchain_core.tools import BaseTool
@@ -100,24 +101,30 @@ def build_services_prompt(
     return services_section(services, search=searchable)
 
 
-def preview_tool_manifest(
+@dataclass(frozen=True, slots=True)
+class PlannedTools:
+    """The tools of a run that has not started, under the names the run gives them."""
+
+    tools: list[BaseTool]
+    origins: Mapping[str, str]
+    """``builtin``, ``registered`` or ``mcp`` by name; a tool that is not in it is Moldy's own."""
+
+
+def planned_tools(
     tool_configs: Iterable[Mapping[str, Any]],
     skipped: Iterable[Mapping[str, Any]],
     *,
     tool_risk: ToolRiskPolicy | None = None,
     stored_policy: bool = False,
-    projected: list[dict[str, str]] | None = None,
-    trigger: bool = False,
-    excluded: list[dict[str, str]] | None = None,
-) -> str:
-    """The block a root chat run with ``tool_configs`` and the left-out items ``skipped``
-    would build (the settings preview, 4-4), without reaching an MCP server or pinning
-    anything: its built-in and registry tools as the run creates them, its MCP tools and
-    the connection substitutes ``skipped`` offers under the names the run gives them
-    (``planned_mcp_tools``), without the tools a ``stored_policy`` run drops
-    (``STORED_RESERVED_TOOL_NAMES``), and a substitute whose name another of these tools,
-    the time helpers or ``ask_user`` (every chat run has them) has left out as the run
-    leaves it out."""
+    asks: bool = True,
+    added: Iterable[BaseTool] = (),
+) -> PlannedTools:
+    """What a root run with ``tool_configs`` and the left-out items ``skipped`` starts with,
+    without reaching an MCP server: its built-in and registry tools as the run creates them, its
+    MCP tools, the time helpers, the tools ``added`` for this kind of run, ``ask_user`` when a
+    person ``asks``, and then the connection substitutes ``skipped`` offers, without one whose
+    name another of these tools has. A ``stored_policy`` run drops ``STORED_RESERVED_TOOL_NAMES``.
+    """
     from app.agent_runtime.mcp_tool_loader import (
         built_substitutes,
         builtin_substitute_configs,
@@ -126,67 +133,48 @@ def preview_tool_manifest(
         planned_mcp_tools,
         substitute_configs,
     )
-    from app.agent_runtime.prepared_run_tool_inputs import TEMPORAL_BUILTIN_KEYS
+    from app.agent_runtime.prepared_run_tool_inputs import builtin_keys
     from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
     from app.agent_runtime.runtime_preparation_support import append_builtin_tools_impl
     from app.agent_runtime.tool_factory import create_builtin_tool, create_tool_for_runtime
     from app.agent_runtime.tools.ask_user import ask_user
 
-    configs = [dict(config) for config in tool_configs]
     tools: list[BaseTool] = []
-    origins: dict[int, str] = {}
+    origins: dict[str, str] = {}
     mcp_configs: list[dict[str, Any]] = []
-    for config in configs:
+    for config in map(dict, tool_configs):
         if config.get("mcp_server_url"):
             mcp_configs.append(config)
         elif (tool := create_tool_for_runtime(config)) is not None:
             tools.append(tool)
-            origins[id(tool)] = (
-                "builtin"
-                if str(config.get("definition_key")).startswith("builtin:")
-                else "registered"
-            )
-    left_out = [dict(item) for item in skipped]
+            builtin = str(config.get("definition_key")).startswith("builtin:")
+            origins[tool.name] = "builtin" if builtin else "registered"
+    left_out = [dict(item) for item in skipped] if asks else []
     mcp_configs.extend(substitute_configs(left_out, company=tool_risk))
     own_substitutes = builtin_substitute_configs(left_out, company=tool_risk)
     held = built_substitutes(own_substitutes, create_tool_for_runtime)
-    origins.update({id(tool): "registered" for tool in held})
+    offered = {tool.name: "registered" for tool in held}
     for tool in planned_mcp_tools(mcp_configs):
-        origins[id(tool)] = "mcp"
-        (held if connection_requirement(tool) is not None else tools).append(tool)
-    append_builtin_tools_impl(
-        tools, keys=TEMPORAL_BUILTIN_KEYS, create_builtin_tool=create_builtin_tool
-    )
+        if connection_requirement(tool) is None:
+            tools.append(tool)
+            origins[tool.name] = "mcp"
+        else:
+            held.append(tool)
+            offered[tool.name] = "mcp"
+    append_builtin_tools_impl(tools, keys=builtin_keys(), create_builtin_tool=create_builtin_tool)
+    taken = {tool.name for tool in tools}
+    for tool in added:
+        if tool.name not in taken:
+            tools.append(tool)
+            taken.add(tool.name)
     if stored_policy:
         tools = [tool for tool in tools if tool.name not in STORED_RESERVED_TOOL_NAMES]
-    if not trigger:
+    if asks:
         tools.append(ask_user)
-        tools.extend(free_substitutes(held, tools))
-    if projected is not None:
-        from app.guardrails.tool_risk import blocked_names
-
-        blocked = blocked_names(tool_risk, tools) if tool_risk else set()
-        seen: set[str] = set()
-        for tool in tools:
-            if tool.name in seen:
-                continue
-            seen.add(tool.name)
-            if tool.name in blocked:
-                if excluded is not None:
-                    excluded.append({"reason": "policy"})
-                continue
-            origin = origins.get(id(tool), "platform")
-            projected.append(
-                {
-                    "key": f"builtin:{tool.name}"
-                    if origin in {"platform", "builtin"}
-                    else tool.name,
-                    "name": tool.name,
-                    "origin": origin,
-                    "exposure": "connect" if connection_requirement(tool) is not None else "direct",
-                }
-            )
-    return build_services_prompt(configs, tools, tool_risk=tool_risk)
+    free = free_substitutes(held, tools)
+    return PlannedTools(
+        [*tools, *free], {**origins, **{tool.name: offered[tool.name] for tool in free}}
+    )
 
 
 def stored_manifest(metadata: Mapping[str, Any] | None) -> str | None:
@@ -279,11 +267,12 @@ async def pinned_tool_manifest(cfg: Any, run_id: str | None, build: Callable[[],
 __all__ = [
     "HEADING",
     "TOOL_MANIFEST_KEY",
+    "PlannedTools",
     "build_services_prompt",
     "inherited_manifest",
     "pinned_tool_manifest",
     "pins_new_manifest",
-    "preview_tool_manifest",
+    "planned_tools",
     "stored_manifest",
     "with_manifest",
 ]
