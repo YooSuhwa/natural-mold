@@ -102,7 +102,10 @@ async def test_the_check_for_personal_data_leaves_the_words(
     assert MAIN in system_of(request)
 
 
-@pytest.mark.parametrize("words", [MAIN, USAGE, moldy_refused_calls.NO_CHILD_SCRIPT])
+@pytest.mark.parametrize(
+    "words",
+    [MAIN, USAGE, moldy_refused_calls.NO_CHILD_SCRIPT, moldy_refused_calls.UNAVAILABLE],
+)
 def test_no_instruction_or_result_looks_like_personal_data(words: str) -> None:
     assert detect(words, sorted(LOCAL_DETECTOR_PACKS)) == []
 
@@ -119,6 +122,7 @@ def test_deep_agents_still_says_what_is_replaced() -> None:
     assert TASK_TOOL_DESCRIPTION.count("same capabilities as the main agent") == 1
     assert "put what it needs from them in the prompt" in tool_texts.TASK
     assert DEFAULT_GENERAL_PURPOSE_DESCRIPTION.startswith(tool_texts.HELPER)
+    assert tool_texts.HELPER != DEFAULT_GENERAL_PURPOSE_DESCRIPTION
     assert len(re.findall("execute tool", GREP_TOOL_DESCRIPTION)) == 1
 
 

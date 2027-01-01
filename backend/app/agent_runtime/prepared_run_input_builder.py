@@ -104,6 +104,7 @@ class PreparedRunSources:
     main_proposals: bool = False
     main_draft: bool = False
     main_usable: bool = True
+    main_reason: str | None = None
 
 
 def _guardrails(sources: PreparedRunSources) -> PreparedGuardrails | None:
@@ -427,6 +428,7 @@ def build_preparation_inputs(
         main_proposals=sources.main_proposals,
         main_draft=sources.main_draft,
         main_usable=sources.main_usable,
+        main_reason=sources.main_reason,
         company_policy=cfg.tool_risk,
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,

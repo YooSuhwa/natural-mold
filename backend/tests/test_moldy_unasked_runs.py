@@ -22,8 +22,11 @@ from app.agent_runtime.moldy_refused_calls import (
     NO_PROPOSAL,
     NO_SCRIPT,
     NOT_ASKED,
+    UNAVAILABLE,
 )
 from app.chat_recovery import fence
+from app.config import settings
+from app.feature_settings import CHAT_EXECUTION_CONTRACT
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.model import Model
@@ -162,6 +165,31 @@ async def test_the_tools_of_the_main_chat_are_not_used(
     async with TestSession() as own:
         runs = await own.scalars(select(ConversationRun.status).distinct())
         assert runs.all() == ["completed"]
+
+
+async def ask(talk: Talk, *answers: Blocks) -> list[dict[str, Any]]:
+    return await talk.post("보고서를 써 주세요", *answers)
+
+
+@pytest.mark.parametrize("sends", [ask, left_over, goal_goes_on])
+@pytest.mark.parametrize("name", CALLS)
+async def test_no_one_is_told_to_ask_again_where_that_would_not_help(
+    talk: Talk, sends: Unasked, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "execution_contract_mode", "off")
+    call, _ = CALLS[name]
+    await talk.post("안녕하세요")
+    sent = await sends(talk, [call], SAID)
+
+    assert (await talk.last()).execution_contract_version is None
+    assert UNAVAILABLE in result_of(sent, call)
+
+
+async def test_a_company_that_turned_contracts_off(
+    talk: Talk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_company_default(monkeypatch, CHAT_EXECUTION_CONTRACT, False)
+    assert UNAVAILABLE in result_of(await ask(talk, [SEARCH], SAID), SEARCH)
 
 
 async def test_a_run_after_an_answer_is_told_the_same(talk: Talk) -> None:

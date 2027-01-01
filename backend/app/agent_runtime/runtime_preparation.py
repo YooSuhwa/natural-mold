@@ -24,7 +24,11 @@ from app.agent_runtime.mcp_tool_loader import (
     substitute_configs,
 )
 from app.agent_runtime.memory_paths import memory_access
-from app.agent_runtime.moldy_refused_calls import NO_SCRIPT, shown_only
+from app.agent_runtime.moldy_refused_calls import (
+    NO_SCRIPT,
+    reason_without_contracts,
+    shown_only,
+)
 from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 from app.agent_runtime.runtime import instructions, memory_context
 from app.agent_runtime.runtime.connection_guard import (
@@ -236,6 +240,10 @@ async def prepare_runtime_components_impl(
         from app.agent_runtime.prepared_run_tool_inputs import append_main_tools
 
         if reader := bound_reader(viewer):
+            usable, reason = viewer.contract_version == 1 and not cfg.goal_followup, None
+            if not usable:
+                async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+                    reason = await reason_without_contracts(runtime_db, cfg.org_context)
             available = append_main_tools(
                 langchain_tools,
                 reader,
@@ -243,7 +251,8 @@ async def prepare_runtime_components_impl(
                 cfg.tool_risk,
                 main_proposals=True,
                 main_draft=True,
-                usable=viewer.contract_version == 1 and not cfg.goal_followup,
+                usable=usable,
+                reason=reason,
             )
             if any(origin.name == NAME for origin in available):
                 guides.append(PROMPT)

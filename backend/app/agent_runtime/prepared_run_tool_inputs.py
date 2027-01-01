@@ -72,9 +72,10 @@ def append_main_tools(
     main_proposals: bool = False,
     main_draft: bool = False,
     usable: bool = True,
+    reason: str | None = None,
 ) -> list[ToolOrigin]:
     """Use the same reviewed tools for prepared and document-capable main runs. A run that they
-    are not ``usable`` for is only told of them."""
+    are not ``usable`` for is only told of them, and of the ``reason`` when it calls one."""
     from app.agent_runtime import moldy_platform
     from app.agent_runtime.moldy_refused_calls import shown_only
 
@@ -86,7 +87,7 @@ def append_main_tools(
                 continue
             if company_policy and public_tool.name in blocked_names(company_policy, [public_tool]):
                 continue
-            tools.append(public_tool if usable else shown_only(public_tool))
+            tools.append(public_tool if usable else shown_only(public_tool, reason))
             origins.append(ToolOrigin(public_tool.name, "builtin", key))
     private_tools: list[BaseTool] = [moldy_platform.tool(main_read)]
     if main_tools:
@@ -102,7 +103,7 @@ def append_main_tools(
             raise unsupported("moldy_main")
         if company_policy and private.name in blocked_names(company_policy, [private]):
             continue
-        tools.append(private if usable else shown_only(private))
+        tools.append(private if usable else shown_only(private, reason))
         origins.append(
             ToolOrigin(
                 private.name,
@@ -133,6 +134,7 @@ def prepared_tool_set(
     main_proposals: bool = False,
     main_draft: bool = False,
     main_usable: bool = True,
+    main_reason: str | None = None,
     company_policy: ToolRiskPolicy | None = None,
     memory_tools: Sequence[BaseTool] = (),
     schedule_stop_tool: BaseTool | None = None,
@@ -210,6 +212,7 @@ def prepared_tool_set(
                 main_proposals=main_proposals,
                 main_draft=main_draft,
                 usable=main_usable,
+                reason=main_reason,
             )
         )
     if references is not None:

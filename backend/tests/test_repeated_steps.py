@@ -24,6 +24,7 @@ from app.agent_runtime.moldy_refused_calls import (
     NOT_ASKED,
     READ_ONLY,
     RESULT_TURN,
+    UNAVAILABLE,
     was_refused,
 )
 from app.agent_runtime.run_error_codes import run_error_code
@@ -275,6 +276,7 @@ REFUSALS = {
         NO_DRAFT,
         NO_CHILD_DRAFT,
         NOT_ASKED,
+        UNAVAILABLE,
         NO_SCRIPT,
         GOAL_TURN,
         GOAL_TURN_OFFLINE,

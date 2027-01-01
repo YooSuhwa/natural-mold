@@ -18,11 +18,13 @@ from langchain_core.messages.tool import ToolCall
 from langchain_core.runnables.config import ensure_config, get_async_callback_manager_for_config
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from langgraph.types import Command
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.moldy_access import READ_ONLY, denial, read_only
 from app.agent_runtime.moldy_proposals import NAME as PROPOSE
 from app.agent_runtime.write_failure import NOT_STARTED_NOTICE, WriteFailureText
 from app.approvals.moldy_access import DRAFT, reviewed_read
+from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.runtime_ids import new_model_call_id
 from app.tools.keys import SKILL_TOOL
@@ -57,6 +59,7 @@ NOT_ASKED: Final = _content(
     "필요하면 새 질문으로 요청하도록 안내하세요.",
     unavailable=True,
 )
+UNAVAILABLE: Final = _content(NOT_STARTED_NOTICE, unavailable=True)
 NO_SCRIPT: Final = _content(
     "이번 답변에서는 스킬의 스크립트를 실행할 수 없어 실행하지 않았습니다. 실행했다고 말하지 말고 "
     "답을 이어 쓰세요. 스크립트는 목표가 없는 대화에서 새 질문으로 요청할 수 있습니다.",
@@ -90,6 +93,7 @@ _REASONS: Final = frozenset(
         NO_DRAFT,
         NO_CHILD_DRAFT,
         NOT_ASKED,
+        UNAVAILABLE,
         NO_SCRIPT,
         NO_CHILD_SCRIPT,
         GOAL_TURN,
@@ -97,6 +101,15 @@ _REASONS: Final = frozenset(
     }
 )
 _SHOWN_ONLY: Final = "moldy_shown_only"
+
+
+async def reason_without_contracts(db: AsyncSession, context: OrgContext) -> str | None:
+    """Why the main chat's tools are not used where a new question would not use them either."""
+    from app.authz.execution_mode import available, enroll_new_chat
+
+    if available(context.tenant_id, context.org_id) and await enroll_new_chat(db, context):
+        return None
+    return UNAVAILABLE
 
 
 def shown_only(tool: BaseTool, reason: str | None = None) -> BaseTool:
