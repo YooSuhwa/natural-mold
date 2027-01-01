@@ -2772,7 +2772,7 @@
       "draftPreview": {
         "title": "Compare draft instructions",
         "loading": "Comparing…",
-        "estimate": "What a new chat of yours sends, about {count} tokens. The preview calls no model or external tools.",
+        "estimate": "This is what a new chat sends to the model (about {count} tokens). The preview calls no model or external tools.",
         "perChat": "Your display name, the chat folder and the skill folder differ per chat, so they are left out.",
         "sections": {
           "author": "Your instructions",

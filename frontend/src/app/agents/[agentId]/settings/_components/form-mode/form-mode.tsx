@@ -12,10 +12,11 @@ import { AgentLinkRequiredProvider } from '@/components/agent/link-required-cont
 import { TeamPolicy } from '@/components/agent/team-policy'
 import { RuntimePolicySettings } from '@/components/agent/runtime-policy-settings'
 import { useLinkedSubAgents } from '@/components/agent/use-linked-sub-agents'
-import type { Agent, RuntimePolicyV1 } from '@/lib/types'
+import type { Agent, AgentUpdateRequest, RuntimePolicyV1 } from '@/lib/types'
 
 interface FormModeProps {
   disabled?: boolean
+  draft: AgentUpdateRequest
   systemPrompt: string
   onSystemPromptChange: (v: string) => void
   toolManifest?: ToolManifestSettings
@@ -60,6 +61,7 @@ const NO_REQUIRED: ReadonlySet<string> = new Set()
 
 export function FormMode({
   disabled,
+  draft,
   systemPrompt,
   onSystemPromptChange,
   toolManifest,
@@ -108,14 +110,11 @@ export function FormMode({
         <DraftPreview
           agentId={currentAgentId}
           draft={{
-            system_prompt: systemPrompt,
-            model_id: modelId || undefined,
-            tool_ids: [...selectedToolIds],
-            mcp_tool_ids: [...selectedMcpToolIds],
-            skill_ids: [...selectedSkillIds],
-            sub_agent_ids: [...selectedSubAgentIds],
-            required_link_ids: requiredLinkIds ? [...requiredLinkIds] : undefined,
-            runtime_policy: runtimePolicy ?? undefined,
+            ...draft,
+            model_id: draft.model_id || undefined,
+            name: undefined,
+            description: undefined,
+            opener_questions: undefined,
           }}
         />
       )}

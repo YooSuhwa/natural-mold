@@ -329,6 +329,7 @@ export default function ManualCreationPage() {
             </div>
             <TabsContent value="form" className="flex flex-1 min-h-0 flex-col overflow-hidden">
               <FormMode
+                draft={buildCreateRequest()}
                 systemPrompt={systemPrompt}
                 onSystemPromptChange={setSystemPrompt}
                 selectedSubAgentIds={selectedSubAgentIds}
