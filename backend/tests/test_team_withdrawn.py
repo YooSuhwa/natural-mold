@@ -27,7 +27,6 @@ from app.async_tasks import service
 from app.async_tasks.service import TaskRefused, TaskScope
 from app.authz.company_catalog import CREDENTIAL_ORGS_KEY, with_designation
 from app.authz.execution_access import Pins, check_access
-from app.authz.tool_definitions import DefinitionPin
 from app.chat_recovery.fence import (
     ExecutionAuthorityUnavailable,
     ExecutionPermissionChanged,
@@ -54,7 +53,6 @@ from app.models.conversation_run_input import ConversationRunInput
 from app.models.credential import Credential
 from app.models.organization import Organization, Tenant
 from app.models.resource_credential_binding import ResourceCredentialBinding
-from app.models.skill import AgentSkillLink
 from app.models.team import Split, Task, Team
 from app.services.ag_ui_queue_branch import pin_selected_queue_head
 from app.services.conversation_goal_interrupts import waiting_goal_input_reason
@@ -75,7 +73,6 @@ from app.services.queue_result_access import (
     result_origins,
     unshown_results,
 )
-from app.skills.creation import TextSkillCreation
 from app.team import context
 from app.team.access import clock
 from app.team.context import can_read_thread
@@ -86,7 +83,6 @@ from app.team.settings import TeamPolicy, save_policy
 from app.team.withdrawn import Mark, leave_out, left_out, unshown
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
-from tests.authz.unit_scope_fixture import create_test_text_skill
 from tests.execution_contract.test_access import running
 from tests.execution_contract.test_access_many_tools import KINDS, Attached
 from tests.test_async_tasks import OWNER, Parent, _parent_run, _run, _start, messaging_parent
@@ -642,18 +638,23 @@ async def test_what_was_written_with_a_tool_stays_until_the_right_to_it_is_taken
     assert not (await check_access(db, participant, "publish", pins)).allowed
 
 
-@pytest.mark.parametrize("status", ["active", "broken"])
-async def test_what_was_written_with_a_skill_stays_when_it_was_updated(db, status: str) -> None:
+@pytest.mark.parametrize("reaches", [True, False])
+@pytest.mark.parametrize("status", ["active", "auth_needed", "expired", "disabled"])
+async def test_a_company_key_that_asks_to_sign_in_again_is_still_the_company_s(
+    db, reaches: bool, status: str
+) -> None:
     _, actor = await running(db)
-    words = "---\nname: sum-up\ndescription: 요약\n---\n요약해 주세요."
-    made = TextSkillCreation(name="요약", slug="sum-up", description="요약", content=words)
-    skill = await create_test_text_skill(db, made, OWNER)
-    link = AgentSkillLink(agent_id=actor.actor_agent_id, skill_id=skill.id, link_status=status)
-    db.add(link)
-    pins = Pins(OWNER, (DefinitionPin("skill", skill.id, "the version before", False),))
-    participant = actor.participant_id
+    assert actor.actor_agent_id
+    tools = await KINDS["mcp"](db, OWNER, actor.actor_agent_id, 1)
+    await _company(db, tools, reaches=reaches)
+    key = await db.get_one(Credential, tools[0].pin.credential_id)
+    key.status = status
+    await db.flush()
+    pin = replace(tools[0].pin, revision=key.connection_revision)
+    pins, reader = Pins(OWNER, (pin,)), actor.participant_id
     await db.commit()
-    now = await check_access(db, participant, "publish", pins, again=True)
-    assert now.allowed == (status == "active")
+    now = await check_access(db, reader, "publish", pins, again=True)
+    assert now.allowed == (reaches and status != "disabled")
     await db.commit()
-    assert not (await check_access(db, participant, "publish", pins)).allowed
+    strict = await check_access(db, reader, "publish", pins)
+    assert strict.allowed == (reaches and status == "active")

@@ -30,6 +30,9 @@ class ResourcePin:
     profile_id: UUID | None = None
 
 
+CONNECTED: Final = ("active", "auth_needed", "expired")
+"""The states of a key that is still the account's, if only after a new sign-in."""
+
 type CredentialPin = tuple[UUID, str] | ResourcePin | DefinitionPin
 
 _RESOURCES: Final[dict[str, type[McpServer] | type[Tool]]] = {
