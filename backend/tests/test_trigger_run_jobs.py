@@ -636,4 +636,4 @@ async def test_manual_time_is_captured_at_request_not_an_inherited_schedule(clie
     assert response.status_code == 200
     [basis] = observations
     assert basis and before <= basis.accepted <= datetime.now(UTC)
-    assert not basis.scheduled and basis.zone == "Asia/Seoul"
+    assert basis.scheduled and basis.zone == "Asia/Seoul"

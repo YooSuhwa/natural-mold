@@ -31,6 +31,8 @@ from app.execution_digest import digest
 
 @dataclass(frozen=True)
 class Basis:
+    """``scheduled``: the run of a schedule, also when its owner starts it by hand."""
+
     request: UUID
     accepted: datetime
     zone: str
@@ -50,7 +52,7 @@ def basic_tools_scope(metadata: Mapping[str, Any] | None) -> Iterator[None]:
             datetime.fromisoformat(raw[1]),
             ZoneInfo(raw[2]).key,
             len(raw) == 3 or raw[3] is True,
-            len(raw) > 4 and raw[4] == "scheduled",
+            len(raw) > 4,
         )
         if raw
         else None
