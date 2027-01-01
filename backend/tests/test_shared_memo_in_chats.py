@@ -19,12 +19,13 @@ from app.agent_runtime.runtime.model_response_content import with_instruction
 from app.agent_runtime.runtime.shared_memo_middleware import SharedMemoMiddleware
 from app.database import Base
 from app.models.memory import AgentMemorySettings
-from app.schemas.conversation_gate import DetectionAction
+from app.schemas.conversation_gate import ConversationGateConfig, DetectionAction
 from tests.anthropic_wire import THINKING, tool_use
 from tests.claude_chat import ClaudeChat, summarize_at
-from tests.claude_requests import Request, kept_thinking, texts
+from tests.claude_requests import Request, kept_thinking, misfit_thinking, texts
 from tests.conftest import TestSession
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
+from tests.test_conversation_gate_web_input_shapes import _publish_policy
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_moldy_sent_requests import Talk, shared
 from tests.test_moldy_sent_requests import talk as talk
@@ -77,6 +78,8 @@ def _memo(request: Request) -> str | None:
         for at, message in enumerate(messages)
         if message["role"] == "user" and message["content"][0]["type"] == "text"
     )
+    placed = ("<recalled_memories", "## 재생성 요청")
+    assert not messages[asked]["content"][-1]["text"].startswith(placed)
     pair = messages[asked + 1 : asked + 3]
     if not pair or pair[0]["content"][0].get("name") != "read_file":
         return None
@@ -243,6 +246,72 @@ async def test_a_helper_does_not_get_it(chat: ClaudeChat, write: Write) -> None:
 
     told = [_memo(request) for request in chat.requests]
     assert told == [MEMO, None, None, MEMO]
+
+
+@on_both_paths
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_a_company_that_keeps_no_originals(
+    chat: ClaudeChat, write: Write, action: DetectionAction, prepared: bool
+) -> None:
+    if prepared:
+        await _use_prepared_runs(chat)
+    async with TestSession() as db:
+        rules = ConversationGateConfig(
+            web_mode="enforce", prohibit_original=True, on_detection=action
+        )
+        await _publish_policy(db, rules)
+    number = "010-1234-5678" if action == "redact" else ""
+    await write(chat, f"{MEMO} {number}")
+    for question in (SALES, COST):
+        assert (await chat.ask(question)).status == "completed"
+
+    _changed_from(chat)
+    told = f"{MEMO} [전화번호]" if number else MEMO
+    assert [_memo(request) for request in chat.requests] == [told] * 4
+    saved = str(await chat.stored())
+    assert MEMO not in saved and "sharedmem" not in saved
+    assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
+
+
+@on_both_paths
+async def test_an_answer_written_again_and_an_edited_question_keep_it(
+    chat: ClaudeChat, write: Write, prepared: bool
+) -> None:
+    if prepared:
+        await _use_prepared_runs(chat)
+    await write(chat, MEMO)
+    await chat.ask(SALES)
+    await chat.regenerate(SALES)
+    await chat.ask(COST)
+    await chat.regenerate(COST)
+    await chat.edit(COST, RATE)
+    await chat.edit(SALES, "처음부터 다시 정리해 줘")
+
+    assert [_memo(request) for request in chat.requests] == [MEMO] * len(chat.requests)
+    assert all(str(request).count(MEMO) == 1 for request in chat.requests)
+    assert not misfit_thinking(chat.requests)
+    assert "sharedmem" not in str(await chat.stored())
+    assert {run.llm_path == "lease" for run in await chat.runs()} == {prepared}
+
+
+@pytest.mark.parametrize("protected", [False, True], ids=["open", "protected"])
+async def test_a_prepared_run_that_waited_for_approval_goes_on(
+    chat: ClaudeChat, write: Write, protected: bool
+) -> None:
+    await _use_prepared_runs(chat)
+    if protected:
+        await chat.protect("redact")
+    await write(chat, MEMO)
+    await chat.ask_before("current_datetime")
+    assert (await chat.ask(SALES)).status == "interrupted"
+    assert (await chat.resume({"type": "approve"})).status == "completed"
+    chat.wire.script = [[THINKING, tool_use("current_datetime", {}, "toolu_second")]]
+    assert (await chat.ask(COST)).status == "interrupted"
+    assert (await chat.resume({"type": "reject", "message": "안 됩니다"})).status == "completed"
+
+    _changed_from(chat)
+    assert [_memo(request) for request in chat.requests] == [MEMO] * 4
+    assert {run.llm_path for run in await chat.runs()} == {"lease"}
 
 
 @pytest.mark.parametrize("started", ["now", "before"], ids=["same-release", "older-release"])
