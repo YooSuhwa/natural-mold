@@ -11,14 +11,19 @@ from langchain.agents.middleware import ModelRequest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 
+from app.agent_runtime.claude_cache_marks import asked_once
 from app.agent_runtime.gateway_cost import GatewayChatOpenAI
 from app.agent_runtime.lease_owned_model_client import LeaseChatOpenAI
 from app.agent_runtime.model_provider_registry import ClaudeChatAnthropic, RoutedChatOpenAI
 from app.agent_runtime.runtime.instructions import CHAT_HEADING, COMMON
 from app.agent_runtime.runtime.prompt_layers import with_cache_marks
 from app.agent_runtime.runtime.repeated_steps import NOTICE_NAME
+from app.agent_runtime.structured_output import OUTPUT_TOOL
 from app.schemas.conversation_gate import DetectionAction
+from app.workflows import ai_edit, node_steps
+from app.workflows.definition import WorkflowDefinition, empty_definition
 from tests.anthropic_wire import THINKING, text, tool_use
+from tests.authz.unit_scope_fixture import unit_context
 from tests.claude_chat import ClaudeChat
 from tests.claude_requests import (
     Request,
@@ -27,6 +32,7 @@ from tests.claude_requests import (
     rewritten,
     uncached_ends,
 )
+from tests.conftest import TEST_USER_ID
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_moldy_sent_requests import QUESTION, Talk
@@ -34,6 +40,9 @@ from tests.test_moldy_sent_requests import talk as talk
 from tests.test_moldy_sessions import configured as configured
 from tests.test_request_prefix_chats import COST, SALES, _use_prepared_runs
 from tests.test_request_prefix_chats import chat as chat
+from tests.test_tool_choice import GATEWAY, SUMMARY, Strict
+from tests.test_tool_choice import QUESTION as QUESTION_BACK
+from tests.test_tool_choice import system_model as system_model
 
 SHARED = f"보고서를 돕습니다.\n\n{COMMON}"
 OWN = f"{CHAT_HEADING}\n- 시간대: Asia/Seoul"
@@ -193,6 +202,38 @@ def test_other_models_and_short_helper_calls_get_no_mark(
 @pytest.mark.parametrize("kind", CLIENTS)
 def test_a_run_without_tools_still_marks_its_rules_and_its_end(kind: type) -> None:
     assert marked(sent(kind, CHAT[:2], tools=[])) == [("system", SHARED), ("user", "첫 질문")]
+
+
+@pytest.mark.parametrize("kind", CLIENTS[1:])
+def test_a_request_that_is_asked_once_marks_only_its_tools_and_rules(kind: type) -> None:
+    with asked_once():
+        request = sent(kind, CHAT)
+
+    assert marked(request) == [("tool", "write_file"), ("system", SHARED)]
+    assert [one["content"] for one in request["messages"][1:]] == ["첫 질문", None, "보고서 내용"]
+    assert marked(sent(kind, CHAT))[2:] == [("user", "첫 질문"), ("user", "보고서 내용")]
+
+
+@pytest.mark.parametrize("step", ["model node", "ai edit"])
+async def test_a_workflow_marks_only_what_its_next_call_sends_again(
+    monkeypatch: pytest.MonkeyPatch, system_model: Any, step: str
+) -> None:
+    system_model("openai_compatible", GATEWAY)
+    name = OUTPUT_TOOL if step == "model node" else ai_edit.TOOL_NAME
+    answer = {"summary": "환불 요청"} if step == "model node" else QUESTION_BACK
+    server = Strict(text("먼저 글로 답합니다."), tool_use(name, answer))
+    with server.serve(monkeypatch, "openai_compatible"):
+        if step == "model node":
+            ask, _ = await node_steps.system_model(unit_context(TEST_USER_ID))
+            await node_steps.ask(ask, "Answer.", "요약해 주세요.", SUMMARY)
+        else:
+            edit, _ = await ai_edit.system_edit_model(unit_context(TEST_USER_ID))
+            draft = WorkflowDefinition.model_validate(empty_definition())
+            await ai_edit.propose(draft, [], "고쳐 주세요.", [("user", "안녕")], model=edit)
+
+    first, again = server.bodies
+    assert [kind for kind, _ in marked(first)] == ["tool", "system"]
+    assert marked(again) == marked(first) and again["messages"][:2] == first["messages"][:2]
 
 
 def _in_place(requests: list[Request]) -> None:

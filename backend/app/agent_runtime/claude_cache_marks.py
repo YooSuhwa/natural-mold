@@ -11,7 +11,9 @@ read one from a tool, and LiteLLM reads a tool's mark beside ``function``, not i
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Final
 
 from app.agent_runtime.runtime.instructions import split_layers
@@ -19,6 +21,18 @@ from app.agent_runtime.runtime.instructions import split_layers
 MARK: Final = {"cache_control": {"type": "ephemeral"}}
 NOTICE_NAME: Final = "moldy_repeated_steps"
 """The one text that ends a request and is not in the next one, so a mark on it is wasted."""
+_ASKED_ONCE: ContextVar[bool] = ContextVar("claude_asked_once", default=False)
+
+
+@contextmanager
+def asked_once() -> Iterator[None]:
+    """No request goes on from the messages of this one. Its tools and rules keep their marks,
+    because the next call of the same kind sends them again."""
+    previous = _ASKED_ONCE.set(True)
+    try:
+        yield
+    finally:
+        _ASKED_ONCE.reset(previous)
 
 
 def text_blocks(content: Any) -> list[Any]:
@@ -86,7 +100,7 @@ def marked_request(payload: dict[str, Any]) -> dict[str, Any]:
     tools = payload.get("tools")
     if not layers or not (tools or len(layers) > 1):
         return payload
-    turns = [_told(message) for message in rest]
+    turns = [] if _ASKED_ONCE.get() else [_told(message) for message in rest]
     sent = {at: blocks for at, blocks in enumerate(turns) if blocks} | marked_ends(turns, {"text"})
     marked = {
         **payload,
@@ -138,6 +152,7 @@ __all__ = [
     "MARK",
     "NOTICE_NAME",
     "ClaudeCacheMarks",
+    "asked_once",
     "marked_ends",
     "marked_request",
     "system_layers",
