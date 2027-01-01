@@ -48,7 +48,7 @@ async def _checkpoint_interrupts(
 ) -> list[ThreadInterrupt]:
     config = {"configurable": {"thread_id": str(conversation.id)}}
     saver = await conversation_checkpointer(
-        str(conversation.id), context, db=db, saver=deferred_saver
+        str(conversation.id), context, db=db, saver=deferred_saver, goes_on=True
     )
     return [
         {"id": p["interrupt_id"], "value": p["payload"], "ns": p["namespace"]}

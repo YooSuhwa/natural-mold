@@ -37,6 +37,7 @@ from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.guardrails.history import RefusedTurnInputs, watch_refused_input
+from app.models.conversation_run import ConversationRun
 from app.observability.conversation_privacy import (
     conversation_trace_scope,
     protect_chat_observability,
@@ -80,6 +81,7 @@ from app.services.run_feature_settings import PROMPT_CACHE, configure_run_steeri
 from app.services.stream_attempt_owner import stream_attempt_owner
 from app.services.tool_connection_wait_open import record_checkpoint_wait
 from app.services.tool_request_plan import UNPLANNED
+from app.team.withdrawn import leave_out
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -109,6 +111,21 @@ async def _settle_personal_conversation(
         except Exception:
             logger.error("goal decision pending recovery run_id=%s", run_id, exc_info=not protected)
     await reply_after_run(run_id, cfg.org_context)
+
+
+async def _enter_fence(
+    scopes: contextlib.ExitStack, fence: RunFence, run: ConversationRun, *, again: bool
+) -> RunFence:
+    """Act as the owner of ``run`` from here on, with what it leaves out settled first."""
+    scopes.enter_context(run_fence_scope(fence))
+    fence = await leave_out(fence, run, again=again)
+    scopes.enter_context(run_fence_scope(fence))
+    if fence.main_tool_owner is not None or fence.main_view is not None:
+        from app.agent_runtime.moldy_platform import main_tools_scope
+        from app.services.moldy_platform import read
+
+        scopes.enter_context(main_tools_scope(fence, read))
+    return fence
 
 
 async def _run_conversation(
@@ -206,13 +223,9 @@ async def _run_conversation(
             fence = fence_for_run(run)
             if fence.contract_version is not None or fence.main_view is not None:
                 fence = fence.with_config(cfg)
-            owner_context.enter_context(run_fence_scope(fence))
-            if fence.main_tool_owner is not None or fence.main_view is not None:
-                from app.agent_runtime.moldy_platform import main_tools_scope
-                from app.services.moldy_platform import read
-
-                owner_context.enter_context(main_tools_scope(fence, read))
             ctx.broker.owner_generation = fence.generation
+            finalize_needed = True
+            fence = await _enter_fence(owner_context, fence, run, again=recovery_fence is not None)
             registry.bind_fence(fence)
         if run is None:
             logger.warning("conversation run vanished before worker start run_id=%s", run_id)

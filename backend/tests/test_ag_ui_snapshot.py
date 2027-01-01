@@ -111,12 +111,9 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Case:
         api, "collect_conversation_secret_values", AsyncMock(return_value={"CANARY-SUPER-SECRET"})
     )
     monkeypatch.setattr(api, "snapshot_runs", AsyncMock(return_value=runs))
-    from app.services.returned_turns import ReturnedTurns
+    from app.services.returned_turns import ShownTurns
 
-    monkeypatch.setattr(
-        "app.services.returned_turns.returned_turns",
-        AsyncMock(return_value=ReturnedTurns(set(), set(), set())),
-    )
+    monkeypatch.setattr(api, "shown_turns", AsyncMock(return_value=ShownTurns(set(), set(), set())))
     monkeypatch.setattr(api, "replay_snapshot_run", AsyncMock(return_value=replay))
     monkeypatch.setattr(api, "read_proven_interrupts", pending)
     monkeypatch.setattr(api, "snapshot_waits", AsyncMock(return_value=[]))

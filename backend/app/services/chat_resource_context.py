@@ -175,7 +175,11 @@ class ChatResourceContextResolver:
                 conversation = await owned_conversation(self._db, self._scope, reference.id)
                 if reference.message_id is not None:
                     return await freeze_message_quote(
-                        conversation, reference, db=self._db, context=self._scope.context
+                        conversation,
+                        reference,
+                        db=self._db,
+                        context=self._scope.context,
+                        here=conversation.id == self._scope.conversation_id,
                     )
                 transcript = await _conversation_transcript(
                     conversation, db=self._db, context=self._scope.context

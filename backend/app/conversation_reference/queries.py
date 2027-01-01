@@ -21,6 +21,7 @@ from app.authz.private_actor import require_private_actor
 from app.authz.run_agent_loader import run_agent_scope_predicate
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.exceptions import AppError
 from app.feature_settings import CHAT_PAST_CONVERSATIONS, effective_setting
 from app.guardrails.conversation_copies import protected_conversations
@@ -115,6 +116,18 @@ def _in_reach(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
 
 
 def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
+    return (
+        *_in_reach(scope),
+        *(
+            (ConversationArtifact.id.in_(scope.pinned_files),)
+            if scope.pinned_files is not None
+            else ()
+        ),
+        *_ready_files(scope),
+    )
+
+
+def _ready_files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
     version = (
         select(ArtifactVersion.id)
         .where(
@@ -127,12 +140,6 @@ def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
         .exists()
     )
     return (
-        *_in_reach(scope),
-        *(
-            (ConversationArtifact.id.in_(scope.pinned_files),)
-            if scope.pinned_files is not None
-            else ()
-        ),
         Conversation.id.not_in(protected_conversations(scope.context.tenant_id)),
         ConversationArtifact.conversation_id == Conversation.id,
         ConversationArtifact.status == "ready",
@@ -198,7 +205,9 @@ async def _require_on(db: AsyncSession, scope: ReferenceScope) -> None:
             raise ReferenceUnavailable
         with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY"):
             await require_agent_run(scope.context, scope.agent_id)
-    except AppError:
+    except AppError as exc:
+        if exc.status >= 500:
+            raise GateRejected(GateReason.STALE_POLICY) from exc
         raise ReferenceUnavailable from None
     if (await effective_setting(db, CHAT_PAST_CONVERSATIONS, scope.context)).value is not True:
         raise ReferenceUnavailable

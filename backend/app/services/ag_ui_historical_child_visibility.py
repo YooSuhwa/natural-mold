@@ -174,7 +174,9 @@ async def historical_child_visibility(
             return _HIDDEN
         selection = conversation.active_branch_checkpoint_id
         try:
-            saver = await loaded_conversation_checkpointer(conversation, context, db=db)
+            saver = await loaded_conversation_checkpointer(
+                conversation, context, db=db, goes_on=True
+            )
             original = await _original_checkpoint(
                 saver, conversation, context, run.id, successors[0], non_delegating
             )

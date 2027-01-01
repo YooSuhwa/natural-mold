@@ -111,7 +111,7 @@ async def switch_branch(
     from app.services.thread_branch_service import checkpoint_exists
 
     if not await checkpoint_exists(
-        await conversation_checkpointer(str(conversation_id), context, db=db),
+        await conversation_checkpointer(str(conversation_id), context, db=db, goes_on=True),
         str(conversation_id),
         data.checkpoint_id,
     ):

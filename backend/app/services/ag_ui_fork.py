@@ -46,6 +46,8 @@ from app.services.chat_resource_context_integration import (
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_continuation_gate import protected_fork_producers
+from app.team.context import can_read_thread
+from app.team.withdrawn import marks
 
 
 def _input_kwargs(message: dict[str, JsonValue]) -> dict[str, bool]:
@@ -116,7 +118,7 @@ async def accept_fork(
     if operation == "regenerate" and (attachment_ids or "resource_context" in input_payload):
         raise HTTPException(status_code=422, detail="Regeneration accepts no new input")
     await authorize_start_attachments(db, context, conversation.id, attachment_ids)
-    saver = await conversation_checkpointer(str(conversation.id), context, db=db)
+    saver = await conversation_checkpointer(str(conversation.id), context, db=db, goes_on=True)
     origin = ForkOrigin() if main else None
     head, _ = await load_fork_checkpoint(
         saver,
@@ -289,7 +291,7 @@ async def prepare_fork_delivery(
         append.append(
             HumanMessage(content=content, id=mid, additional_kwargs=_input_kwargs(message))
         )
-    saver = await conversation_checkpointer(str(conversation.id), context, db=db)
+    saver = await conversation_checkpointer(str(conversation.id), context, db=db, goes_on=True)
     choice = (run.metadata_json or {}).get("moldy_fork_input")
     origin = ForkOrigin() if choice else None
     head, history = await load_fork_checkpoint(
@@ -318,17 +320,19 @@ async def prepare_fork_delivery(
             or choice != (run.metadata_json or {}).get("moldy_selection_input")
         ):
             raise stale_context()
-    previous_answer = (
-        await regeneration_reference(
-            saver,
-            thread_id=str(conversation.id),
-            tenant_id=context.tenant_id,
-            verified_head=head,
-            history=history,
-        )
-        if operation == "regenerate"
-        else None
-    )
+    previous_answer = None
+    if operation == "regenerate":
+        withdrawn = await marks(db, context, conversation.id)
+        items = frozenset(uuid.UUID(item) for mark in withdrawn for item in mark.items)
+        if await can_read_thread(db, context, conversation.id, without=items):
+            previous_answer = await regeneration_reference(
+                saver,
+                thread_id=str(conversation.id),
+                tenant_id=context.tenant_id,
+                verified_head=head,
+                history=history,
+                withdrawn=withdrawn,
+            )
     policy = admission_policy_for_run(run.metadata_json, context.tenant_id)
     if policy is not None:
         from app.conversation_gate.history_ids import saved_history_scope

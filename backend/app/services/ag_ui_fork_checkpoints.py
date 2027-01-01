@@ -15,6 +15,7 @@ from langgraph.graph.message import _messages_delta_reducer
 
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.services.thread_branch_service import without_trailing_assistant_messages
+from app.team.withdrawn import Marks, left_out
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 type ForkOperation = Literal["edit", "regenerate"]
@@ -215,18 +216,43 @@ async def regeneration_reference(
     tenant_id: UUID,
     verified_head: str,
     history: list[BaseMessage],
+    withdrawn: Marks,
 ) -> AIMessage | None:
-    """Find the previous answer for this fork inside the already-verified selected branch."""
+    """Find the previous answer for this fork inside the already-verified selected branch.
+
+    One that may rest on what the chat leaves out is not told."""
     messages = await _load_checkpoint_messages(saver, thread_id, tenant_id, verified_head)
     if messages[: len(history)] != history:
         return None
+    closed, unclosed = left_out(messages, withdrawn)
     answer = None
-    for message in messages[len(history) :]:
+    for at, message in enumerate(messages[len(history) :], start=len(history)):
         if isinstance(message, HumanMessage):
             break
         if isinstance(message, AIMessage) and message.content and not message.tool_calls:
-            answer = message
+            tainted = any(at in stretch for stretch in closed) or any(at >= n for n in unclosed)
+            answer = None if tainted else message
     return answer
+
+
+async def rests_on_left_out(
+    saver: Any,
+    *,
+    thread_id: str,
+    tenant_id: UUID,
+    checkpoint_id: str,
+    answer_id: str,
+    withdrawn: Marks,
+) -> bool:
+    """Whether the answer that a checkpoint keeps under ``answer_id`` may rest on what the chat
+    leaves out. One that is not there any more may."""
+    try:
+        messages = await _load_checkpoint_messages(saver, thread_id, tenant_id, checkpoint_id)
+    except HTTPException:
+        return True
+    at = next((n for n, message in enumerate(messages) if message.id == answer_id), 0)
+    closed, unclosed = left_out(messages, withdrawn)
+    return any(at in stretch for stretch in closed) or any(at >= start for start in unclosed)
 
 
 async def saved_answer(

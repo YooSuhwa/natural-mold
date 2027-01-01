@@ -17,6 +17,8 @@ from app.error_codes import resume_not_found
 from app.models.independent_chat_job import IndependentChatJob
 from app.schemas.independent_chat_job import IndependentJobProgressOut
 from app.services.independent_job_runs import describe_job
+from app.services.returned_turns import may_hide, shown_turns
+from app.team.withdrawn import tainted_work
 
 LATEST_STEPS = 5
 
@@ -27,15 +29,24 @@ async def job_progress(
     """The parent conversation's task, read as its list reads it; anything else is 404."""
     if job_id not in await readable_job_conversations(db, context, job_ids=[job_id]):
         raise resume_not_found()
-    job = await db.scalar(
-        select(IndependentChatJob).where(
-            private_scope_predicate(IndependentChatJob, context),
-            IndependentChatJob.id == job_id,
-            IndependentChatJob.parent_conversation_id == conversation_id,
+    row = (
+        await db.execute(
+            select(IndependentChatJob, may_hide(conversation_id)).where(
+                private_scope_predicate(IndependentChatJob, context),
+                IndependentChatJob.id == job_id,
+                IndependentChatJob.parent_conversation_id == conversation_id,
+            )
         )
-    )
-    view = await describe_job(db, job, context) if job is not None else None
-    if job is None or view is None:
+    ).one_or_none()
+    if row is None:
+        raise resume_not_found()
+    job, in_team = row
+    if in_team:
+        turns = await shown_turns(db, context, conversation_id)
+        if job.parent_run_id in turns.denied or job.id in await tainted_work(db, turns.unshown):
+            raise resume_not_found()
+    view = await describe_job(db, job, context)
+    if view is None:
         raise resume_not_found()
     saver = await conversation_checkpointer(str(job.child_conversation_id), context, db=db)
     saved = await run_checkpoint(

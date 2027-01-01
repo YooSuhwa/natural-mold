@@ -1,4 +1,5 @@
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -41,8 +42,9 @@ def owner(ctx: OrgContext) -> dict[str, UUID]:
     return {"tenant_id": ctx.tenant_id, "org_id": ctx.org_id, "user_id": ctx.user_id}
 
 
-def deny() -> ContractError:
-    return ContractError("team_unavailable")
+def deny(*, held: bool = False) -> ContractError:
+    """``held``: whether it is allowed cannot be told now."""
+    return ContractError("team_unavailable", retryable=held)
 
 
 async def clock(db: AsyncSession) -> datetime:
@@ -304,8 +306,11 @@ async def resolve(
     accepted: bool = False,
     posted_reply: bool = False,
     owner_decision: bool = False,
+    without: Collection[UUID] = (),
 ) -> Bound:
-    """``publish`` proves what was already read, so the chat may have gone on in another branch."""
+    """``publish`` proves what was already read, so the chat may have gone on in another branch.
+
+    ``without``: what the reader leaves out (``withdrawn``)."""
     ctx = pins.context
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     task = await db.scalar(
@@ -325,16 +330,11 @@ async def resolve(
         not actor.run_id
         or not actor.actor_agent_id
         or (task.mode != "independent" and actor.request_id != team.request_id)
-        or not (
-            await check_access(
-                db,
-                actor.participant_id,
-                "publish" if passive else action,
-                pins,
-            )
-        ).allowed
     ):
         raise deny()
+    access = await check_access(db, actor.participant_id, "publish" if passive else action, pins)
+    if not access.allowed:
+        raise deny(held=access.code == "held")
     run = await db.get_one(ConversationRun, actor.run_id, populate_existing=True)
     conv = await db.get_one(Conversation, task.conversation_id, populate_existing=True)
     if (
@@ -348,7 +348,9 @@ async def resolve(
         raise deny()
     from app.team.sources import authorized
 
-    if not await authorized(db, ctx, task.conversation_id, private=True, inputs=True):
+    if not await authorized(
+        db, ctx, task.conversation_id, private=True, inputs=True, without=without
+    ):
         raise deny()
     if task.mode == "delegated":
         await authorize_child(db, ctx, run, actor)

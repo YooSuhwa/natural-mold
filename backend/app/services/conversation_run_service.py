@@ -74,6 +74,7 @@ from app.services.conversation_runtime_policy import (
     ensure_conversation_runtime_policy,
     require_parent_snapshot_match,
 )
+from app.services.returned_turns import UNSHOWN_WAIT
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,12 @@ def _resume_exists(readable_run_ids: set[uuid.UUID] | None) -> Exists:
 
 
 def unresolved_interrupt(readable_run_ids: set[uuid.UUID] | None) -> ColumnElement[bool]:
-    return (ConversationRun.status == "interrupted") & ~_resume_exists(readable_run_ids)
+    """``end_unshown_wait`` leaves its error on a run that waits for nobody any more."""
+    return (
+        (ConversationRun.status == "interrupted")
+        & ConversationRun.error_code.is_distinct_from(UNSHOWN_WAIT)
+        & ~_resume_exists(readable_run_ids)
+    )
 
 
 async def _latest_interrupted_run(

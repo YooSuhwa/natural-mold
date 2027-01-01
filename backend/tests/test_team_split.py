@@ -215,6 +215,7 @@ async def test_split_returns_once(
         from app.agent_runtime.conversation_checkpointer import loaded_conversation_checkpointer
         from app.models.conversation import Conversation
         from app.services.conversation_pinned_summary_service import (
+            InvalidPinnedSummarySourceError,
             PinSummaryTarget,
             SummarySource,
             get_summary,
@@ -247,29 +248,27 @@ async def test_split_returns_once(
         await save_policy(db, ctx, agent, TeamPolicy(revision=1, team_parent=False, team_peer=True))
         await db.commit()
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            assert (await client.get(path)).status_code == 404
+            assert (await client.get(path)).json() == {"summary": None}
             denied = await client.put(path, json={"message_id": selected})
-            assert denied.status_code == 404 and source.text not in denied.text
+            assert denied.status_code == 422 and source.text not in denied.text
         await db.commit()
         with pytest.raises(ExecutionPermissionChanged):
             await require_current_context(db, fence)
         with pytest.raises(AppError):
             await require_conversation_thread(db, str(fence.conversation_id), ctx)
         assert not await recovery_results(db, fence)
-        with pytest.raises(AppError):
-            await get_summary(db, row.id, ctx)
-        with pytest.raises(AppError):
+        assert await get_summary(db, row.id, ctx) is None
+        with pytest.raises(InvalidPinnedSummarySourceError):
             await pin_summary(db, target)
         with pytest.raises(AppError):
             await loaded_conversation_checkpointer(row, ctx, db=None, saver=lambda: object())
         from app.services.ag_ui_snapshot import load_ag_ui_snapshot
         from app.services.conversation_history_content import read_purged_history_content
 
-        with pytest.raises(AppError) as snapshot_error:
-            await load_ag_ui_snapshot(db, row, ctx)
+        assert source.text not in str(await load_ag_ui_snapshot(db, row, ctx))
         with pytest.raises(AppError) as history_error:
             await read_purged_history_content(db, row)
-        assert snapshot_error.value.status == history_error.value.status == 404
+        assert history_error.value.status == 404
     finally:
         await registry.terminalize(seed.run_id)
 
@@ -398,7 +397,7 @@ async def required_roundtrip(
 
         restore = live.restore_inputs
 
-        async def check_revocation(db, ctx, team, receiver, history):
+        async def check_revocation(db, ctx, team, receiver, history, without=frozenset()):
             if completed == ["verify"] and child_scope.get():
                 consumer = asyncio.current_task()
 
@@ -414,10 +413,10 @@ async def required_roundtrip(
                 with monkeypatch.context() as patch:
                     patch.setattr(access, "settings", RevokedForConsumer())
                     with pytest.raises(ContractError):
-                        await restore(db, ctx, team, receiver, history)
+                        await restore(db, ctx, team, receiver, history, without)
                     assert not any(history.values())
                 completed.append("denied")
-            await restore(db, ctx, team, receiver, history)
+            await restore(db, ctx, team, receiver, history, without)
 
         monkeypatch.setattr(live, "restore_inputs", check_revocation)
     completed = []

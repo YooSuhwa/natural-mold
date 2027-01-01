@@ -31,6 +31,7 @@ from app.services.ag_ui_read_pending import (
 from app.services.ag_ui_spawn_parent import spawned_parent_public_id
 from app.services.ag_ui_tool_continuations import ContinuationCache, read_tool_continuations
 from app.services.ag_ui_widget_access import readable_widget_bindings
+from app.services.returned_turns import TeamCheck
 
 
 def snapshot_required() -> ConflictError:
@@ -160,8 +161,9 @@ async def resolve_read_target(
     artifacts: frozenset[tuple[str, str]] = frozenset()
     widget_bindings: frozenset[tuple[str, str]] = frozenset()
     if physical_id is not None:
+        team = continuation_cache.team if continuation_cache is not None else TeamCheck()
         run = await require_read_run(
-            db, conversation=conversation, context=context, run_id=physical_id
+            db, conversation=conversation, context=context, run_id=physical_id, team=team
         )
         visibility = await load_child_visibility(db, conversation, context, physical_id)
         if visibility.allow_legacy_details and run.status == "interrupted":
@@ -188,7 +190,7 @@ async def resolve_read_target(
             parent_id = await spawned_parent_public_id(db, conversation, context, run)
             if parent_id is None:
                 await require_read_run(
-                    db, conversation=conversation, context=context, run_id=run.id
+                    db, conversation=conversation, context=context, run_id=run.id, team=team
                 )
         if run.source == "resume":
             tool_continuations = await read_tool_continuations(

@@ -28,7 +28,7 @@ async def conversation_has_message(
     from app.services.thread_branch_service import build_message_tree
 
     tree = await build_message_tree(
-        await conversation_checkpointer(str(conversation.id), context, db=db),
+        await conversation_checkpointer(str(conversation.id), context, db=db, goes_on=True),
         str(conversation.id),
         active_checkpoint_id=conversation.active_branch_checkpoint_id,
     )
@@ -37,3 +37,16 @@ async def conversation_has_message(
         if message_id == raw or message_id == str(parse_msg_id(raw, conversation.id, idx)):
             return True
     return False
+
+
+async def shown_messages(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> frozenset[str]:
+    """The public ids of what the screen still shows of a chat that may not be read as a whole
+    (``returned_turns.shown_turns``)."""
+    from app.services.ag_ui_snapshot import load_ag_ui_snapshot
+
+    snapshot = await load_ag_ui_snapshot(db, conversation, context)
+    return frozenset(
+        str(parse_msg_id(message.id, conversation.id, 0)) for message in snapshot.messages
+    )
