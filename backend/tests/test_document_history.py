@@ -173,6 +173,59 @@ async def test_another_page_of_a_file_that_was_sent_in_part_is_answered(tmp_path
     assert await chat.send() == [] and chat.held
 
 
+async def test_a_page_of_an_attached_file_does_not_stand_for_the_whole_file(tmp_path):
+    pages = ("ONE " + "word " * 700, "TWO " + "word " * 700, "THREE " + "word " * 700 + "THE-END")
+    pdf = _pinned(tmp_path, "a.pdf", "application/pdf", _pdf(*pages))
+    chat = Chat(pdf)
+    chat.ask("1쪽만 알려 줘", _ref(pdf, "pdf") | {"document_kind": "file"})
+    await chat.send()
+    sent: list[str] = []
+    for question, refs in (
+        ("고마워", []),
+        ("2쪽만 알려 줘", [_ref(pdf, "pdf")]),
+        ("전체를 요약해 줘", [_ref(pdf, "pdf")]),
+    ):
+        chat.messages.append(AIMessage("답"))
+        chat.ask(question, *refs)
+        now = await chat.send()
+        assert not chat.held and now[: len(sent)] == sent
+        assert ("THE-END" in now[-1]) is question.startswith("전체")
+        sent = now
+
+
+async def test_a_copy_of_a_file_that_was_cut_is_held_as_well(tmp_path):
+    pages = [f"PAGE-{number} " + "word " * 2_000 for number in range(1, 5)]
+    first = _pinned(tmp_path, "a.pdf", "application/pdf", _pdf(*pages))
+    copy = replace(first, id=str(uuid4()))
+    chat = Chat(first, copy)
+    for file in (first, copy):
+        chat.ask("전체를 요약해 줘", _ref(file, "pdf"))
+        assert await chat.send(window=32_000) == [] and "일부만" in chat.held[0]
+        chat.messages.append(AIMessage("보류"))
+    chat.ask("2쪽만 알려 줘", _ref(copy, "pdf"))
+    assert "PAGE-2" in (await chat.send(window=32_000))[-1] and not chat.held
+
+
+@pytest.mark.parametrize("window", [16_000, 32_000, 64_000])
+@pytest.mark.parametrize("count", [1, 2])
+async def test_a_page_is_answered_after_the_files_did_not_fit(tmp_path, window, count):
+    words = window * 9 // 10 // 5 // count
+    pages = [f"PAGE-{number} " + "word " * (words // 4) + f"END-{number}" for number in range(1, 6)]
+    files = [
+        _pinned(tmp_path, f"{n}.pdf", "application/pdf", _pdf(f"FILE-{n}", *pages))
+        for n in range(count)
+    ]
+    chat = Chat(*files)
+    chat.ask("전체를 요약해 줘", *[_ref(file, "pdf") for file in files])
+    assert await chat.send(window=window) == [] and "필요한 쪽을 지정" in chat.held[0]
+    for page in (3, 4):
+        chat.messages.append(AIMessage("답"))
+        chat.ask(f"{page}쪽만 알려 줘", _ref(files[0], "pdf"))
+        now = await chat.send(window=window)
+        assert not chat.held and f"END-{page - 1}" in now[-1]
+        assert await chat.send(again=True) == now
+
+
 @pytest.mark.parametrize("form", ["pdf", "text"])
 async def test_a_file_that_is_attached_after_it_was_only_named_is_sent_whole(tmp_path, form):
     if form == "pdf":

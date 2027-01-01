@@ -470,6 +470,7 @@ class Sent:
     ref: Mapping[str, Any]
     text: str
     whole: bool = False
+    in_full: bool = False
     complete: bool = False
     left_out: bool = False
     pages: set[int] = field(default_factory=set)
@@ -861,7 +862,8 @@ class DocumentTools:
 
         Files that no longer fit together leave whole and for good, the oldest first. The
         shortage counts in tenths of the window, so the next calls have room. Only what the last
-        question with files brought is cut to the room that is left. Its image descriptions stay
+        question with files brought is cut to the room that is left, unless a page that is asked
+        for later needs it. Its image descriptions stay
         once they were answered, until less than a tenth is left for its files. ``described`` has
         what stands for each image description once it leaves.
         """
@@ -910,14 +912,16 @@ class DocumentTools:
             index, key = place
             self.left[_place(request.messages[index], index, key)] = [whole, size]
 
+        def too_old(units: list[Unit], over: int) -> frozenset[tuple[int, str]]:
+            need = -(-over // step) * step if step else over
+            return _oldest(units, need, newest, answered)
+
         gone = frozenset(place for place, size in kept.items() if not size)
         state = await walk(None if limit is None else sys.maxsize, gone, {})
         newest = questions[-1] if questions else 0
         answered = max((i for i, m in enumerate(request.messages) if m.type == "ai"), default=-1)
         while limit is not None and (over := sum(unit.cost for unit in state.units) - limit) > 0:
-            leaving = _oldest(
-                state.units, -(-over // step) * step if step else over, newest, answered
-            )
+            leaving = too_old(state.units, over)
             if not leaving:
                 sizes = {unit.place: unit.cost for unit in state.units if unit.kind == "file"}
                 every = {unit.place: unit.cost for unit in state.units if unit.kind == "described"}
@@ -945,8 +949,12 @@ class DocumentTools:
                     if unit.place[0] > came and unit.place not in shared
                 )
                 shares |= _fair_shares(sizes, _reserved(room, since, step))
-                state = await walk(limit - sum(shares.values()), gone, shares)
-                break
+                units = (await walk(sys.maxsize, gone, shares)).units
+                if any(unit.kind == "file" and unit.place not in shares for unit in units):
+                    leaving = too_old(units, sum(unit.cost for unit in units) - limit)
+                if not leaving:
+                    state = await walk(limit - sum(shares.values()), gone, shares)
+                    break
             gone |= leaving
             for place in leaving:
                 leave(place)
@@ -1028,7 +1036,7 @@ class DocumentTools:
             identity = (file.digest or key, file.mime_type)
             sent = state.sent.get(identity)
             asked = page if file.mime_type == "application/pdf" else None
-            fuller = sent is not None and _in_full(ref) and not _in_full(sent.ref)
+            fuller = sent is not None and _in_full(ref) and not sent.in_full
             if sent and (asked in sent.pages or (sent.whole and (sent.complete or not fuller))):
                 text = _same(self.alias(key), sent.alias)
             else:
@@ -1116,8 +1124,9 @@ class DocumentTools:
             sent.left_out = True
             state.omit(key, "budget", page)
             return state.left_out(alias)
-        sent.whole = sent.whole or not page
         in_full = _in_full(ref)
+        sent.whole = sent.whole or not page
+        sent.in_full = sent.in_full or (in_full and not page)
         if in_full:
             whole = text[:MAX_TEXT_CHARS] if page else text
             allocation = len(whole[: state.shares.get(place, state.headroom)].encode())

@@ -793,20 +793,20 @@ class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
                 unavailable.add(key)
             if ref.get("approved_block") and ref["approved_block"] != digest:
                 unavailable.add(key)
-        over_limit = set()
+        over_limit = {
+            key
+            for key, ref in active.items()
+            if ref["form"] == "pdf"
+            and key not in issues
+            and (file := self._files.get(key))
+            and (file.digest or key) in self._documents.cut
+            and (file.digest or key, file.mime_type, target_page) not in complete_pages
+        }
+        unavailable |= over_limit
+        for key in over_limit:
+            choices.pop(key, None)
         for item in evidence:
             key = item["ref"]["id"]
-            if (
-                key in active
-                and active[key]["form"] == "pdf"
-                and key not in issues
-                and (file := self._files.get(key))
-                and (file.digest or key) in self._documents.cut
-                and (file.digest or key, file.mime_type, target_page) not in complete_pages
-            ):
-                over_limit.add(key)
-                unavailable.add(key)
-                choices.pop(key, None)
             if key in issues and not item.get("page") and not item.get("omitted_reason"):
                 item["partial"] = True
             if (
