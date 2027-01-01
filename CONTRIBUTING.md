@@ -24,7 +24,7 @@ cd frontend && bun install && bun run dev
 ## 브랜치 / 커밋 규칙
 
 - main 직접 커밋 금지 — 기능은 `feature/{이름}`, 버그는 `fix/{이슈}`, 청소는 `chore/{대상}` 브랜치에서 작업 후 PR 머지
-- 커밋 제목은 영문 명령형으로 쓴다. 형식은 [커밋 훅](.husky/commit-msg)에서 검사한다.
+- 커밋 메시지와 PR은 영어로 쓴다. 형식은 [AGENTS.md의 커밋과 PR](AGENTS.md#커밋과-pr)에 있고, [커밋 훅](.husky/commit-msg)과 PR의 `pr-format` 체크가 검사한다.
 - 본문은 변경 의도(WHY) 위주. 무엇을 했는지(WHAT)는 diff에서 보이므로 핵심만
 - 커밋 끝에 `Co-Authored-By: Claude <noreply@anthropic.com>` 권장 (Claude Code 사용 시)
 
@@ -35,12 +35,12 @@ cd frontend && bun install && bun run dev
 ## PR 체크리스트
 
 - [ ] 저장소 루트에서 `bun run check` 통과 (정적 검사와 목록 검사, 2~4분)
-- [ ] PR 본문에 변경 의도 + 검증 결과 명시
+- [ ] PR 본문을 [템플릿](.github/pull_request_template.md)에 맞춰 영어로 작성, 화면이 바뀌었으면 이미지나 영상 첨부
 - [ ] 관련 이슈 번호 연결 (있을 경우)
 
-공통 코드를 크게 고쳤으면 `bun run check:full`로 백엔드 단위 테스트, 타입 검사, Vitest까지 돌린다. 소스 파일이나 API 경로 전체를 훑는 테스트를 새로 쓰면 [guards.txt](backend/tests/guards.txt)에 이름을 더한다.
+개발하는 동안에는 `bun run test:related`로 고친 파일과 관련된 테스트만 돌린다. 전체 테스트는 PR에 push할 때마다 CI가 돌리므로, 리뷰와 수정을 마친 뒤 PR을 열고 고칠 것은 모아서 한 번에 push한다. 소스 파일이나 API 경로 전체를 훑는 테스트를 새로 쓰면 [guards.txt](backend/tests/guards.txt)에 이름을 더한다.
 
-CI가 실패하면 `scripts/ci-failures.sh PR번호`로 이유를 본다. 끝난 잡의 실패를 보여 주므로 나머지 잡을 기다리지 않아도 된다.
+CI가 실패하면 `scripts/ci-failures.sh PR번호`로 이유를 본다. 끝난 잡의 실패부터 보여 주므로 나머지 잡이 도는 동안 고치기 시작할 수 있다. push는 나머지 결과까지 확인한 뒤 한 번만 한다.
 
 PR은 `bash scripts/merge-when-green.sh PR번호`로 병합한다. 마지막 커밋에서 필수 체크가 모두 통과했을 때만 병합하고, 그렇지 않으면 통과하지 않은 체크와 주소를 보여 준다.
 

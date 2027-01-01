@@ -691,6 +691,7 @@ retention settings are listed in full in
 
 | Suite | Command | Typical time |
 |---|---|---|
+| Tests related to the files you are editing | `bun run test:related` | usually 1–2 min, longer on a busy machine |
 | Fast checks before a PR (static checks and reviewed lists) | `bun run check` | about 2–4 min |
 | Everything that needs no Docker | `bun run check:full` | as long as the backend unit suite |
 | Backend unit (SQLite) | `cd backend && uv run pytest -n 4` (up to `-n 8` on a fast machine) | about 5–7 min |
@@ -725,6 +726,11 @@ retention settings are listed in full in
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E
   smoke jobs in parallel; a full run takes about 20 minutes.
 - Running `bun install` at the repository root turns on the Git hooks.
+- `bun run test:related` looks at the changes that are not committed yet, or at the whole branch when
+  there are none. In the backend it runs the edited tests and those that use a changed module, the
+  closest ones first and at most 30 files. In the frontend it runs every test that Vitest finds, so an
+  edit to a shared file takes long, and it skips Vitest above 60 changed files. It leaves out
+  PostgreSQL integration tests, E2E and the tests of `office` and `packages`.
 - `git push` runs the static checks that the pushed files need, then the related tests. Each failure
   comes with its fix. The checks and fixes are listed in
   [scripts/pre_push_checks.py](scripts/pre_push_checks.py). The full suites run on PRs.
