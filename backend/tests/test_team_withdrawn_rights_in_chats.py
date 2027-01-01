@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -15,7 +16,7 @@ from app.authz.service import AuthzService
 from app.models.agent import Agent
 from app.models.credential import Credential
 from app.models.marketplace import SkillCredentialBinding
-from app.models.skill import AgentSkillLink
+from app.models.skill import AgentSkillLink, Skill
 from app.models.tool import AgentToolLink, Tool
 from app.models.user import User
 from app.skills.creation import TextSkillCreation
@@ -48,11 +49,18 @@ async def _helper(db: Any, team: TeamChat) -> Agent:
     return (await db.scalars(select(Agent).where(Agent.id != team.chat.agent_id))).one()
 
 
-@prepared
-@pytest.mark.parametrize("key", ["renewed", "disabled", "deleted"])
-async def test_a_report_of_a_skill_goes_with_the_key_of_the_skill(
-    team: TeamChat, monkeypatch: pytest.MonkeyPatch, key: str
-) -> None:
+@dataclass
+class Linked:
+    skill: UUID
+    used: UUID
+    other: UUID
+
+
+async def link_skill(
+    monkeypatch: pytest.MonkeyPatch, *agents: UUID, connected: bool = True
+) -> Linked:
+    """Each of ``agents`` has a skill that asks for a key and works without it."""
+
     async def verify(_db: Any, _ctx: Any, skill: Any, **_: Any) -> evidence.Evidence:
         tree, one = evidence.digest_package_files(evidence.files(skill)), UUID(int=1)
         until = datetime(2099, 1, 1, tzinfo=UTC)
@@ -62,34 +70,88 @@ async def test_a_report_of_a_skill_goes_with_the_key_of_the_skill(
     words = "---\nname: sum-up\ndescription: 요약\n---\n요약해 주세요."
     made = TextSkillCreation(name="요약", slug="sum-up", description="요약", content=words)
     async with TestSession() as db:
-        skill, used = await create_test_text_skill(db, made, OWNER), _account(OWNER, "스킬 키")
-        asks = {"key": "k", "definition_key": "t", "required": False}
-        skill.credential_requirements = [{**asks, "env_map": {"K": "api_key"}}]
-        db.add_all([used, AgentSkillLink(agent_id=(await _helper(db, team)).id, skill_id=skill.id)])
+        skill = await create_test_text_skill(db, made, OWNER)
+        skill.credential_requirements = [_asks("k")]
+        used, other = _account(OWNER, "스킬 키"), _account(OWNER, "다른 키")
+        db.add_all([used, other])
+        db.add_all(AgentSkillLink(agent_id=agent, skill_id=skill.id) for agent in agents)
         await db.flush()
-        uses = SkillCredentialBinding(
-            skill_id=skill.id,
-            user_id=OWNER.user_id,
-            requirement_key="k",
-            credential_id=used.id,
-            scope="skill",
-        )
-        db.add(uses)
+        if connected:
+            db.add(_connects(skill.id, "k", used.id))
         await db.commit()
+        return Linked(skill.id, used.id, other.id)
+
+
+def _asks(key: str) -> dict[str, Any]:
+    asks = {"key": key, "definition_key": "t", "required": False}
+    return {**asks, "env_map": {key.upper(): "api_key"}}
+
+
+def _connects(skill: UUID, requirement: str, key: UUID) -> SkillCredentialBinding:
+    return SkillCredentialBinding(
+        skill_id=skill,
+        user_id=OWNER.user_id,
+        requirement_key=requirement,
+        credential_id=key,
+        scope="skill",
+    )
+
+
+@prepared
+@pytest.mark.parametrize(
+    ("connected", "change", "stays"),
+    [
+        (True, "renewed", True),
+        (True, "edited", True),
+        (True, "disabled", False),
+        (True, "disabled, another key", False),
+        (True, "deleted, another key", False),
+        (False, "edited", True),
+        (False, "inspected again", True),
+        (False, "goes without", True),
+        (False, "asks for more", True),
+    ],
+)
+async def test_a_report_of_a_skill_goes_with_the_key_that_was_used(
+    team: TeamChat, monkeypatch: pytest.MonkeyPatch, connected: bool, change: str, stays: bool
+) -> None:
+    async with TestSession() as db:
+        helper = (await _helper(db, team)).id
+    linked = await link_skill(monkeypatch, helper, connected=connected)
     team.told(_says(SUMS_UP))
     assert (await team.chat.ask("시장 조사")).status == "completed"
     assert await team.states() == ["consumed"]
     async with TestSession() as db:
-        mine = await db.get_one(Credential, used.id)
-        if key == "renewed":
-            mine.data_encrypted = "y"
-        elif key == "disabled":
-            mine.status = "disabled"
-        else:
+        key = await db.get_one(Credential, linked.used)
+        skill = await db.get_one(Skill, linked.skill)
+        if change == "renewed":
+            key.data_encrypted = "y"
+        elif change == "edited":
+            skill.description = "더 짧게 요약"
+        elif change == "inspected again":
+            inspected = evidence.Evidence.plan
+            monkeypatch.setattr(evidence.Evidence, "plan", lambda e: {**inspected(e), "again": 1})
+        elif change == "asks for more":
+            skill.credential_requirements = [_asks("k"), _asks("j")]
+        elif "disabled" in change:
+            key.status = "disabled"
+        elif "deleted" in change:
             await db.execute(delete(SkillCredentialBinding))
-            await db.delete(mine)
+            await db.delete(key)
+        if "another key" in change:
+            await db.execute(delete(SkillCredentialBinding))
+            db.add(_connects(linked.skill, "k", linked.other))
         await db.commit()
-    assert await _shown_and_told(team) == (key == "renewed")
+    if change == "goes without":
+        await _set(team, helper, skill_ids=[])
+    assert await _shown_and_told(team) == stays
+
+
+async def _set(team: TeamChat, agent: UUID, **settings: Any) -> None:
+    path = f"/api/agents/{agent}"
+    tag = (await team.chat.client.get(path)).headers["etag"]
+    saved = await team.chat.client.put(path, json=settings, headers={"If-Match": tag})
+    assert saved.status_code == 200, saved.text
 
 
 @prepared
@@ -131,11 +193,7 @@ async def test_a_report_stays_out_when_a_tool_that_was_taken_away_is_removed(
         report = await validate_delegations(db, scope, authz=authz, trigger="ownership_transfer")
         assert len(report.broken) == taken
         await db.commit()
-    page, path = team.chat, f"/api/agents/{helper}"
-    tag = (await page.client.get(path)).headers["etag"]
-    nothing = {"tool_ids": [], "remove_hidden_links": True}
-    removed = await page.client.put(path, json=nothing, headers={"If-Match": tag})
-    assert removed.status_code == 200, removed.text
+    await _set(team, helper, tool_ids=[], remove_hidden_links=True)
     async with TestSession() as db:
         assert await db.scalar(select(AgentToolLink.tool_id)) is None
     assert await _shown_and_told(team) != taken
