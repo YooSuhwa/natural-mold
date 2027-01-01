@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,6 +17,7 @@ from app.authz.service import AuthzService
 from app.authz.skill_execution_pins import skill_definition
 from app.authz.tool_definitions import DefinitionPin
 from app.models.agent import Agent
+from app.models.credential import Credential
 from app.models.execution_contract import Participant
 from app.models.marketplace import SkillCredentialBinding
 from app.models.organization import Organization, Tenant
@@ -207,10 +208,15 @@ async def test_where_nothing_is_shared_only_what_is_everyone_s_may_be_read_again
 
 
 async def _belongs_to_someone_else(db: AsyncSession, used: Used) -> None:
-    other = User(id=uuid4(), email="other@example.test", name="다른 사람", hashed_password="x")
+    used.holder.user_id = (await _someone_else(db)).id
+
+
+async def _someone_else(db: AsyncSession) -> User:
+    one = uuid4()
+    other = User(id=one, email=f"{one}@example.test", name="다른 사람", hashed_password="x")
     db.add(other)
     await db.flush()
-    used.holder.user_id = other.id
+    return other
 
 
 @pytest.mark.usefixtures("passes")
@@ -265,90 +271,138 @@ def _asks_for(key: str, *, required: bool) -> dict[str, Any]:
     }
 
 
-@pytest.mark.usefixtures("passes")
-@pytest.mark.parametrize("required", [True, False])
-@pytest.mark.parametrize(
-    ("change", "stays"),
-    [
-        ("nothing", True),
-        ("renewed", True),
-        ("signed out", True),
-        ("expired", True),
-        ("another key", True),
-        ("the skill was updated", True),
-        ("the agent goes without it", True),
-        ("disabled", False),
-        ("deleted", False),
-        ("disconnected", False),
-        ("disabled and the agent goes without it", False),
-    ],
-)
-async def test_what_a_skill_wrote_may_be_read_again_while_its_key_is_connected(
-    db: AsyncSession, required: bool, change: str, stays: bool
-) -> None:
+@dataclass
+class Keyed:
+    """A skill that was used with a key, or with none, and the pin that was kept of it."""
+
+    reader: UUID
+    pins: Pins
+    skill: Skill
+    link: AgentSkillLink
+    key: Credential
+    other: Credential
+    uses: SkillCredentialBinding | None
+
+    async def now(self, db: AsyncSession) -> str:
+        code = (await check_access(db, self.reader, "publish", self.pins, again=True)).code
+        await db.commit()
+        return code
+
+
+async def _keyed(db: AsyncSession, *, required: bool, used: bool, named: bool) -> Keyed:
+    """``named``: whether the pin names the key, as one that was made before this does not."""
     _, actor = await running(db)
     assert actor.actor_agent_id
     skill = await _skill(db, _asks_for("k", required=required))
     key, other = _account(OWNER, "스킬 키"), _account(OWNER, "다른 키")
-    db.add_all([key, other])
+    link = AgentSkillLink(agent_id=actor.actor_agent_id, skill_id=skill.id)
+    db.add_all([key, other, link])
     await db.flush()
-    uses = SkillCredentialBinding(
+    uses = _connects(skill, "k", key) if used else None
+    db.add_all([uses] if uses else [])
+    await db.commit()
+    await db.refresh(link, ["skill"])
+    pin = await skill_definition(db, OWNER, OWNER.user_id, link, _Passed().plan())
+    assert pin.keys == ((key.id,) if used else ())
+    pin = pin if named else replace(pin, keys=None)
+    await db.commit()
+    kept = Keyed(actor.participant_id, Pins(OWNER, (pin,)), skill, link, key, other, uses)
+    assert await kept.now(db) == "allow"
+    return kept
+
+
+def _connects(skill: Skill, requirement: str, key: Credential) -> SkillCredentialBinding:
+    return SkillCredentialBinding(
         skill_id=skill.id,
         user_id=OWNER.user_id,
-        requirement_key="k",
+        requirement_key=requirement,
         credential_id=key.id,
         scope="skill",
     )
-    db.add_all([uses, AgentSkillLink(agent_id=actor.actor_agent_id, skill_id=skill.id)])
-    await db.commit()
-    link = await db.get_one(AgentSkillLink, (actor.actor_agent_id, skill.id))
-    await db.refresh(link, ["skill"])
-    pin = await skill_definition(db, OWNER, OWNER.user_id, link, _Passed().plan())
-    pins, reader = Pins(OWNER, (pin,)), actor.participant_id
-    await db.commit()
-    if change == "renewed":
-        key.data_encrypted = "y"
-    elif change == "signed out":
-        key.status = "auth_needed"
-    elif change == "expired":
-        key.status = "expired"
-    elif change == "another key":
-        uses.credential_id = other.id
-    elif change == "the skill was updated":
-        skill.description = "더 짧게 요약"
-    if "disabled" in change:
-        key.status = "disabled"
-    if change in ("deleted", "disconnected"):
-        await db.delete(uses)
-        await db.flush()
-    if change == "deleted":
-        await db.delete(key)
-    if "goes without" in change:
-        await db.delete(link)
-    await db.commit()
-    now = await check_access(db, reader, "publish", pins, again=True)
-    assert now.code == ("allow" if stays else "denied")
 
 
 @pytest.mark.usefixtures("passes")
-@pytest.mark.parametrize("updated", [False, True])
-async def test_a_skill_that_had_no_key_from_the_start_is_known_by_its_version(
-    db: AsyncSession, updated: bool
+@pytest.mark.parametrize("names", [True, False])
+@pytest.mark.parametrize("required", [True, False])
+@pytest.mark.parametrize(
+    ("change", "named", "unnamed"),
+    [
+        ("renewed", True, True),
+        ("signed out", True, True),
+        ("expired", True, True),
+        ("updated", True, True),
+        ("goes without", True, True),
+        ("asks for more", True, False),
+        ("another key", True, True),
+        ("disconnected", True, False),
+        ("disabled", False, False),
+        ("deleted", False, False),
+        ("someone else's", False, False),
+        ("disabled, goes without", False, False),
+        ("disabled, another key", False, True),
+        ("deleted, another key", False, True),
+    ],
+)
+async def test_what_a_skill_wrote_may_be_read_again_while_its_key_is_connected(
+    db: AsyncSession, names: bool, required: bool, change: str, named: bool, unnamed: bool
 ) -> None:
-    """Once it was updated, nothing tells that it was not used with a key that is gone."""
-    _, actor = await running(db)
-    assert actor.actor_agent_id
-    skill = await _skill(db, _asks_for("k", required=False))
-    db.add(AgentSkillLink(agent_id=actor.actor_agent_id, skill_id=skill.id))
+    """A pin that does not name the key cannot tell it from another one, nor from a new one that
+    is missing."""
+    used = await _keyed(db, required=required, used=True, named=names)
+    key, uses = used.key, used.uses
+    assert uses
+    if change == "renewed":
+        key.data_encrypted = "y"
+    if change in ("signed out", "expired", "disabled") or change.startswith("disabled"):
+        key.status = {"signed out": "auth_needed", "expired": "expired"}.get(change, "disabled")
+    if change == "updated":
+        used.skill.description = "더 짧게 요약"
+    if change == "asks for more":
+        used.skill.credential_requirements = [
+            _asks_for("k", required=required),
+            _asks_for("j", required=False),
+        ]
+    if change == "someone else's":
+        key.user_id = (await _someone_else(db)).id
+    if "another key" in change:
+        uses.credential_id = used.other.id
+    if change in ("deleted", "disconnected"):
+        await db.delete(uses)
+    await db.flush()
+    if "deleted" in change:
+        await db.delete(key)
+    if "goes without" in change:
+        await db.delete(used.link)
     await db.commit()
-    link = await db.get_one(AgentSkillLink, (actor.actor_agent_id, skill.id))
-    await db.refresh(link, ["skill"])
-    pin = await skill_definition(db, OWNER, OWNER.user_id, link, _Passed().plan())
-    if updated:
-        skill.description = "더 짧게 요약"
+    assert await used.now(db) == ("allow" if (named if names else unnamed) else "denied")
+
+
+@pytest.mark.usefixtures("passes")
+@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.parametrize(
+    "change", ["nothing", "updated", "goes without", "asks for more", "connected", "inspected"]
+)
+async def test_what_a_skill_wrote_without_a_key_is_read_again_without_one(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, named: bool, change: str
+) -> None:
+    """Where the pin does not say that there was no key, only the same version tells."""
+    used = await _keyed(db, required=False, used=False, named=named)
+    if change == "updated":
+        used.skill.description = "더 짧게 요약"
+    elif change == "goes without":
+        await db.delete(used.link)
+    elif change == "asks for more":
+        used.skill.credential_requirements = [
+            _asks_for("k", required=False),
+            _asks_for("j", required=True),
+        ]
+    elif change == "connected":
+        db.add(_connects(used.skill, "k", used.key))
+    elif change == "inspected":
+        monkeypatch.setattr(_Passed, "plan", lambda _: {"inspection": "passed again"})
     await db.commit()
-    now = await check_access(db, actor.participant_id, "publish", Pins(OWNER, (pin,)), again=True)
-    assert now.code == ("denied" if updated else "allow")
+    stays = named or change in ("nothing", "connected")
+    assert await used.now(db) == ("allow" if stays else "denied")
 
 
 async def _inspected(

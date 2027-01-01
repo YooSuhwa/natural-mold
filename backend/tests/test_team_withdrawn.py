@@ -9,6 +9,7 @@ from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -26,7 +27,8 @@ from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.async_tasks import service
 from app.async_tasks.service import TaskRefused, TaskScope
 from app.authz.company_catalog import CREDENTIAL_ORGS_KEY, with_designation
-from app.authz.execution_access import Pins, check_access
+from app.authz.execution_access import Decision, Pins, check_access
+from app.authz.tool_definitions import DefinitionPin
 from app.chat_recovery.fence import (
     ExecutionAuthorityUnavailable,
     ExecutionPermissionChanged,
@@ -73,7 +75,7 @@ from app.services.queue_result_access import (
     result_origins,
     unshown_results,
 )
-from app.team import context
+from app.team import context, independent
 from app.team.access import clock
 from app.team.context import can_read_thread
 from app.team.independent import join_job
@@ -120,6 +122,32 @@ def test_a_stretch_starts_where_it_was_read_and_ends_with_the_question_of_the_ru
     known: list[Mark], closed: list[range], unclosed: list[int]
 ) -> None:
     assert left_out(BRANCH, known) == (closed, unclosed)
+
+
+@pytest.mark.parametrize("named", [True, False])
+async def test_a_job_goes_on_whether_or_not_the_keys_of_its_skills_were_kept(
+    db, monkeypatch, named: bool
+) -> None:
+    *_, parent, _, parent_fence = await messaging_parent(db, monkeypatch)
+    with run_fence_scope(parent_fence):
+        job = await _start(db, parent)
+    worker = await _run(db, job.child_run_id)
+    await transition_run(db, worker, "running", worker_instance_id="job")
+    worker.recovery_runtime_digest = "b" * 64
+    since = DefinitionPin("skill", uuid4(), "the same version", False, (uuid4(),))
+    first = replace(
+        claim_run_owner(worker, "job"),
+        credentials=(since if named else replace(since, keys=None),),
+    )
+    await db.commit()
+    with monkeypatch.context() as admitted:
+        admitted.setattr(independent, "check_access", AsyncMock(return_value=Decision("allow")))
+        joined = await join_job(db, first, create=True)
+    await db.commit()
+    assert await join_job(db, replace(first, credentials=(since,)), create=False) == joined
+    changed = replace(since, version="another version")
+    with pytest.raises(ContractError):
+        await join_job(db, replace(first, credentials=(changed,)), create=False)
 
 
 async def _turn_off(db) -> None:

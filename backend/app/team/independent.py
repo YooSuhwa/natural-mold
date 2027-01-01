@@ -22,7 +22,16 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.models.team import Task, Team
 from app.services.execution_contract.admission import accept, bind_participant, request_for_run
 from app.services.execution_contract.identity import Origin, Scope, digest, fingerprints
-from app.team.access import Bound, deny, encode_pins, join, lock_team, owner, snapshot
+from app.team.access import (
+    Bound,
+    deny,
+    encode_pins,
+    join,
+    lock_team,
+    owner,
+    snapshot,
+    stored_pins,
+)
 from app.team.contract import new_reference
 from app.team.settings import read_policy
 
@@ -273,7 +282,7 @@ async def join_job(db: AsyncSession, fence: RunFence, *, create: bool) -> tuple[
         not prior
         or prior.participant_id != actor.participant_id
         or prior.runtime_digest != snapshot(await original(db, run), pins)
-        or prior.credential_refs != encode_pins(pins)
+        or (await stored_pins(db, ctx, team, prior.id)).credentials != pins.credentials
     ):
         raise deny()
     return team, prior.id
