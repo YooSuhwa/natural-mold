@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.credential_binding_scope import account_bindings, available_profile
 from app.authz.org_context import OrgContext
-from app.authz.tool_definitions import DefinitionPin
+from app.authz.tool_definitions import EXECUTION_KEYS, DefinitionPin
 from app.models.mcp_server import McpServer
 from app.models.resource_credential_binding import ResourceCredentialBinding as Binding
 from app.models.tool import Tool
@@ -59,7 +59,8 @@ def credential_pins(cfg: "AgentConfig") -> tuple[CredentialPin, ...]:
             kind, resource_id, version, required = definition
             if kind != "skill" or resource_id != skill.get("id"):
                 raise ValueError("invalid skill definition")
-            result.append(DefinitionPin(kind, UUID(resource_id), version, required))
+            keys = tuple(map(UUID, skill[EXECUTION_KEYS])) if EXECUTION_KEYS in skill else None
+            result.append(DefinitionPin(kind, UUID(resource_id), version, required, keys))
     for tool in cfg.tools_config:
         pin = None
         if definition := tool.get("execution_definition"):

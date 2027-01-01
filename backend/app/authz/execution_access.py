@@ -168,6 +168,8 @@ async def _refused(
         return Decision("denied")
     credentials = {(resource.credential_id, resource.revision) for resource in resources}
     credentials.update(p for p in pins.credentials if isinstance(p, tuple))
+    if again:
+        credentials.update((key, "") for pin in definitions for key in pin.keys or ())
     statuses = CONNECTED if again else ("active",)
     for key, revision in sorted(credentials):
         row = await db.scalar(

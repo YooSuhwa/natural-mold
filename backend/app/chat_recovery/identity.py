@@ -31,6 +31,7 @@ from app.agent_runtime.runtime_snapshot_catalog import (
     normalize_virtual_path,
 )
 from app.agent_runtime.stream_retry_policy import stream_retry_enabled
+from app.authz.tool_definitions import EXECUTION_KEYS
 from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
 from app.config import settings
 from app.guardrails.events import parse_uuid
@@ -163,6 +164,8 @@ def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
 
 
 def _pinned_value(cfg: AgentConfig, name: str) -> Any:
+    if name == "agent_skills" and cfg.agent_skills:
+        return [{k: v for k, v in s.items() if k != EXECUTION_KEYS} for s in cfg.agent_skills]
     return cfg.model_system_prompt if name == "system_prompt" else getattr(cfg, name)
 
 

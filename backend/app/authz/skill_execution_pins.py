@@ -33,6 +33,7 @@ async def skill_definition(
 
     skill = link.skill
     versions = []
+    keys = set()
     requirements = parse_requirements(skill)
     if requirements:
         account = replace(ctx, user_id=subject)
@@ -43,6 +44,8 @@ async def skill_definition(
             agent_skill_config=link.config,
             statuses=statuses,
         ):
+            if credential:
+                keys.add(credential.id)
             versions.append(
                 (
                     requirement.key,
@@ -66,7 +69,7 @@ async def skill_definition(
             versions,
         ],
     )
-    return DefinitionPin("skill", link.skill_id, version, link.required)
+    return DefinitionPin("skill", link.skill_id, version, link.required, tuple(sorted(keys)))
 
 
 async def current_skill(
@@ -101,8 +104,9 @@ async def current_skill(
 async def skill_usable(
     db: AsyncSession, ctx: OrgContext, subject: UUID, agent_id: UUID, pin: DefinitionPin
 ) -> bool:
-    """For one who reads again what was written with it: whether nothing stops it and each key that
-    it asks for is connected. A pin does not name the keys. Where one is missing now, only the same
+    """For one who reads again what was written with it: whether nothing stops it. The keys that
+    its pin names are asked for with the others (``check_access``). An older pin names none: each
+    key that the skill asks for has to be connected, and where one is missing now, only the same
     version tells that it was missing then too."""
     from app.marketplace.credential_requirements import parse_requirements, run_keys
     from app.skills.intake.evidence import awaits_inspection, verify
@@ -114,7 +118,7 @@ async def skill_usable(
         if held.code != "skill_held" or not await awaits_inspection(db, ctx, skill):
             raise
         evidence = None
-    if not parse_requirements(skill):
+    if pin.keys is not None or not parse_requirements(skill):
         return True
     link = await db.get(AgentSkillLink, (agent_id, skill.id), populate_existing=True)
     keys = await run_keys(
