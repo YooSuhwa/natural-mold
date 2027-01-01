@@ -28,7 +28,7 @@ marketplace service modules.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -349,6 +349,7 @@ async def skill_credential_candidates(
     context: OrgContext,
     agent_skill_config: dict[str, Any] | None,
     metadata_only: bool = False,
+    statuses: Collection[str] = ("active",),
 ) -> list[tuple[CredentialRequirement, Credential | None]]:
     """Select credentials for previously authorized requirements and binding rows."""
     ids = {row.requirement_key: row.credential_id for row in bindings}
@@ -366,7 +367,7 @@ async def skill_credential_candidates(
         select(Credential).where(
             Credential.id.in_({ids[req.key] for req in wanted if req.key in ids}),
             Credential.is_system.is_(False),
-            Credential.status == "active",
+            Credential.status.in_(statuses),
         ),
         Credential,
         context,
@@ -471,6 +472,7 @@ async def run_keys(
     skill: Skill,
     context: OrgContext,
     agent_skill_config: dict[str, Any] | None,
+    statuses: Collection[str] = ("active",),
 ) -> list[tuple[CredentialRequirement, Literal["agent", "skill"] | None, Credential | None]]:
     """Each key the run reads, chosen as :func:`resolve_credential_bindings` chooses it
     (without opening it), with where it comes from."""
@@ -483,6 +485,7 @@ async def run_keys(
         context=context,
         agent_skill_config=agent_skill_config,
         metadata_only=True,
+        statuses=statuses,
     )
     overrides = (agent_skill_config or {}).get("credential_bindings") or {}
     pinned: set[str] = set()

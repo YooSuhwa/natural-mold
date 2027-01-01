@@ -1,5 +1,6 @@
 """Pin the admitted installation, delegation and account without opening credentials."""
 
+from collections.abc import Collection
 from dataclasses import replace
 from typing import Any
 from uuid import UUID
@@ -7,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.execution_pins import CONNECTED
 from app.authz.org_context import OrgContext
 from app.authz.tool_definitions import DefinitionPin
 from app.exceptions import AppError
@@ -14,7 +16,13 @@ from app.models.skill import AgentSkillLink, Skill
 
 
 async def skill_definition(
-    db: AsyncSession, ctx: OrgContext, subject: UUID, link: AgentSkillLink, proof: dict[str, Any]
+    db: AsyncSession,
+    ctx: OrgContext,
+    subject: UUID,
+    link: AgentSkillLink,
+    proof: dict[str, Any],
+    *,
+    statuses: Collection[str] = ("active",),
 ) -> DefinitionPin:
     from app.chat_recovery.identity import recovery_digest
     from app.marketplace.credential_requirements import (
@@ -33,6 +41,7 @@ async def skill_definition(
             skill=skill,
             context=account,
             agent_skill_config=link.config,
+            statuses=statuses,
         ):
             versions.append(
                 (
@@ -87,3 +96,37 @@ async def current_skill(
         )
     except AppError:
         return False
+
+
+async def skill_usable(
+    db: AsyncSession, ctx: OrgContext, subject: UUID, agent_id: UUID, pin: DefinitionPin
+) -> bool:
+    """For one who reads again what was written with it: whether nothing stops it and each key that
+    it asks for is connected. A pin does not name the keys. Where one is missing now, only the same
+    version tells that it was missing then too."""
+    from app.marketplace.credential_requirements import parse_requirements, run_keys
+    from app.skills.intake.evidence import awaits_inspection, verify
+
+    skill = await db.get_one(Skill, pin.resource_id)
+    try:
+        evidence = await verify(db, ctx, skill)
+    except AppError as held:
+        if held.code != "skill_held" or not await awaits_inspection(db, ctx, skill):
+            raise
+        evidence = None
+    if not parse_requirements(skill):
+        return True
+    link = await db.get(AgentSkillLink, (agent_id, skill.id), populate_existing=True)
+    keys = await run_keys(
+        db,
+        skill=skill,
+        context=replace(ctx, user_id=subject),
+        agent_skill_config=link.config if link else None,
+        statuses=CONNECTED,
+    )
+    if all(credential for _, _, credential in keys):
+        return True
+    if not link or not evidence:
+        return False
+    now = await skill_definition(db, ctx, subject, link, evidence.plan(), statuses=CONNECTED)
+    return now.version == pin.version

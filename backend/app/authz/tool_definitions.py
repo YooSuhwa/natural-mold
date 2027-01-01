@@ -4,17 +4,15 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select, union_all
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.broken_links import INCLUDE_BROKEN
 from app.authz.org_context import OrgContext
 from app.authz.registration_state import fingerprint, registered
 from app.authz.tool_blocks import blocked_tool_ids
 from app.mcp import review
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
-from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 
 
@@ -134,34 +132,3 @@ async def function_definitions_current(
         if tool.enabled and _in_scope(ctx, tool)
     }
     return current.issuperset(pins)
-
-
-async def definitions_withdrawn(
-    db: AsyncSession, ctx: OrgContext, agent_id: UUID, pins: Collection[DefinitionPin]
-) -> bool:
-    """Whether a pinned tool was switched off or refused, or whether the agent or the person lost
-    the right to a pinned tool or skill.
-
-    One that was changed since, or that its agent was set to go without, is not withdrawn."""
-    if not pins:
-        return False
-    mcp, tools, skills = (
-        {pin.resource_id for pin in pins if pin.kind == kind} for kind in ("mcp", "tool", "skill")
-    )
-    lost = []
-    for link, resource, ids in (
-        (AgentMcpToolLink, AgentMcpToolLink.mcp_tool_id, mcp),
-        (AgentToolLink, AgentToolLink.tool_id, tools),
-        (AgentSkillLink, AgentSkillLink.skill_id, skills),
-    ):
-        lost.append(
-            select(resource).where(
-                link.agent_id == agent_id, resource.in_(ids), link.link_status != "active"
-            )
-        )
-    off = McpTool.enabled.is_(False) | (McpServer.registration_state == "rejected")
-    lost.append(select(McpTool.id).join(McpServer).where(McpTool.id.in_(mcp), off))
-    off = Tool.enabled.is_(False) | (Tool.registration_state == "rejected")
-    lost.append(select(Tool.id).where(Tool.id.in_(tools), off))
-    found = union_all(*lost).limit(1).execution_options(**{INCLUDE_BROKEN: True})
-    return bool(await db.scalar(found) or await blocked_tool_ids(db, ctx.org_id, ctx.user_id, mcp))

@@ -362,6 +362,29 @@ async def verify(
     )
 
 
+async def awaits_inspection(db: AsyncSession, ctx: OrgContext, skill: Skill) -> bool:
+    """For a skill that ``verify`` holds: whether its version only waits to be inspected, after a
+    change or because the last inspection is out of date. Nothing has refused it then."""
+    from .without_review import require_not_refused
+
+    rules = await policy.current(db, ctx.tenant_id)
+    link = await db.scalar(
+        select(SkillInstallation)
+        .filter_by(**owner(skill), skill_id=skill.id, revision_id=skill.current_revision_id)
+        .execution_options(populate_existing=True)
+    )
+    if rules.execution_stopped or not link:
+        return False
+    item = await db.get(SkillInspection, link.inspection_id) if link.inspection_id else None
+    if item and utc(item.expires_at) > now() and item.fingerprint == scanner.fingerprint():
+        return False
+    try:
+        await require_not_refused(db, skill, rules)
+    except AppError:
+        return False
+    return True
+
+
 async def read_verified_files(db, ctx, skill, *, publish=False):
     evidence = await verify(db, ctx, skill, publish=publish)
     if not evidence:
