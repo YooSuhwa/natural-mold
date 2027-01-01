@@ -1931,7 +1931,7 @@ services/moldy_sessions.py	address_for	source == 'ui' and settings.conversation_
 services/office_appearance.py	editable_agents	require_room_revocations_clear(db, actor, (f'room:{room_id}', *objects))	room-actor
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
-services/prepared_conversation_start.py	start_owned_run	cfg.run_path == 'chat' and (cfg.past_conversations and (not split) or cfg.async_subagents or cfg.conversation_messages or cfg.workflow_tools)	room-proof
+services/prepared_conversation_start.py	start_owned_run	cfg.run_path == 'chat' and has_live_chat_tools(cfg, split=split)	room-proof
 services/prepared_conversation_start.py	start_owned_run	cfg.run_path in UNWATCHED_PATHS	envelope
 services/prepared_conversation_start.py	start_owned_run	cfg.run_path in UNWATCHED_PATHS or (not split and inputs.checkpoint_recovery and (recovery_runtime_digest(cfg) is not None))	envelope
 services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof
