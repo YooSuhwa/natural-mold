@@ -13,7 +13,7 @@ from app.marketplace.document_skills import STUDIO_LISTINGS
 _PACKAGES: Final = Path(__file__).parents[1] / "seed" / "system_skill_packages"
 _MIN_LENGTH: Final = 20
 _MAX_LENGTH: Final = 2000
-_ADDED = re.compile(r"[ \t]*\d+(?:(?:\.\d+)?(?:  |\t)|[:-] )|- \*\*[^*\n]+\*\*: ")
+_ADDED = re.compile(r"[ \t]*\d{1,9}(?:(?:\.\d{1,9})?(?:  |\t)|[:-] )|- \*\*[^*\n]+\*\*: ")
 _READ_AS_TEXT: Final = frozenset({".md", ".json", ".py"})
 
 
