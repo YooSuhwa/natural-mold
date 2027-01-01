@@ -37,11 +37,11 @@ export function DraftPreview({ agentId, draft }: { agentId: string; draft: Agent
       {result && (
         <div className="moldy-muted-panel space-y-2 p-3 text-sm" aria-live="polite">
           <p className="text-xs text-muted-foreground">
-            {t('estimate', { count: result.estimated_tokens })}
+            {t('estimate', { count: result.estimated_tokens })} {t('perChat')}
           </p>
-          {result.blocks.map((block) => (
-            <div key={block.origin}>
-              <p className="font-medium">{t(block.origin)}</p>
+          {result.blocks.map((block, index) => (
+            <div key={`${block.origin}-${index}`}>
+              <p className="font-medium">{t(`sections.${block.origin}`)}</p>
               <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words text-xs">
                 {block.text || t('empty')}
               </pre>
@@ -69,6 +69,7 @@ export function DraftPreview({ agentId, draft }: { agentId: string; draft: Agent
               </dl>
             </div>
           )}
+          {result.warnings.includes('tools_searched') && <p>{t('searched')}</p>}
           {result.warnings.includes('saved_guidance') && <p>{t('duplicate')}</p>}
           {result.warnings.includes('missing_model') && <p>{t('missingModel')}</p>}
           {result.excluded.some((item) => item.reason === 'policy') && <p>{t('policy')}</p>}
@@ -79,7 +80,13 @@ export function DraftPreview({ agentId, draft }: { agentId: string; draft: Agent
             (item) => !['policy', 'connection_unavailable'].includes(item.reason),
           ) ||
             result.warnings.some(
-              (w) => !['saved_guidance', 'missing_model', 'delegation_estimated'].includes(w),
+              (w) =>
+                ![
+                  'tools_searched',
+                  'saved_guidance',
+                  'missing_model',
+                  'delegation_estimated',
+                ].includes(w),
             )) && <p>{t('limited')}</p>}
         </div>
       )}

@@ -29,10 +29,31 @@ class PreviewInput(BaseModel):
     context: PreviewContext = PreviewContext()
 
 
+type BlockOrigin = Literal[
+    "author",
+    "rules",
+    "files",
+    "skills",
+    "unchecked_skills",
+    "tools",
+    "memory",
+    "team",
+    "privacy",
+    "chat",
+    "profile",
+    "other",
+]
+
+
+class PreviewBlock(BaseModel):
+    origin: BlockOrigin
+    text: str
+
+
 class PreviewOutput(BaseModel):
     estimated: bool = True
     version: str | None
-    blocks: list[dict[str, str]]
+    blocks: list[PreviewBlock]
     tools: list[dict[str, str]]
     excluded: list[dict[str, str]]
     warnings: list[str]
