@@ -802,6 +802,7 @@ class AttachmentInputMiddleware(AgentMiddleware[Any, Any, Any]):
                 and key not in issues
                 and (file := self._files.get(key))
                 and (file.digest or key) in self._documents.cut
+                and (file.digest or key, file.mime_type, target_page) not in complete_pages
             ):
                 over_limit.add(key)
                 unavailable.add(key)

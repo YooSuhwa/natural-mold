@@ -1028,9 +1028,12 @@ class DocumentTools:
             identity = (file.digest or key, file.mime_type)
             sent = state.sent.get(identity)
             asked = page if file.mime_type == "application/pdf" else None
-            if sent and (sent.whole or asked in sent.pages):
+            fuller = sent is not None and _in_full(ref) and not _in_full(sent.ref)
+            if sent and (asked in sent.pages or (sent.whole and (sent.complete or not fuller))):
                 text = _same(self.alias(key), sent.alias)
             else:
+                if sent and fuller:
+                    sent.ref = dict(ref)
                 waiting = sum(
                     not _in_full(later) and later.get("form") in {"text", "pdf", "document"}
                     for later in refs[position + 1 :]
@@ -1169,6 +1172,8 @@ class DocumentTools:
             )
         elif page is None:
             sent.complete = not truncated
+            if sent.complete:
+                state.cut.discard(file.digest or key)
             if key in self.documents:
                 sent.lines.append((1, used.split("\n```\n", 1)[-1].count("\n")))
         elif not truncated:

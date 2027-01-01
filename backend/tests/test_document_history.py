@@ -152,6 +152,51 @@ async def test_a_page_that_the_first_recognition_left_out_stays(tmp_path):
         sent.append(json.dumps("답", ensure_ascii=False))
 
 
+@pytest.mark.parametrize("kind", ["file", "artifact", "attachment"])
+async def test_another_page_of_a_file_that_was_sent_in_part_is_answered(tmp_path, kind):
+    pages = ("PAGE-ONE " + "word " * 700, "PAGE-TWO " + "word " * 700 + "END-TWO")
+    pdf = _pinned(tmp_path, "a.pdf", "application/pdf", _pdf(*pages))
+    chosen = _ref(pdf, "pdf") | {"document_kind": kind}
+    chat = Chat(pdf)
+    chat.ask("1쪽만 알려 줘", chosen)
+    assert "PAGE-ONE" in str(await chat.send()) and not chat.held
+    chat.messages.append(AIMessage("답"))
+    chat.ask("고마워")
+    before = await chat.send()
+    chat.messages.append(AIMessage("답"))
+    chat.ask("2쪽만 알려 줘", chosen)
+    after = await chat.send()
+    assert not chat.held and after[: len(before)] == before
+    assert "PAGE-TWO" in after[-1] and "END-TWO" in after[-1]
+    chat.messages.append(AIMessage("답"))
+    chat.ask("전체를 요약해 줘", chosen)
+    assert await chat.send() == [] and chat.held
+
+
+@pytest.mark.parametrize("form", ["pdf", "text"])
+async def test_a_file_that_is_attached_after_it_was_only_named_is_sent_whole(tmp_path, form):
+    if form == "pdf":
+        pages = ("ONE " + "word " * 700, "TWO " + "word " * 700 + "THE-END")
+        file = _pinned(tmp_path, "a.pdf", "application/pdf", _pdf(*pages))
+    else:
+        file = _pinned(tmp_path, "a.txt", "text/plain", f"{_lines(400)}\nTHE-END".encode())
+    chat = Chat(file)
+    chat.ask("1쪽만 알려 줘", _ref(file, form) | {"document_kind": "file"})
+    await chat.send()
+    chat.messages.append(AIMessage("답"))
+    chat.ask("고마워")
+    assert "THE-END" not in str(await chat.send()) and not chat.held
+    chat.messages.append(AIMessage("답"))
+    chat.ask("전체를 요약해 줘", _ref(file, form))
+    whole = await chat.send()
+    assert not chat.held and whole[-1].count("THE-END") == 1
+    chat.messages.append(AIMessage("답"))
+    chat.ask("다시 봐 줘", _ref(file, form))
+    again = await chat.send()
+    assert not chat.held and again[: len(whole)] == whole
+    assert "supplied above" in again[-1] and "THE-END" not in again[-1]
+
+
 @pytest.mark.parametrize("chosen", [True, False])
 async def test_the_part_of_a_file_that_the_person_chose_stays(tmp_path, chosen):
     word = _file(tmp_path, "partial.docx", WORD, b"test")
