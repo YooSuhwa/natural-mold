@@ -310,6 +310,9 @@ async def claim_next_input(
     queued.revision += 1
     await db.flush()
     if isinstance(context, RoomExecutionContext):
+        from app.services.tool_request_plan import pin_room_clock
+
+        await pin_room_clock(db, run, context)
         await bind_room_queue_run(db, context, run, input_id=queued.id)
     else:
         await record_continuation_run(db, queued, run.id)

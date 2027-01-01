@@ -109,6 +109,7 @@ _SEPARATE_FIELDS = frozenset(
         "child_spend_models",
         "execution_credentials",
         "room_skill_connections",
+        "room_dates",
         "room_instructions",
         "room_instructions_placed",
         "room_resume_signature",

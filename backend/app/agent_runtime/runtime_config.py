@@ -180,6 +180,7 @@ class AgentConfig:
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
     room_peer_targets: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
     room_instructions: str | None = field(default=None, kw_only=True, repr=False)
+    room_dates: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
     room_instructions_placed: tuple[tuple[str, str], ...] = field(
         default=(), kw_only=True, repr=False
     )

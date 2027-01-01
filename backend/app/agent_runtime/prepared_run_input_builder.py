@@ -44,10 +44,7 @@ from app.agent_runtime.runtime.interrupts import saved_interrupt_on
 from app.agent_runtime.runtime.memory_context import shared_memo_access, write_scopes
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_slots import root_input_stack
-from app.agent_runtime.runtime.root_context import (
-    RegenerationNoteMiddleware,
-    RoomInstructionMiddleware,
-)
+from app.agent_runtime.runtime.root_context import RegenerationNoteMiddleware, room_context
 from app.agent_runtime.runtime.shared_memo import memo_governed
 from app.agent_runtime.runtime.shared_memo_middleware import SharedMemoMiddleware
 from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
@@ -533,7 +530,7 @@ def build_preparation_inputs(
     )
     root_middleware = root_input_stack(
         answer_observation=unattended_output(cfg, sources.run_id),
-        room_instructions=RoomInstructionMiddleware.for_config(cfg),
+        room_instructions=room_context(cfg),
         prepared_goal=goal_middleware,
         omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),
         steer=root_steer_middleware(

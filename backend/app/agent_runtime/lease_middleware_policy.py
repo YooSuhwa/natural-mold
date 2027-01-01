@@ -57,6 +57,7 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         MEMORY_RECALL,
         "app.agent_runtime.runtime.shared_memo_middleware.SharedMemoMiddleware",
         "app.agent_runtime.runtime.root_context.RegenerationNoteMiddleware",
+        "app.agent_runtime.runtime.root_context.RoomDateMiddleware",
         "app.agent_runtime.runtime.root_context.RoomInstructionMiddleware",
         RUN_STEER,
         "app.agent_runtime.omitted_media.OmittedMediaMiddleware",
