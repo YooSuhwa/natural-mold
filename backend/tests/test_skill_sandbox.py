@@ -124,7 +124,12 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSandbox:
 
 
 def _tool(
-    tmp_path: Path, profile: dict[str, Any] | None = None, slug: str = "demo", *, room: bool = False
+    tmp_path: Path,
+    profile: dict[str, Any] | None = None,
+    slug: str = "demo",
+    *,
+    room: bool = False,
+    **context: Any,
 ) -> tuple[Any, Path]:
     skill_dir = tmp_path / "runtime" / slug
     (skill_dir / "scripts").mkdir(parents=True)
@@ -158,6 +163,7 @@ def _tool(
         descriptors={slug: descriptor},
         run_id="run-1",
         requires_sandbox=room,
+        **context,
     )
     return _create_skill_execute_tool(ctx), output_dir
 
@@ -396,6 +402,16 @@ async def test_the_result_says_how_to_show_the_pictures_this_command_made(
         "![image](/api/conversations/thread-1/files/월별%20매출%20%281%29.png)"
     )
     assert {"월별 매출 (1).png", "table.csv", "old.png"} < set(files.split(", "))
+
+
+async def test_a_trial_of_a_skill_draft_names_no_address(fake: FakeSandbox, tmp_path: Path) -> None:
+    """Its files belong to no chat, so no address opens them."""
+    fake.run_stdout, fake.outputs = "saved", {"chart.png": b"png-bytes"}
+    tool, _ = _tool(tmp_path, audit_kind="skill_builder.draft_test")
+
+    told, files = (await _invoke(tool)).split("\n\nOUTPUT_FILES: ")
+
+    assert told == "saved\n" and "chart.png" in files.split(", ")
 
 
 async def test_an_approved_picture_command_says_how_to_show_it(

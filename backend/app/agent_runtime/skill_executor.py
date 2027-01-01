@@ -620,7 +620,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             files = await asyncio.to_thread(_collect_outputs)
         if files:
             result += "\n\n"
-            if output_dir is not None and ctx.thread_id:
+            in_chat = ctx.thread_id and ctx.audit_kind == "execute_in_skill"
+            if output_dir is not None and in_chat:
                 made = await asyncio.to_thread(_output_signatures, output_dir)
                 result += picture_note(
                     ctx.thread_id, (n for n in files if made.get(n) != earlier.get(n))
