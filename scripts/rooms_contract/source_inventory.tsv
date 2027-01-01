@@ -1966,7 +1966,8 @@ services/readiness_service.py	chat_identity	source=AgentRunSource.CHAT	origin
 services/regeneration_resume.py	continue_regeneration	run.source == 'resume'	private-only
 services/retention/conversations.py	delete_conversation_row	Conversation.source == 'side_chat'	retain
 services/retention/conversations.py	delete_conversation_row	source='ui'	retain
-services/returned_turns.py	returned_turns	source == 'chat' and (not parent) and (rid not in receipts) and (not meta.get('inbox_source'))	private-only
+services/returned_turns.py	_asks	run.source in ('chat', 'start', 'edit') and (not any(map(meta.get, (INPUT_KEY, ACTIVATION, RESUME, 'inbox_source'))))	private-only
+services/returned_turns.py	_turns	run.source == 'chat' and (not run.parent_run_id) and (rid not in receipts) and (not meta.get('inbox_source'))	private-only
 services/room_answer_source.py	answer_source	room_context_for_question(db, wait.id, actor=actor, stage='decision', authz=authz)	room-question
 services/room_answer_source.py	answer_source	room_question_runtime_enabled(stamped)	room-question
 services/room_answer_source.py	answer_source	context.control_version != ROOM_CONTROL_VERSION	room-question
