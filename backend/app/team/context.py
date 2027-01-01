@@ -106,6 +106,14 @@ async def _messages(db: AsyncSession, ctx: OrgContext, team: Team) -> list[Messa
     return rows
 
 
+async def _member(
+    db: AsyncSession, ctx: OrgContext, team: Team, task_id: UUID, without: frozenset[UUID]
+) -> Bound:
+    """One whose words are read again here, which takes its rights and not what it ran with."""
+    pins = await stored_pins(db, ctx, team, task_id)
+    return await resolve(db, team, task_id, pins, "publish", without=without, again=True)
+
+
 class _Reads:
     """Whether single messages of a team may be read now. Members are looked up only once."""
 
@@ -133,8 +141,7 @@ class _Reads:
             raise deny()
         for tid in (row.sender_id, row.recipient_id):
             if tid not in actors:
-                pins = await stored_pins(db, self.ctx, team, tid)
-                actors[tid] = await resolve(db, team, tid, pins, "publish", without=self.without)
+                actors[tid] = await _member(db, self.ctx, team, tid, self.without)
         a, b = actors[row.sender_id], actors[row.recipient_id]
         for member, run in ((a, row.source_run_id), (b, row.consuming_run_id)):
             if run and (member.task.id, run) not in self._ran:
@@ -374,8 +381,7 @@ async def _root(db: AsyncSession, ctx: OrgContext, team: Team, without: frozense
     root_id = await db.scalar(select(Task.id).filter_by(**owner(ctx), team_id=team.id, mode="root"))
     if not root_id:
         raise deny()
-    pins = await stored_pins(db, ctx, team, root_id)
-    return await resolve(db, team, root_id, pins, "publish", without=without)
+    return await _member(db, ctx, team, root_id, without)
 
 
 async def _output_member(
@@ -414,8 +420,7 @@ async def _output_member(
         or row.result_digest != digest([str(row.id), attempt.checkpoint, row.result])
     ):
         raise deny()
-    pins = await stored_pins(db, ctx, team, tid)
-    source = await resolve(db, team, tid, pins, "publish", without=without)
+    source = await _member(db, ctx, team, tid, without)
     pair(source, root)
     if (
         source.run.id != row.run_id

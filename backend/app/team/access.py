@@ -131,8 +131,14 @@ def snapshot(run: ConversationRun, pins: Pins) -> str:
 
 
 async def authorize_child(
-    db: AsyncSession, ctx: OrgContext, run: ConversationRun, actor: Participant
+    db: AsyncSession,
+    ctx: OrgContext,
+    run: ConversationRun,
+    actor: Participant,
+    *,
+    again: bool = False,
 ) -> None:
+    from app.exceptions import AppError
     from app.models.organization import Organization
 
     if not actor.actor_agent_id:
@@ -140,10 +146,23 @@ async def authorize_child(
     epoch = await db.scalar(select(Organization.authz_epoch).filter_by(id=ctx.org_id))
     if epoch is None:
         raise deny()
-    target = await child_history_target(
-        db, ctx, run.id, actor.actor_agent_id, conversation_id=run.conversation_id, epoch=epoch
-    )
-    if not target or not await child_history_target_is_current(db, ctx, target, (run.id,)):
+    try:
+        target = await child_history_target(
+            db,
+            ctx,
+            run.id,
+            actor.actor_agent_id,
+            conversation_id=run.conversation_id,
+            epoch=epoch,
+            propagate_outage=again,
+        )
+    except AppError as exc:
+        if not again:
+            raise
+        raise deny(held=True) from exc
+    if not target or not await child_history_target_is_current(
+        db, ctx, target, (run.id,), stopped=again
+    ):
         raise deny()
 
 
@@ -307,10 +326,12 @@ async def resolve(
     posted_reply: bool = False,
     owner_decision: bool = False,
     without: Collection[UUID] = (),
+    again: bool = False,
 ) -> Bound:
     """``publish`` proves what was already read, so the chat may have gone on in another branch.
 
-    ``without``: what the reader leaves out (``withdrawn``)."""
+    ``without``: what the reader leaves out (``withdrawn``). ``again``: whether the member's keys,
+    tools and skills may have changed since (``check_access``)."""
     ctx = pins.context
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     task = await db.scalar(
@@ -332,7 +353,9 @@ async def resolve(
         or (task.mode != "independent" and actor.request_id != team.request_id)
     ):
         raise deny()
-    access = await check_access(db, actor.participant_id, "publish" if passive else action, pins)
+    access = await check_access(
+        db, actor.participant_id, "publish" if passive else action, pins, again=again
+    )
     if not access.allowed:
         raise deny(held=access.code == "held")
     run = await db.get_one(ConversationRun, actor.run_id, populate_existing=True)
@@ -353,7 +376,7 @@ async def resolve(
     ):
         raise deny()
     if task.mode == "delegated":
-        await authorize_child(db, ctx, run, actor)
+        await authorize_child(db, ctx, run, actor, again=again)
     elif task.mode == "independent":
         from app.team.independent import original, queued_digest, registered
 

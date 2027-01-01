@@ -94,9 +94,15 @@ def definition_pins(pins: tuple[CredentialPin, ...]) -> list[DefinitionPin]:
 
 
 async def bindings_current(
-    db: AsyncSession, ctx: OrgContext, subject: UUID, pins: Collection[ResourcePin]
+    db: AsyncSession,
+    ctx: OrgContext,
+    subject: UUID,
+    pins: Collection[ResourcePin],
+    *,
+    again: bool = False,
 ) -> bool:
-    """Whether every resource still uses the account it was pinned with.
+    """Whether every resource still uses the account it was pinned with, or with ``again``
+    whether none was disconnected from it. It may use another one by now.
 
     The resources are held first, in the order of their ids, and then their connections. All
     the tools of one server share its pin, and it is asked for once.
@@ -123,7 +129,14 @@ async def bindings_current(
         accounts = await _accounts(db, ctx, subject, kind, personal)
         for resource_id, mode, profile_id, credential_id in wanted:
             resource = resources.get(resource_id)
-            if resource is None or resource.credential_mode != mode:
+            if resource is None:
+                return False
+            if again:
+                mine = {key for (one, _), key in accounts.items() if one == resource_id}
+                if not (credential_id in mine if mode == "per_user" else resource.credential_id):
+                    return False
+                continue
+            if resource.credential_mode != mode:
                 return False
             if mode == "shared":
                 current = resource.credential_id
