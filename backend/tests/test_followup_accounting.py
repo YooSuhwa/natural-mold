@@ -521,5 +521,8 @@ async def test_gateway_missing_usage_is_visible_without_reopening_the_followup(
     [hold] = (await db.scalars(select(Reservation))).all()
     assert attempt.outcome == "success" and hold.state == "settled"
     [charge] = (await db.scalars(select(SpendEvent))).all()
-    assert charge.tokens_out == 0 and charge.cost_usd == hold.actual_amount
+    assert charge.tokens_in and charge.tokens_out == 4
+    assert charge.cost_source == "estimate"
+    expected = charge.tokens_in * Decimal("0.00001") + 4 * Decimal("0.00002")
+    assert charge.cost_usd == hold.actual_amount == expected
     assert await db.scalar(select(TokenUsage)) is None
