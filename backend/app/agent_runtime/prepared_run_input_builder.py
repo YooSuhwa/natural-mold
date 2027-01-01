@@ -448,7 +448,7 @@ def build_preparation_inputs(
     if split:
         from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
         from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY
-        from app.team.split import TEMP
+        from app.team.split import TEAM_TASKS, TEMP
 
         if any(c["name"] == TEMP for c in children):
             raise unsupported("team_role_conflict")
@@ -473,27 +473,7 @@ def build_preparation_inputs(
         )
         child_sets.append(temporary)
         child_tools[f"root/{TEMP}"] = temporary.names
-        guides.append(
-            "## Team tasks\n"
-            "Start a collaborative assignment with start_team_task. "
-            "You are the parent and can answer your own subagents. "
-            "Copy subagent_type exactly from the registered task catalog, including any "
-            "agent_ prefix. A role label or a teammate ID is not a subagent_type. "
-            "Use only the requested roles. Never delegate your own role. "
-            "Use temporary-researcher only for a requested role without a registered agent. "
-            "Keep each task description to a short statement of the actual assignment. "
-            "Keep tool parameters out of it. Never invent missing evidence or ask a "
-            "subagent to fabricate it. Report any remaining gaps. "
-            "By default omit await_question. A single assignee should ask you directly. "
-            "Only when two different subagents must consult each other, "
-            "start their data source with await_question=true then immediately start "
-            "the asker with await_question=false. The asker should find its peer by public "
-            "scope and ask a required question directly. Do not relay peer data. "
-            "Wait by task_id, one tool call at a time. "
-            "For an incoming team question use reply_team_message if you know the answer. "
-            "If the user must decide, use request_user_decision, never ask_user for it. "
-            "Answer any question and wait again before finishing."
-        )
+        guides.append(TEAM_TASKS)
     if trigger or cfg.unattended_approval is not None:
         _refuse_unattended_approvals(sources, bindings, root_tools, child_sets)
     goal_middleware: list[AgentMiddleware[Any, Any, Any]] = []
