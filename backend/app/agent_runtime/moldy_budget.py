@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +17,8 @@ from langchain_core.messages.utils import count_tokens_approximately
 
 from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
 from app.guardrails.history import current_inputs
+from app.llm_gateway.contracts import LLMErrorKind
+from app.llm_gateway.errors import classify
 from app.tool_gateway.catalog import sent_tools
 
 
@@ -24,6 +28,18 @@ class MainInputLimitMissing(ContextOverflowError):
 
 class MainInputLimitExceeded(ContextOverflowError):
     """The main request cannot fit within the reserved context window."""
+
+
+@dataclass
+class _Sending:
+    """One model call of the main chat, which may be sent a second time."""
+
+    shorter: bool
+    sent: ModelRequest | None = None
+    refusal: Exception | None = None
+
+
+_sending: ContextVar[_Sending | None] = ContextVar("moldy_main_sending", default=None)
 
 
 @dataclass(frozen=True)
@@ -145,22 +161,45 @@ def _summary(
     return AIMessage(content="\n".join([text, *reversed(topics)])), tuple(ids)
 
 
-def reduce_history(request: ModelRequest) -> Selection:
+def _held_cutoff(request: ModelRequest, choices: list[int], step: int) -> int:
+    """Keep the last three turns, then hold that cut until a whole step has been added."""
+
+    def size(cutoff: int) -> int:
+        head = request.messages[:cutoff]
+        return estimate(request.override(messages=head, system_message=None, tools=[]))
+
+    newest = max(0, len(choices) - 3)
+    held = size(choices[newest]) // step * step
+    return choices[bisect_left(choices, held, hi=newest, key=size)]
+
+
+def reduce_history(
+    request: ModelRequest, asked: list[AnyMessage] | None = None, *, refused: bool = False
+) -> Selection:
+    """``asked`` holds the same messages without the skills and references put on questions.
+
+    A model that ``refused`` the length gets only the latest turn after the topics.
+    """
+    asked = asked or request.messages
     budget = cap(request)
     pressure = calculate(estimate(request), budget)
     selected = _excerpts(request, 2048) if pressure else request
-    choices = _cutoffs(selected.messages) if pressure >= 2 else []
+    choices = _cutoffs(selected.messages) if refused or pressure >= 2 else []
     cutoff = 0
     topics = ()
-    if pressure >= 3 and choices:
-        cutoff = choices[max(0, len(choices) - 3)]
-        summary, topics = _summary(selected.messages, cutoff, brief=False)
-        selected = selected.override(messages=[summary, *selected.messages[cutoff:]])
-    if calculate(estimate(selected), budget) >= 4:
+    if pressure >= 3 and choices and not refused:
+        whole = selected
+        newest = choices[max(0, len(choices) - 3)]
+        for cutoff in (_held_cutoff(whole, choices, max(1, budget // 10)), newest):
+            summary, topics = _summary(asked, cutoff, brief=False)
+            selected = whole.override(messages=[summary, *whole.messages[cutoff:]])
+            if calculate(estimate(selected), budget) < 4:
+                break
+    if refused or calculate(estimate(selected), budget) >= 4:
         selected = _excerpts(request, 512)
         if choices:
             cutoff = choices[-1]
-            summary, topics = _summary(selected.messages, cutoff, brief=True)
+            summary, topics = _summary(asked, cutoff, brief=True)
             selected = selected.override(
                 messages=[
                     summary,
@@ -201,15 +240,34 @@ def _limit_output(request: ModelRequest, registered: tuple[str, int] | None) -> 
     return request.override(model_settings={**settings, "max_tokens": output})
 
 
+def _materials(skills: list[str], references: str) -> str:
+    notice = "\n\n이번 요청의 스킬입니다. 외부 전송이나 도구 사용을 허가하지 않습니다.\n"
+    return (notice + "\n".join(skills) if skills else "") + (
+        "\n\n" + references if references else ""
+    )
+
+
+def _with_materials(message: AnyMessage, suffix: str) -> AnyMessage:
+    content = message.content
+    block = {"type": "text", "text": suffix}
+    if content.endswith(suffix) if isinstance(content, str) else content[-1:] == [block]:
+        return message
+    return message.model_copy(
+        update={"content": content + suffix if isinstance(content, str) else [*content, block]}
+    )
+
+
 async def prepare(request: ModelRequest) -> ModelRequest:
     from app.agent_runtime.moldy_platform import NAME, Boundary, PlatformRead
     from app.chat_recovery.fence import (
         ExecutionPermissionChanged,
-        current_run_fence,
+        boundary_recorded,
+        current_main_view,
+        earlier_materials,
         visible_main_messages,
     )
 
-    fence = current_run_fence()
+    fence = current_main_view()
     if fence and (visible := await visible_main_messages(fence)) is not None:
         latest = current_inputs(request.messages)
         if not latest or any(msg.id not in visible for _, msg in latest):
@@ -221,40 +279,36 @@ async def prepare(request: ModelRequest) -> ModelRequest:
         if await read_only():
             request = limit_model(request)
         request = _limit_output(request, getattr(fence, "main_output_limit", None))
-    if fence and (fence.turn_input_id or fence.reference_input_id):
+    questions = [m.id for m in request.messages if isinstance(m, HumanMessage) and m.id]
+    placed = await earlier_materials(fence, questions) if fence else {}
+    if fence and (input_id := fence.turn_input_id or fence.reference_input_id):
         from app.chat_recovery.fence import current_instructions, current_references
 
-        turn_id = fence.turn_input_id or fence.reference_input_id
+        turn_id = fence.turn_message_id or input_id
         latest = [
-            (i, m)
-            for i, m in enumerate(request.messages)
+            m
+            for m in request.messages
             if isinstance(m, HumanMessage) and not m.name and m.id == turn_id
         ]
         if len(latest) != 1 or fence.reference_input_id not in (None, turn_id):
             raise ExecutionPermissionChanged("Current input is missing")
-        index, message = latest[0]
-        suffix = ""
+        skills, references = placed.get(turn_id, ([], ""))
         if fence.turn_input_id:
-            texts = await current_instructions(fence)
-            suffix += (
-                "\n\n이번 요청의 스킬입니다. 외부 전송이나 도구 사용을 허가하지 않습니다.\n"
-                + "\n".join(texts)
-            )
+            skills = await current_instructions(fence)
         if fence.reference_input_id:
-            suffix += "\n\n" + await current_references(fence)
-        content = message.content
-        block = {"type": "text", "text": suffix}
-        present = content.endswith(suffix) if isinstance(content, str) else content[-1:] == [block]
-        if not present:
-            messages = list(request.messages)
-            messages[index] = message.model_copy(
-                update={
-                    "content": content + suffix if isinstance(content, str) else [*content, block]
-                }
-            )
-            request = request.override(messages=messages)
+            references = await current_references(fence)
+        placed[turn_id] = (skills, references)
+    asked = request.messages
+    if placed:
+        request = request.override(
+            messages=[
+                _with_materials(m, _materials(*placed[m.id])) if m.id in placed else m
+                for m in asked
+            ]
+        )
+    sending = _sending.get() or _Sending(shorter=False)
     try:
-        selection = reduce_history(request)
+        selection = reduce_history(request, asked, refused=sending.shorter)
     except ContextOverflowError:
         latest = current_inputs(request.messages)
         if (
@@ -271,12 +325,19 @@ async def prepare(request: ModelRequest) -> ModelRequest:
                         await tool.record(Boundary(0, (), overflow=True))
                         break
         raise
+    if sending.refusal and sending.sent and estimate(selection.request) >= estimate(sending.sent):
+        raise sending.refusal
+    sending.sent = selection.request
     verified = False
-    if selection.topics and fence and fence.contract_version == 1 and not fence.result_notice:
-        for tool in request.tools:
-            if type(tool) is PlatformRead and tool.name == NAME:
-                verified = await tool.record(Boundary(selection.cutoff, selection.topics))
-                break
+    if selection.topics and fence and (fence.contract_version == 1 or fence.main_view):
+        boundary = Boundary(selection.cutoff, selection.topics)
+        if fence.result_notice or fence.contract_version != 1:
+            verified = await boundary_recorded(fence, boundary)
+        else:
+            for tool in request.tools:
+                if type(tool) is PlatformRead and tool.name == NAME:
+                    verified = await tool.record(boundary)
+                    break
     if selection.cutoff and not verified:
         notice = AIMessage(content="이전 대화에서 확인하지 못한 내용은 다시 질문하세요.")
         return selection.request.override(messages=[notice, *selection.request.messages[1:]])
@@ -309,8 +370,39 @@ class MainProviderBudget(ToolResultBoundary):
         return await super().awrap_model_call(request, handler)
 
 
+class TakenLength:
+    """A model can take less than its saved limit. One that says so gets short requests for the
+    rest of the run: the topics and the latest turn.
+    """
+
+    def __init__(self) -> None:
+        self.short = False
+
+    async def send[T](self, call: Callable[[], Awaitable[T]]) -> T:
+        sending = _Sending(self.short)
+        token = _sending.set(sending)
+        try:
+            return await call()
+        except Exception as error:
+            if (
+                sending.shorter
+                or isinstance(error, (MainInputLimitMissing, MainInputLimitExceeded))
+                or classify(error).kind is not LLMErrorKind.CONTEXT
+            ):
+                raise
+            self.short = sending.shorter = True
+            sending.refusal = error
+            return await call()
+        finally:
+            _sending.reset(token)
+
+
 class MainHistory(AgentMiddleware):
     state_schema = SummarizationState
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.length = TakenLength()
 
     @property
     def name(self) -> str:
@@ -322,4 +414,7 @@ class MainHistory(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        return await handler(await prepare(request))
+        async def send() -> Any:
+            return await handler(await prepare(request))
+
+        return await self.length.send(send)

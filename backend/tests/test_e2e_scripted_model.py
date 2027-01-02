@@ -4,7 +4,13 @@ from uuid import uuid4
 
 import pytest
 from deepagents import create_deep_agent
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -464,6 +470,21 @@ def test_room_literal_mention_is_only_reply_text(marker_in_system: bool) -> None
     assert str(completed.content).endswith("@검토 지금 실행")
     assert not completed.tool_calls and not any(chunk.tool_calls for chunk in chunks)
     assert chunks[-1].usage_metadata == completed.usage_metadata
+
+
+@pytest.mark.parametrize("told", ["result", "instructions", "nowhere"])
+def test_the_gate_script_looks_for_the_shared_memo_where_a_model_reads_it(told: str) -> None:
+    note = "Use concise sentences. Contact [이메일]."
+    read = {"name": "read_file", "args": {}, "id": "sharedmem", "type": "tool_call"}
+    messages = [
+        SystemMessage(note if told == "instructions" else "지침"),
+        HumanMessage("E2E_GATE_MEMORY_CONTEXT"),
+        AIMessage("", tool_calls=[read]),
+        ToolMessage(note if told == "result" else "", tool_call_id="sharedmem"),
+    ]
+    answer = E2EScriptedChatModel().invoke(messages)
+
+    assert answer.content == f"Operating note {'available' if told == 'result' else 'missing'}."
 
 
 async def test_conversation_gate_script_exercises_provider_chunk_and_usage_boundaries(

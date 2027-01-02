@@ -22,10 +22,13 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import QueryParams
 
+from app.agent_runtime.conversation_checkpointer import require_conversation_thread
 from app.agent_runtime.memory_paths import origin_run, origin_run_path
 from app.authz.conversation_run_scope import owned_run_predicate
 from app.authz.credential_binding_scope import my_bindings
+from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_locks import lock_query
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.scoping import private_scope_predicate
 from app.authz.skill_binding_scope import skill_binding_scope_predicate
@@ -369,7 +372,7 @@ async def open_checkpoint_wait(
     except (GateRejected, ConflictError):
         return None
     pending = await read_pending_checkpoint(
-        db, conversation=conversation, context=context, parent_run=run
+        db, conversation=conversation, context=context, parent_run=run, goes_on=True
     )
     if pending is None:
         return None
@@ -454,9 +457,10 @@ async def record_checkpoint_wait(run_id: uuid.UUID, context: OrgContext) -> uuid
     """3-1 once the run's ``interrupted`` state committed, beside its approval recording, in
     a session of its own: with the wait, runtime and card flags, the run waits for the
     server's resume (``open_checkpoint_wait``) under the conversation lock, unless a later
-    run or the run's resume came first. A Room run, an independent job or a builder chat
-    does not wait. Best effort: a failure is logged, and the card answers the interrupt
-    itself as before the wait."""
+    run or the run's resume came first. Reading a chat with team messages takes locks that
+    precede the conversation's, so that check comes first. A Room run, an independent job or
+    a builder chat does not wait. Best effort: a failure is logged, and the card answers the
+    interrupt itself as before the wait."""
     if (
         not requirements.wait_enabled()
         or not requirements.runtime_enabled()
@@ -483,7 +487,10 @@ async def record_checkpoint_wait(run_id: uuid.UUID, context: OrgContext) -> uuid
                 AGENT_BUILDER_SOURCE,
             ):
                 return None
-            conversation = await db.scalar(
+            await require_conversation_thread(db, str(target.id), context, goes_on=True)
+            conversation = await lock_query(
+                db,
+                LockClass.CONVERSATION,
                 select(Conversation)
                 .where(
                     Conversation.id == target.id,
@@ -491,7 +498,7 @@ async def record_checkpoint_wait(run_id: uuid.UUID, context: OrgContext) -> uuid
                     private_scope_predicate(Conversation, context),
                 )
                 .with_for_update()
-                .execution_options(populate_existing=True)
+                .execution_options(populate_existing=True),
             )
             if conversation is None:
                 return None

@@ -127,6 +127,7 @@ def _part(
     [
         ("execute_in_skill", {"skill_directory": "/runtime/t/skills/alpha"}, "alpha"),
         ("execute_in_skill", {"skill_directory": "/runtime/t/skills/alpha/"}, "alpha"),
+        ("execute_in_skill", {"skill_directory": "/runtime/t/agents/a/skills/alpha"}, "alpha"),
         ("execute_in_skill", {"skill_directory": "alpha"}, "alpha"),
         ("execute_in_skill", {"skill_directory": "/"}, None),
         ("execute_in_skill", {"skill_directory": 3}, None),

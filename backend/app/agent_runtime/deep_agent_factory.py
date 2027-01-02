@@ -10,7 +10,7 @@ from typing import Any, Protocol, cast
 from deepagents.backends import BackendProtocol, StateBackend
 from deepagents.middleware.async_subagents import AsyncSubAgent
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission
-from deepagents.middleware.memory import MemoryMiddleware
+from deepagents.middleware.skills import SkillsMiddleware
 from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT, CompiledSubAgent, SubAgent
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.human_in_the_loop import InterruptOnConfig
@@ -31,6 +31,7 @@ from app.agent_runtime.deep_agent_middleware_factory import (
 from app.agent_runtime.deep_agent_middleware_factory import (
     with_moldy_deepagents_compatibility_impl as with_moldy_deepagents_compatibility_impl,
 )
+from app.agent_runtime.deepagents_private import offered_tools
 from app.agent_runtime.interrupted_calls import InterruptedCalls
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.runtime.connection_guard_order import (
@@ -46,8 +47,11 @@ from app.agent_runtime.runtime.connection_guard_order import (
     with_question,
     with_saved_names,
 )
+from app.agent_runtime.runtime.instructions import RUN_SCRIPTS
 from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
+from app.agent_runtime.runtime.shared_memo_middleware import place_shared_memo
 from app.agent_runtime.runtime.tool_result_boundary import with_tool_result_boundary
+from app.agent_runtime.runtime.tool_texts import HELPER, rules_for_helper, told
 from app.agent_runtime.skill_executor import RootGoalSkillTool
 from app.agent_runtime.summarization_defaults import create_summarization_middleware
 from app.approvals.unattended import UnattendedMode, apply_unattended
@@ -219,6 +223,7 @@ def normalize_declarative_subagents_impl(
         )
         general_purpose = dict(
             general_purpose_subagent,
+            description=HELPER,
             model=model,
             tools=_child_tools(tools),
             middleware=general_purpose_middleware,
@@ -341,6 +346,55 @@ def _agent_permissions(
         if isinstance(item, FilesystemMiddleware) and item._permissions:  # noqa: SLF001
             return list(item._permissions)  # noqa: SLF001
     return permissions
+
+
+def _with_refusals(spec: dict[str, Any], planned: bool) -> dict[str, Any]:
+    from app.agent_runtime.moldy_budget import is_main
+    from app.agent_runtime.moldy_refused_calls import RefusedCalls, shown_reason, without_scripts
+
+    tools = list(spec.get("tools") or [])
+    if planned:
+        tools = without_scripts(tools)
+        spec = {**spec, "tools": tools}
+        if isinstance(prompt := spec.get("system_prompt"), str):
+            spec["system_prompt"] = prompt.replace(RUN_SCRIPTS, "")
+    if not is_main(tools) and not any(shown_reason(tool) for tool in tools):
+        return spec
+    return {**spec, "middleware": [RefusedCalls(), *(spec.get("middleware") or [])]}
+
+
+def _with_parent_rules(
+    children: list[dict[str, Any]], supplied: Sequence[Mapping[str, Any]] | None, rules: str
+) -> list[dict[str, Any]]:
+    """A linked agent has instructions of its own. The helper that nobody wrote any for gets
+    its parent's."""
+    name = GENERAL_PURPOSE_SUBAGENT["name"]
+    if not rules or any(spec.get("name") == name for spec in supplied or ()):
+        return children
+    return [
+        {**spec, "system_prompt": f"{spec['system_prompt']}\n\n{rules}"}
+        if spec.get("name") == name
+        else spec
+        for spec in children
+    ]
+
+
+def _with_listed_skills(
+    middleware: list[Any], subagents: list[dict[str, Any]], skills: list[str] | None, backend: Any
+) -> tuple[list[Any], list[dict[str, Any]]]:
+    """Deep Agents reads the skills but does not tell of them: Moldy's instructions list them."""
+
+    def told(stack: list[Any], sources: list[str] | None) -> list[Any]:
+        if not sources:
+            return stack
+        return [*stack, SkillsMiddleware(backend=backend, sources=sources, system_prompt=None)]
+
+    return told(middleware, skills), [
+        spec
+        if "runnable" in spec or "graph_id" in spec
+        else {**spec, "middleware": told(list(spec.get("middleware") or []), spec.get("skills"))}
+        for spec in subagents
+    ]
 
 
 def protect_child(
@@ -601,21 +655,6 @@ def build_agent_impl(
                 else protect_child(spec, conversation_gate, guard, interrupt_on, resolved_backend)
                 for spec in compatible_subagents
             ]
-        if memory is not None and not any(
-            item.name == "MemoryMiddleware" for item in compatible_middleware
-        ):
-            compatible_middleware.append(
-                MemoryMiddleware(
-                    backend=resolved_backend,
-                    sources=memory,
-                    add_cache_control=True,
-                    system_prompt=(
-                        "<agent_memory>\n{agent_memory}\n</agent_memory>\n"
-                        "Use these saved notes as reference material. Follow the current user's "
-                        "request and applicable safety policies if they conflict with a note."
-                    ),
-                )
-            )
     if conversation_gate is not None:
         from app.conversation_gate.observations import OutputObservation, observing
 
@@ -674,6 +713,10 @@ def build_agent_impl(
         }
         for spec in compatible_subagents
     ]
+    compatible_middleware = place_shared_memo(compatible_middleware, memory, resolved_backend)
+    compatible_middleware, compatible_subagents = _with_listed_skills(
+        compatible_middleware, compatible_subagents, skills, resolved_backend
+    )
     compatible_middleware, compatible_subagents = with_tool_result_boundary(
         compatible_middleware, compatible_subagents
     )
@@ -701,6 +744,19 @@ def build_agent_impl(
     from app.agent_runtime.child_failures import ChildFailureResult
 
     compatible_middleware = [*compatible_middleware, InterruptedCalls(), ChildFailureResult()]
+    from app.agent_runtime.moldy_refused_calls import RefusedCalls
+
+    if main:
+        compatible_middleware.insert(0, RefusedCalls())
+    planned = bool(fence and fence.skill_policy_mode == "enforce")
+    compatible_subagents = [
+        spec if "runnable" in spec or "graph_id" in spec else _with_refusals(spec, planned)
+        for spec in compatible_subagents
+    ]
+    if prepared_task_middleware is None:
+        compatible_subagents = _with_parent_rules(
+            compatible_subagents, subagents, rules_for_helper(system_prompt, scripts=not planned)
+        )
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,
@@ -718,6 +774,7 @@ def build_agent_impl(
         name=name,
         subagents=cast(Sequence[_DeepAgentSubagent], compatible_subagents),
     )
+    told(offered_tools(graph).values())
     if room_clock_approved:
         graph._moldy_room_datetime_approval = True  # noqa: SLF001 - consumed by the bound saver
     if room_news_approved:

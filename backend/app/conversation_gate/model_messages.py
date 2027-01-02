@@ -17,11 +17,16 @@ from langchain_core.messages import (
 from langchain_core.messages.ai import UsageMetadata
 
 from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
+from app.agent_runtime.claude_cache_marks import NOTICE_NAME
 from app.agent_runtime.message_ids import is_auto_message_id
 from app.agent_runtime.runtime.memory_recall_middleware import RECALL_MESSAGE_NAME
 from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_history_input_id, checked_saved_reference
+from app.conversation_gate.history_ids import (
+    checked_history_input_id,
+    checked_saved_reference,
+    is_delegated_input,
+)
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import Direction, GatePolicy
@@ -76,7 +81,7 @@ def without_thinking(message: AIMessage) -> AIMessage:
     if isinstance(message.content, str):
         return message
     return message.model_copy(
-        update={"content": [block for block in message.content if not _is_thinking(block)]}
+        update={"content": [block for block in message.content if not is_thinking(block)]}
     )
 
 
@@ -101,7 +106,7 @@ def without_copied_calls(message: AIMessage) -> AIMessage:
     return message.model_copy(update={"content": content, "additional_kwargs": extra})
 
 
-def _is_thinking(block: object) -> bool:
+def is_thinking(block: object) -> bool:
     """LangChain streams a redacted thinking block inside a ``non_standard`` one."""
     if isinstance(block, dict) and block.get("type") == "non_standard":
         block = block.get("value")
@@ -255,6 +260,8 @@ async def safe_message(
         message_text(message),
         direction=direction,
         model_system=model_system and type(message) is SystemMessage,
+        own_chat=isinstance(message, AIMessage)
+        or (isinstance(message, HumanMessage) and is_delegated_input()),
     )
     ident = message.id
     if ident is not None:
@@ -318,7 +325,8 @@ async def safe_message(
         )
     if isinstance(message, SystemMessage):
         return SystemMessage(id=ident, content=text, response_metadata=metadata)
-    name = message.name if message.name in (INBOX_AUTHOR, RECALL_MESSAGE_NAME) else None
+    kept = (INBOX_AUTHOR, RECALL_MESSAGE_NAME, NOTICE_NAME)
+    name = message.name if message.name in kept else None
     if policy.surface == "room_text" and message.name == RoomInstructionMiddleware.message_name:
         name = message.name
     return HumanMessage(

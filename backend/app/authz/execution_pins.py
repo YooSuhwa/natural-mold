@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.credential_binding_scope import account_bindings, available_profile
 from app.authz.org_context import OrgContext
-from app.authz.tool_definitions import DefinitionPin
+from app.authz.tool_definitions import EXECUTION_KEYS, DefinitionPin
 from app.models.mcp_server import McpServer
 from app.models.resource_credential_binding import ResourceCredentialBinding as Binding
 from app.models.tool import Tool
@@ -29,6 +29,9 @@ class ResourcePin:
     definition: DefinitionPin | None = None
     profile_id: UUID | None = None
 
+
+CONNECTED: Final = ("active", "auth_needed", "expired")
+"""The states of a key that is still the account's, if only after a new sign-in."""
 
 type CredentialPin = tuple[UUID, str] | ResourcePin | DefinitionPin
 
@@ -56,7 +59,8 @@ def credential_pins(cfg: "AgentConfig") -> tuple[CredentialPin, ...]:
             kind, resource_id, version, required = definition
             if kind != "skill" or resource_id != skill.get("id"):
                 raise ValueError("invalid skill definition")
-            result.append(DefinitionPin(kind, UUID(resource_id), version, required))
+            keys = tuple(map(UUID, skill[EXECUTION_KEYS])) if EXECUTION_KEYS in skill else None
+            result.append(DefinitionPin(kind, UUID(resource_id), version, required, keys))
     for tool in cfg.tools_config:
         pin = None
         if definition := tool.get("execution_definition"):
@@ -94,9 +98,15 @@ def definition_pins(pins: tuple[CredentialPin, ...]) -> list[DefinitionPin]:
 
 
 async def bindings_current(
-    db: AsyncSession, ctx: OrgContext, subject: UUID, pins: Collection[ResourcePin]
+    db: AsyncSession,
+    ctx: OrgContext,
+    subject: UUID,
+    pins: Collection[ResourcePin],
+    *,
+    again: bool = False,
 ) -> bool:
-    """Whether every resource still uses the account it was pinned with.
+    """Whether every resource still uses the account it was pinned with, or with ``again``
+    whether none was disconnected from it. It may use another one by now.
 
     The resources are held first, in the order of their ids, and then their connections. All
     the tools of one server share its pin, and it is asked for once.
@@ -123,7 +133,14 @@ async def bindings_current(
         accounts = await _accounts(db, ctx, subject, kind, personal)
         for resource_id, mode, profile_id, credential_id in wanted:
             resource = resources.get(resource_id)
-            if resource is None or resource.credential_mode != mode:
+            if resource is None:
+                return False
+            if again:
+                mine = {key for (one, _), key in accounts.items() if one == resource_id}
+                if not (credential_id in mine if mode == "per_user" else resource.credential_id):
+                    return False
+                continue
+            if resource.credential_mode != mode:
                 return False
             if mode == "shared":
                 current = resource.credential_id

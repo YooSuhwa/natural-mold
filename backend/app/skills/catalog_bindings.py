@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -17,6 +17,7 @@ from app.authz.org_context import OrgContext
 from app.authz.registration_state import registered
 from app.authz.service import AuthzService
 from app.chat_gateway_origin import gateway_origin
+from app.credentials.connection_requirements import builtin_substitute, substitute_tools
 from app.exceptions import AppError
 from app.guardrails.policy import resolve_tool_risk
 from app.guardrails.tool_risk import config_blocked
@@ -24,7 +25,7 @@ from app.mcp import review
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD
 from app.models.installation_plan import SkillToolRequirement
 from app.models.mcp_server import McpServer
-from app.models.mcp_tool import McpTool
+from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import Skill
 from app.models.tool import Tool
 from app.schemas.tool_requirements import DeclaredTool, Requirement
@@ -222,6 +223,19 @@ def mcp_config(tool: McpTool, server: McpServer) -> dict[str, Any]:
         "mcp_approved_definition": review.runtime_definition(tool),
         **mcp_tier(tool, server).config(),
     }
+
+
+def stand_ins(
+    left_out: list[dict[str, Any]], links: Sequence[AgentMcpToolLink]
+) -> list[dict[str, Any]]:
+    """The ``left_out`` tools that the model still sees, and that ask for their connection."""
+    own = [tool for item in left_out if (tool := builtin_substitute(item))]
+    remote = {tool["mcp_tool_id"]: tool for item in left_out for tool in substitute_tools(item)}
+    return own + [
+        {**mcp_config(link.mcp_tool, link.mcp_tool.server), **offer}
+        for link in links
+        if (offer := remote.get(str(link.mcp_tool_id)))
+    ]
 
 
 async def without_blocked(

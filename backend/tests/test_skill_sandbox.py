@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sqlalchemy import select
@@ -26,6 +26,7 @@ from app.marketplace.skill_runtime import (
     SkillToolContext,
 )
 from app.models.audit_event import AuditEvent
+from app.skills.execution import skill_dispatch
 from tests.conftest import TestSession
 
 pytestmark = pytest.mark.asyncio
@@ -123,7 +124,12 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSandbox:
 
 
 def _tool(
-    tmp_path: Path, profile: dict[str, Any] | None = None, slug: str = "demo", *, room: bool = False
+    tmp_path: Path,
+    profile: dict[str, Any] | None = None,
+    slug: str = "demo",
+    *,
+    room: bool = False,
+    **context: Any,
 ) -> tuple[Any, Path]:
     skill_dir = tmp_path / "runtime" / slug
     (skill_dir / "scripts").mkdir(parents=True)
@@ -157,6 +163,7 @@ def _tool(
         descriptors={slug: descriptor},
         run_id="run-1",
         requires_sandbox=room,
+        **context,
     )
     return _create_skill_execute_tool(ctx), output_dir
 
@@ -378,6 +385,58 @@ async def test_only_new_images_are_reported_as_output(fake: FakeSandbox, tmp_pat
     result = await _invoke(tool, slug="image-generation")
     assert result.split("OUTPUT_FILES: ")[-1] == "image-2718.png"
     assert (directory / "old.png").read_bytes() == b"older"
+
+
+async def test_the_result_says_how_to_show_the_pictures_this_command_made(
+    fake: FakeSandbox, tmp_path: Path
+) -> None:
+    fake.run_stdout = "saved"
+    fake.outputs = {"월별 매출 (1).png": b"png-bytes", "table.csv": b"a,b"}
+    tool, directory = _tool(tmp_path)
+    (directory / "old.png").write_bytes(b"older")
+
+    told, files = (await _invoke(tool)).split("\n\nOUTPUT_FILES: ")
+
+    assert told.split("\n")[-1] == (
+        "답변에 이미지를 보여 줄 때는 다음을 그대로 적습니다: "
+        "![image](/api/conversations/thread-1/files/월별%20매출%20%281%29.png)"
+    )
+    assert {"월별 매출 (1).png", "table.csv", "old.png"} < set(files.split(", "))
+
+
+async def test_a_trial_of_a_skill_draft_names_no_address(fake: FakeSandbox, tmp_path: Path) -> None:
+    """Its files belong to no chat, so no address opens them."""
+    fake.run_stdout, fake.outputs = "saved", {"chart.png": b"png-bytes"}
+    tool, _ = _tool(tmp_path, audit_kind="skill_builder.draft_test")
+
+    told, files = (await _invoke(tool)).split("\n\nOUTPUT_FILES: ")
+
+    assert told == "saved\n" and "chart.png" in files.split(", ")
+
+
+async def test_an_approved_picture_command_says_how_to_show_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx: Any = SimpleNamespace(thread_id="thread-1")
+    directory, command = "/skills/image-generation", "python scripts/generate_image.py"
+    job = SimpleNamespace(
+        ctx=ctx,
+        args={"command": command, "skill_directory": directory},
+        target=SimpleNamespace(evidence={"runner": ["image"]}),
+        stage=Path("stage"),
+    )
+    monkeypatch.setattr(skill_dispatch, "active", lambda: job)
+    monkeypatch.setattr(skill_dispatch, "recheck", AsyncMock())
+    monkeypatch.setattr(
+        "app.skills.execution.skill_images.relay", AsyncMock(return_value="image-1.webp")
+    )
+
+    result = await skill_dispatch.execute(ctx, directory, command)
+
+    assert result == (
+        "답변에 이미지를 보여 줄 때는 다음을 그대로 적습니다: "
+        "![image](/api/conversations/thread-1/files/image-1.webp)\n\nOUTPUT_FILES: image-1.webp"
+    )
 
 
 async def test_output_copy_does_not_follow_a_preexisting_temp_link(tmp_path: Path) -> None:

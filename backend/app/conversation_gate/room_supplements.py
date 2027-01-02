@@ -22,6 +22,7 @@ from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomT
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
 if TYPE_CHECKING:
+    from app.authz.room_execution_context import RoomExecutionContext
     from app.models.room_supplement import RoomSupplement
 
 
@@ -201,3 +202,47 @@ async def read_queued_room_supplements(
         _verify_source(row, receipt, source, request, message, policy, semantics)
         for row, receipt, source, request, message in sources
     ]
+
+
+async def read_answered_room_supplements(
+    db: AsyncSession, room: RoomExecutionContext
+) -> list[RoomSupplement]:
+    """What the requester added to this Room chat while its runs worked and a model answered.
+
+    One that the current policy no longer admits is left out, as is one without its admission.
+    """
+    from app.conversation_gate.room_delivery import room_policy_semantic_digest
+    from app.models.room_supplement import RoomSupplement
+
+    query = (
+        _sources()
+        .where(
+            RoomSupplement.tenant_id == room.tenant_id,
+            RoomSupplement.org_id == room.org_id,
+            RoomSupplement.room_id == room.room_id,
+            RoomSupplement.request_id == room.request_id,
+            RoomSupplement.task_id == room.task_id,
+            RoomSupplement.requester_user_id == room.user_id,
+            RoomSupplement.member_period_id == room.member_period_id,
+            RoomSupplement.confirmed_reply_digest.is_not(None),
+            RoomAssignment.binding_id == room.binding_id,
+        )
+        .order_by(RoomAssignment.attempt_no, RoomSupplement.sequence_no)
+    )
+    sources = (await db.execute(query)).tuples().all()
+    if not sources:
+        return []
+    admitted = []
+    try:
+        policy = await read_room_publication_policy(db, room.tenant_id)
+    except GateRejected:
+        return []
+    semantics = room_policy_semantic_digest(policy)
+    for row, receipt, source, request, message in sources:
+        try:
+            admitted.append(
+                _verify_source(row, receipt, source, request, message, policy, semantics)
+            )
+        except GateRejected:
+            continue
+    return admitted

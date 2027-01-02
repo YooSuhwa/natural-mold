@@ -143,7 +143,7 @@ async def _consume_batch(sessions, root, messages, monkeypatch, *, count=40):
         assert {m.id for m in rows} == set(messages)
         assert len(rows) == count and len(seen) == 2 and len(seen[0]) == count + 1
         assert all(str(m.id) in text for m, text in zip(rows, seen[0][1:], strict=True))
-        assert seen[1] == ["수집", "확인"]
+        assert seen[1] == [*seen[0], "확인"]
         assert all(m.state == "consumed" and m.read_at and m.consuming_checkpoint for m in rows)
         assert all(m.model_output_id == "first" and m.model_event_id for m in rows)
         assert len({m.model_event_id for m in rows}) == 1

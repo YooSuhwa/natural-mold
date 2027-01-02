@@ -16,8 +16,12 @@ Why each group is needed:
   (``connection_guard_order``);
 * file reads (``_get_backend_read_file_type``): the secure backends read files the way
   the stock backend does;
+* the shared memo (``_strip_html_comments``): the memo file reads as Deep Agents would read
+  it, without its HTML comments;
 * team member graphs (``compiled_subagents``): the protected checkpointer must know the
   names used by the graphs that the ``task`` tool keeps to itself;
+* tool texts (``offered_tools``): Deep Agents takes another one only from a profile that every
+  graph of the process shares;
 * summaries (``_decode_data_url``, ``_extract_data_url``, ``_rewrite_data_url_blocks``):
   the private chat summarizer and the history archive keep inline media the way the stock
   summarizer does.
@@ -47,6 +51,7 @@ from deepagents.graph import (
 from deepagents.middleware._fs_interrupt import _build_interrupt_on_from_permissions
 from deepagents.middleware._prompt_caching import append_prompt_caching_middleware
 from deepagents.middleware._tool_exclusion import _ToolExclusionMiddleware
+from deepagents.middleware.memory import _strip_html_comments
 from deepagents.middleware.summarization import (
     _decode_data_url,
     _extract_data_url,
@@ -57,14 +62,20 @@ from deepagents.profiles.harness.harness_profiles import (
     _harness_profile_for_model,
 )
 from langchain_core.runnables import RunnableBinding
+from langchain_core.tools import BaseTool
 from langgraph.pregel import Pregel
+
+
+def offered_tools(graph: Any) -> Mapping[str, BaseTool]:
+    """``graph``'s own tools by name, the same objects that its model step offers."""
+    nodes = getattr(graph, "nodes", None)
+    node = nodes.get("tools") if isinstance(nodes, Mapping) else None
+    return getattr(getattr(node, "bound", None), "tools_by_name", {})
 
 
 def compiled_subagents(graph: Any) -> list[Pregel]:
     """The team member graphs that ``graph``'s own ``task`` tool runs."""
-    node = graph.nodes.get("tools") if isinstance(graph.nodes, Mapping) else None
-    task = getattr(getattr(node, "bound", None), "tools_by_name", {}).get("task")
-    run = getattr(task, "coroutine", None)
+    run = getattr(offered_tools(graph).get("task"), "coroutine", None)
     if run is None:
         return []
     runnables = inspect.getclosurevars(run).nonlocals.get("subagent_graphs", {}).values()
@@ -89,8 +100,10 @@ __all__ = [
     "_merge_fs_interrupt_on",
     "_passed_skills_sources",
     "_rewrite_data_url_blocks",
+    "_strip_html_comments",
     "_validate_excluded_middleware_config",
     "_verify_excluded_middleware_coverage",
     "append_prompt_caching_middleware",
     "compiled_subagents",
+    "offered_tools",
 ]

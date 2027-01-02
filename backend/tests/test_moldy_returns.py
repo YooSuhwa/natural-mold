@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
+from langchain_core.messages import ToolMessage
 from sqlalchemy import func, select
 
 from app.async_tasks import results
@@ -420,6 +421,21 @@ async def test_return_worker_delivery_has_matching_admission(db, ended, monkeypa
     assert start.await_args and "조사 자료" in str(start.await_args.kwargs["input_payload"])
 
 
+async def test_a_result_keeps_the_time_zone_of_the_last_question(db, ended):
+    ctx = unit_context(TEST_USER_ID)
+    asked = await db.get_one(ConversationRun, ended.parent_run_id)
+    dates = [*asked.metadata_json["basic_tools_v2"]]
+    dates[2] = "America/New_York"
+    asked.metadata_json = {**asked.metadata_json, "basic_tools_v2": dates}
+    receipt = await results.deliver_result(db, ended, ctx)
+    await db.commit()
+    assert receipt and receipt.input
+    claimed = await claim_next_input(db, conversation_id=ended.parent_conversation_id, context=ctx)
+    assert claimed and claimed.run.execution_contract_version == 1
+    assert claimed.run.metadata_json
+    assert claimed.run.metadata_json["basic_tools_v2"][2:] == ["America/New_York", True]
+
+
 async def test_result_has_no_dispatch_when_contract_disabled(db, ended, monkeypatch):
     ctx = unit_context(TEST_USER_ID)
     receipt = await results.deliver_result(db, ended, ctx)
@@ -436,9 +452,10 @@ async def test_summary_cannot_call_tools_even_if_the_model_attempts_one(monkeypa
     from unittest.mock import MagicMock
 
     from app.agent_runtime import recovery_tool_middleware as module
+    from app.agent_runtime.moldy_refused_calls import RESULT_TURN
     from app.chat_recovery.fence import run_fence_scope
 
-    fence = MagicMock(result_notice="notice")
+    fence = MagicMock(result_notice="notice", main_view=None)
     monkeypatch.setattr(module, "_require_owner", AsyncMock())
     mw = module.RecoveryToolMiddleware()
     handler = AsyncMock()
@@ -448,6 +465,8 @@ async def test_summary_cannot_call_tools_even_if_the_model_attempts_one(monkeypa
         request.override.assert_called_once_with(tools=[], tool_choice=None)
         handler.assert_awaited_once_with(request.override.return_value)
         tools = AsyncMock()
-        with pytest.raises(module.ToolRecoveryBlocked):
-            await mw.awrap_tool_call(request, tools)
+        request.tool_call = {"name": "write_file", "id": "call", "args": {}}
+        answer = await mw.awrap_tool_call(request, tools)
+        assert isinstance(answer, ToolMessage)
+        assert (answer.status, answer.content) == ("error", RESULT_TURN)
         tools.assert_not_awaited()

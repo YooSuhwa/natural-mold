@@ -185,11 +185,18 @@ async def _require_delegation(target: ChildTarget, context: OrgContext, child_id
 
 
 async def _require_child_available(
-    db: AsyncSession, context: OrgContext, target: ChildTarget, child_agent_id: UUID
+    db: AsyncSession,
+    context: OrgContext,
+    target: ChildTarget,
+    child_agent_id: UUID,
+    *,
+    stopped: bool = False,
 ) -> None:
     policy = await resolve_tool_risk(db, context.tenant_id, target.profile)
     if policy and policy.switched_off(agent_ref(child_agent_id, target.child_name)):
         raise ChildTaskStopped("revoked")
+    if stopped:
+        return
     await refuse_run(db, tenant_id=context.tenant_id, agent_id=target.parent_id)
     await refuse_run(db, tenant_id=context.tenant_id, agent_id=child_agent_id)
 
@@ -202,6 +209,7 @@ async def child_history_target(
     *,
     conversation_id: UUID,
     epoch: int,
+    propagate_outage: bool = False,
 ) -> ChildTarget | None:
     """Obtain a live remote decision without entering the execution or dispatch paths."""
     try:
@@ -213,7 +221,7 @@ async def child_history_target(
     except ChildTaskStopped:
         return None
     except AppError as exc:
-        if exc.status in {403, 404, 503}:
+        if exc.status in {403, 404} or (exc.status == 503 and not propagate_outage):
             return None
         raise
 
@@ -223,10 +231,14 @@ async def child_history_target_is_current(
     context: OrgContext,
     target: ChildTarget,
     run_ids: tuple[UUID, ...],
+    *,
+    stopped: bool = False,
 ) -> bool:
-    """After all remote decisions, recheck local policy and each admission's identities."""
+    """After all remote decisions, recheck local policy and each admission's identities.
+
+    ``stopped``: what the child said may be read while it is stopped."""
     try:
-        await _require_child_available(db, context, target, target.child_id)
+        await _require_child_available(db, context, target, target.child_id, stopped=stopped)
         for run_id in run_ids:
             if target != await _target(db, context, run_id, target.child_id):
                 return False

@@ -288,6 +288,7 @@ _SDK_FILES = {
     "agent_runtime/runtime/stream_guard.py": "recognizes provider errors",
     "agent_runtime/run_error_codes.py": "recognizes provider errors",
     "conversation_gate/model_middleware.py": "recognizes the class of the model it guards",
+    "services/model_input_limits.py": "reads the input limits that each library lists",
 }
 
 

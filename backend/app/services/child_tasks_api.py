@@ -30,6 +30,7 @@ from app.schemas.conversation_child_task import (
     ChildTaskResponse,
 )
 from app.services.conversation_run_service import readable_conversation_run_ids
+from app.services.returned_turns import TeamCheck, may_hide, shown_turns
 
 _CONVERSATIONAL = {"running", "awaiting_approval"}
 
@@ -187,10 +188,11 @@ async def list_child_tasks(
     result: list[ChildTaskResponse] = []
     visible_count = 0
     next_offset = None
+    screen = TeamCheck()
     async for child_id in _candidate_ids(db, scoped, max(50, limit + 1)):
         open_request_memo()
         try:
-            child, _ = await _load(db, conversation_id, child_id, context)
+            child, _ = await _load(db, conversation_id, child_id, context, screen=screen)
             if len(result) == limit:
                 next_offset = offset + limit
                 break
@@ -216,13 +218,24 @@ async def _load(
     context: OrgContext,
     *,
     command: bool = False,
+    screen: TeamCheck | None = None,
 ) -> tuple[ConversationChildTask, ConversationRun]:
+    """``screen``: only what the screen shows of the chat (``returned_turns.shown_turns``). That is
+    checked in a transaction of its own, because it locks more than one child."""
     conversation = await require_private_conversation(db, conversation_id, context)
     scoped = await _in_conversation(db, conversation, context)
     stmt = scoped.where(ConversationChildTask.id == child_id)
-    child = await db.scalar(stmt)
-    if child is None:
+    row = (await db.execute(stmt.add_columns(may_hide(conversation_id)))).one_or_none()
+    if row is None:
         raise _not_found()
+    child, in_team = row
+    if screen and in_team:
+        denied = (await shown_turns(db, context, conversation_id, screen)).denied
+        hidden = denied & {child.run_id, child.current_run_id}
+        await db.rollback()
+        if hidden:
+            raise _not_found()
+        return await _load(db, conversation_id, child_id, context, command=command)
     current_id = child.current_run_id
     run = await _authorize_target(db, context, child)
     if command and conversation.source == INDEPENDENT_JOB_SOURCE:
@@ -340,8 +353,10 @@ async def lock_child_for_cancel(
     conversation_id: UUID,
     child_id: UUID,
     context: OrgContext,
+    *,
+    screen: TeamCheck | None = None,
 ) -> ConversationChildTask:
-    child, run = await _load(db, conversation_id, child_id, context, command=True)
+    child, run = await _load(db, conversation_id, child_id, context, command=True, screen=screen)
     if child.status != "cancelled":
         await _require_open(db, context, child, run)
     return child
@@ -353,7 +368,7 @@ async def cancel_child(
     child_id: UUID,
     context: OrgContext,
 ) -> ChildTaskResponse:
-    child = await lock_child_for_cancel(db, conversation_id, child_id, context)
+    child = await lock_child_for_cancel(db, conversation_id, child_id, context, screen=TeamCheck())
     if child.status != "cancelled":
         from app.team.cancellation import close_child_exchange
 
@@ -375,9 +390,10 @@ async def wait_for_child(
 ) -> ChildTaskResponse:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_seconds
+    screen = TeamCheck()
     while True:
         open_request_memo()
-        child, _ = await _load(db, conversation_id, child_id, context)
+        child, _ = await _load(db, conversation_id, child_id, context, screen=screen)
         response = await _view(db, child)
         await db.rollback()
         remaining = deadline - loop.time()

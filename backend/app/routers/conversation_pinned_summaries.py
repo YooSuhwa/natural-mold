@@ -121,7 +121,7 @@ async def _load_sources(
     context: OrgContext,
 ) -> tuple[tuple[SummarySource, ...], tuple[SummarySource, ...]]:
     saver = await conversation_checkpointer(
-        str(conversation_id), context, db=db, saver=get_checkpointer
+        str(conversation_id), context, db=db, saver=get_checkpointer, goes_on=True
     )
     checkpoints = await _collect_checkpoints(saver, str(conversation_id))
     if not checkpoints:
@@ -177,7 +177,7 @@ async def write_pinned_summary(
     _conv: PinnedConversationRef = Depends(owned_conversation),
     context: OrgContext = Depends(get_org_context),
 ) -> PinnedConversationSummaryResponse:
-    conv = await lock_summary_source(db, conversation_id, context)
+    conv, _ = await lock_summary_source(db, conversation_id, context)
     active, historical = await _load_sources(
         conversation_id, conv.active_branch_checkpoint_id, db=db, context=context
     )

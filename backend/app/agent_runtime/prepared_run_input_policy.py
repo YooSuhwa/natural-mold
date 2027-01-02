@@ -195,6 +195,28 @@ def configured_middleware_types(
     ]
 
 
+def has_live_chat_tools(cfg: AgentConfig, *, split: bool) -> bool:
+    """Whether a chat has tools that read or change other chats and work while it runs."""
+    return bool(
+        (cfg.past_conversations and not split)
+        or cfg.async_subagents
+        or cfg.conversation_messages
+        or cfg.workflow_tools
+    )
+
+
+def needs_execution_receipt(cfg: AgentConfig) -> bool:
+    """Whether a chat under the execution contract has calls that leave a receipt."""
+    from app.credentials.connection_requirements import offers_stand_in
+
+    return bool(
+        cfg.tools_config
+        or cfg.subagents_config
+        or cfg.agent_skills
+        or offers_stand_in(cfg.connection_skipped)
+    )
+
+
 def require_frozen_connections(
     configs: Iterable[Mapping[str, Any]], *, excluded: bool, subject: str = ""
 ) -> None:

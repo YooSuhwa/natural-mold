@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from app.agent_runtime.chat_steer_protocol import ChatSteerStore
     from app.agent_runtime.room_actor_policy import RoomActorPolicy
     from app.agent_runtime.room_skill_connections import RoomSkillConnection
+    from app.agent_runtime.runtime.placed_context import PlacedRecall
     from app.authz.execution_pins import CredentialPin
     from app.authz.runtime_access_planner import RuntimeAccessPlan
     from app.conversation_gate.policy import GatePolicy
@@ -105,6 +106,10 @@ class AgentConfig:
     )
     goal_context: str | None = field(default=None, kw_only=True)
     goal_followup: bool = field(default=False, kw_only=True)
+    goal_placed: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
+    goal_keep_question: Callable[[str], Awaitable[None]] | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
     model_params: dict[str, Any] | None = None
     model_catalog: dict[str, Any] = field(default_factory=dict, kw_only=True, repr=False)
     staged_models: StagedModels | None = field(
@@ -112,6 +117,7 @@ class AgentConfig:
     )
     middleware_configs: list[dict[str, Any]] | None = None
     agent_skills: list[dict[str, Any]] | None = None
+    unplanned_skills: bool = field(default=False, kw_only=True)
     agent_id: str | None = None
     agent_name: str | None = None
     provider_api_keys: dict[str, str | None] | None = None
@@ -162,6 +168,10 @@ class AgentConfig:
     workflow_tools: list[Any] = field(default_factory=list, kw_only=True)
     tool_grants: frozenset[str] = field(default_factory=frozenset, kw_only=True)
     memory_recall_block: str | None = field(default=None, kw_only=True)
+    shared_memo: str = field(default="", kw_only=True, repr=False)
+    memory_recalls_placed: tuple[PlacedRecall, ...] = field(default=(), kw_only=True, repr=False)
+    regeneration_note: str | None = field(default=None, kw_only=True, repr=False)
+    regenerated_question: str | None = field(default=None, kw_only=True)
     memory_search_scopes: str | None = field(default=None, kw_only=True)
     output_schema: dict[str, Any] | None = field(default=None, kw_only=True)
     past_conversations: bool = field(default=False, kw_only=True)
@@ -170,6 +180,10 @@ class AgentConfig:
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
     room_peer_targets: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
     room_instructions: str | None = field(default=None, kw_only=True, repr=False)
+    room_dates: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
+    room_instructions_placed: tuple[tuple[str, str], ...] = field(
+        default=(), kw_only=True, repr=False
+    )
     room_resume_signature: bytes | None = field(default=None, kw_only=True, repr=False)
     connection_requirements: list[dict[str, Any]] = field(
         default_factory=list, kw_only=True, repr=False
@@ -241,7 +255,16 @@ class AgentConfig:
                     middleware_model_providers(kind, config.get("params"))
                 ):
                     return None, None
-        return self.cost_per_input_token, self.cost_per_output_token
+        from app.agent_runtime.protocol_usage_normalization import InputRate
+
+        return (
+            InputRate.of(
+                self.cost_per_input_token,
+                cache_read=self.model_catalog.get("cost_per_cache_read_token"),
+                cache_write=self.model_catalog.get("cost_per_cache_write_token"),
+            ),
+            self.cost_per_output_token,
+        )
 
     def __post_init__(self) -> None:
         if self.agent_id and not self.user_id:

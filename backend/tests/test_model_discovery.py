@@ -19,7 +19,7 @@ from app.credentials.creation import CredentialCreation
 from app.models.credential import Credential
 from app.models.model import Model
 from app.models.user import User
-from app.services import model_discovery
+from app.services import model_discovery, model_metadata
 from app.services.model_discovery import DiscoveredModel
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
@@ -245,6 +245,36 @@ async def test_discover_openai_compatible_passes_all(db: AsyncSession) -> None:
     names = {m.model_name for m in results}
     assert names == {"llama3:70b", "mistral-7b", "babbage-002"}
     assert all(m.provider == "openai_compatible" for m in results)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("definition_key", ["openai_compatible", "openai", "google_genai"])
+async def test_a_found_name_gets_no_limit_from_a_model_it_resembles(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, definition_key: str
+) -> None:
+    listed = {"context_window": 128_000, "cost_per_input_token": 0.000001}
+    monkeypatch.setattr(model_metadata, "_load_catalog", lambda: {"models": {"listed": listed}})
+    names = ("listed", "openai/listed", "listed:latest")
+    cred = await _make_credential(
+        db,
+        definition_key=definition_key,
+        data={"base_url": "http://localhost:11434/v1", "api_key": ""},
+    )
+    chat = {"supportedGenerationMethods": ["generateContent"]}
+    listing = {
+        "data": [{"id": name} for name in names],
+        "models": [{"name": f"models/{name}", **chat} for name in names],
+    }
+    answer = httpx.Response(200, json=listing)
+    with _patch_async_client(lambda _: answer):
+        found = await model_discovery.discover_from_credential(db, cred)
+
+    assert {m.model_name: m.context_window for m in found} == {
+        "listed": 128_000,
+        "openai/listed": None,
+        "listed:latest": None,
+    }
+    assert {m.cost_per_input_token for m in found} == {Decimal("0.000001")}
 
 
 @pytest.mark.asyncio

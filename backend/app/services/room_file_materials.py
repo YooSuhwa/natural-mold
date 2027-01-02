@@ -12,6 +12,7 @@ from app.authz.room_access import room_not_found
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.room_execution_scope import recheck_room_execution
 from app.authz.service import AuthzService
+from app.conversation_gate.room_instructions import earlier_turns
 from app.exceptions import AppError
 from app.models.room_file import RoomMessageFile, RoomMessageFileOutput
 from app.models.room_work import RoomAssignment, RoomRequest
@@ -231,13 +232,59 @@ async def pin_assignment_files(
     await authorize_assignment_materials(db, actor, assignment=assignment, authz=authz)
 
 
+async def earlier_turn_files(
+    db: AsyncSession, context: RoomExecutionContext
+) -> list[tuple[str, frozenset[UUID]]]:
+    """The files of each earlier turn of this Room chat, with the id of its question."""
+    from app.models.room_instruction_file import RoomInstructionFile
+
+    turns = await earlier_turns(db, context)
+    if not turns:
+        return []
+    chosen: dict[tuple[UUID | None, int | None], set[UUID]] = {}
+    message, instruction = RoomMessageFile, RoomInstructionFile
+    for message_id, version, file_id in await db.execute(
+        select(message.message_id, message.message_version, message.file_version_id).where(
+            message.room_id == context.room_id,
+            message.org_id == context.org_id,
+            message.tenant_id == context.tenant_id,
+            message.message_id.in_({turn.input_message_id for turn, _ in turns}),
+        )
+    ):
+        chosen.setdefault((message_id, version), set()).add(file_id)
+    for version_id, file_id in await db.execute(
+        select(instruction.instruction_version_id, instruction.file_version_id).where(
+            instruction.room_id == context.room_id,
+            instruction.org_id == context.org_id,
+            instruction.tenant_id == context.tenant_id,
+            instruction.instruction_version_id.in_(
+                {turn.instruction_version_id for turn, _ in turns}
+            ),
+        )
+    ):
+        chosen.setdefault((version_id, None), set()).add(file_id)
+    return [
+        (
+            question_id,
+            frozenset().union(
+                chosen.get((turn.input_message_id, turn.input_version), ()),
+                chosen.get((turn.instruction_version_id, None), ()),
+            ),
+        )
+        for turn, question_id in turns
+    ]
+
+
 async def read_assignment_file(
     db: AsyncSession, context: RoomExecutionContext, *, version_id: UUID
 ) -> tuple[str, bytes]:
+    """A file of this turn or of an earlier one of the same Room chat."""
     await recheck_room_execution(db, context, before_tool=True)
     assignment = await db.get_one(RoomAssignment, context.assignment_id)
     ids = await assignment_file_ids(db, context, assignment=assignment)
-    if version_id not in ids:
+    if version_id not in ids and not any(
+        version_id in files for _, files in await earlier_turn_files(db, context)
+    ):
         raise room_not_found()
     checked = await file_content(
         db, context, room_id=context.room_id, version_id=version_id, reference=True

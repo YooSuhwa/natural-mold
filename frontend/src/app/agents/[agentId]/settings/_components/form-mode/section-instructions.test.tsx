@@ -21,7 +21,7 @@ const procedureOnly = '# 봇\n\n## Role\n요약한다.\n\n## Workflow\n1. 근거
 const block = [
   '## 사용할 수 있는 도구',
   '아래 목록은 이번 실행 구성에서 몰디가 자동으로 만든 정보입니다. 업무 순서와 판단은 위의 지침을 따르세요.',
-  '- confluence_search: Confluence (연결 필요)',
+  '- confluence_search: Confluence 문서를 찾습니다.',
   '- web_search: 웹에서 키워드를 검색하여 최신 뉴스와 정보를 찾습니다.',
 ].join('\n')
 

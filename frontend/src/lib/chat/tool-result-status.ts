@@ -1,6 +1,6 @@
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 
-export type WriteFailure = 'disconnected' | 'timeout' | 'unconfirmed'
+export type WriteFailure = 'disconnected' | 'timeout' | 'unconfirmed' | 'not_started'
 
 export function writeFailure(metadata: unknown): WriteFailure | undefined {
   if (!metadata || typeof metadata !== 'object' || !('moldy' in metadata)) return
@@ -9,7 +9,12 @@ export function writeFailure(metadata: unknown): WriteFailure | undefined {
     return
   if (!('writeFailure' in detail)) return
   const outcome = detail.writeFailure
-  if (outcome === 'disconnected' || outcome === 'timeout' || outcome === 'unconfirmed')
+  if (
+    outcome === 'disconnected' ||
+    outcome === 'timeout' ||
+    outcome === 'unconfirmed' ||
+    outcome === 'not_started'
+  )
     return outcome
 }
 
@@ -38,7 +43,9 @@ export function studioReviewFailure(result: unknown) {
     )
   if (clipped) return { kind: 'clipped' as const, page: Number(clipped[1]) }
   const overlap =
-    /^Error: (\d{1,3})쪽 (?:그림 겹침|표 안의 문단이 겹칩니다|표와 문장이 겹칩니다)/.exec(line)
+    /^Error: (\d{1,3})쪽 (?:그림 겹침|표 안의 (?:글|문단)이 겹칩니다|표와 문장이 겹칩니다)/.exec(
+      line,
+    )
   if (overlap) return { kind: 'overlapping' as const, page: Number(overlap[1]) }
   if (/^Error: 격리 실행 오류 \(출력은 참고 자료\)/.test(line))
     return { kind: 'buildError' as const }

@@ -216,17 +216,6 @@ async def collect_runtime_facade_contract(
         lambda *_args, **_kwargs: [],
     )
     monkeypatch.setattr(builder, "get_provider_middleware", lambda _provider: [])
-    monkeypatch.setattr(
-        builder,
-        "_system_prompt_with_temporal_context",
-        lambda prompt: f"<temporal>{prompt}</temporal>",
-    )
-    monkeypatch.setattr(
-        builder,
-        "_artifact_file_instruction_prompt",
-        lambda _thread_id: "<artifact>",
-    )
-    monkeypatch.setattr(builder, "_interactive_tool_instruction_prompt", lambda: "<interactive>")
     prepared = await builder._prepare_runtime_components(
         AgentConfig(
             "provider",
@@ -270,7 +259,13 @@ async def collect_runtime_facade_contract(
         "prepared": {
             "prompt_markers": [
                 marker
-                for marker in ("<temporal>", "<base>", "<artifact>", "<interactive>")
+                for marker in (
+                    "<base>",
+                    "## 공통 규칙",
+                    "## 파일",
+                    "## 이번 대화",
+                    "/conversations/contract-thread/",
+                )
                 if marker in prepared.system_prompt
             ],
             "permissions": _permissions_shape(prepared.permissions),

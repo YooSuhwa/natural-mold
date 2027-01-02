@@ -38,12 +38,11 @@ def test_an_independent_job_cannot_wait_for_a_user_answer(
         data_dir=tmp_path / "data",
         run_root=tmp_path / "run",
     )
-    bindings = _runtime_preparation_bindings()
 
-    inputs = build_preparation_inputs(sources, bindings=bindings)
+    inputs = build_preparation_inputs(sources, bindings=_runtime_preparation_bindings())
 
     names = {tool.name for tool in inputs.tools}
     asks = "ask_user" in names
-    tells = bindings.interactive_tool_instruction_prompt() in inputs.system_prompt
     waits = "ask_user" in (inputs.interrupt_on or {})
-    assert (asks, tells, waits) == ((False,) * 3 if independent_job else (True,) * 3)
+    assert (asks, waits) == ((False,) * 2 if independent_job else (True,) * 2)
+    assert "ask_user" not in inputs.system_prompt

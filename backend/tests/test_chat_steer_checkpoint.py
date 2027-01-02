@@ -22,9 +22,13 @@ from app.agent_runtime.chat_steer_checkpoint import (
     confirmed_steer_ids,
     run_checkpoint_for_steers,
 )
+from app.agent_runtime.checkpoint_messages import run_checkpoint
 from app.agent_runtime.checkpoint_seed import capture_checkpoint_seed
 from app.agent_runtime.lease_checkpoint_namespace import LeaseNamespaceAuthority
 from app.agent_runtime.lease_checkpoint_saver import LeaseCheckpointSaver
+from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.policy import GatePolicy
 from app.schemas.conversation_graph_input import STEER_RECEIPTS_CHANNEL
 
 
@@ -178,6 +182,28 @@ async def test_prepared_lease_accepts_own_root_but_not_its_previous_run_seed() -
     assert await confirmed_steer_ids(thread, run, [row_id], saver=upstream, tenant_id=tenant) == {
         row_id
     }
+
+
+async def test_a_prepared_run_of_a_protected_chat_is_read_through_its_protection() -> None:
+    thread, tenant, run = (uuid4() for _ in range(3))
+    seed = await capture_checkpoint_seed(
+        InMemorySaver(), thread_id=str(thread), checkpoint_id=None, delta_channels=()
+    )
+    lease = LeaseCheckpointSaver(
+        InMemorySaver(), seed=seed, run_id=str(run), namespaces=LeaseNamespaceAuthority(())
+    )
+    policy = GatePolicy(tenant, "enforce", prohibit_original=True, surface="web_chat")
+    own, other = (
+        ProtectedCheckpointSaver(lease, policy, thread_id=str(chat), run_id=str(run))
+        for chat in (thread, uuid4())
+    )
+    stored = await own.aput(_config(thread, run, tenant), empty_checkpoint(), {}, {})
+
+    saved = await run_checkpoint(thread, run, saver=own, tenant_id=tenant)
+    assert saved is not None
+    assert saved.checkpoint["id"] == stored.get("configurable", {})["checkpoint_id"]
+    with pytest.raises(GateRejected):
+        await run_checkpoint(thread, run, saver=other, tenant_id=tenant)
 
 
 @pytest.mark.parametrize("invalid", ["old_run", "legacy_list", "malformed_id"])

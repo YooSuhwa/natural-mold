@@ -76,7 +76,7 @@ async def create_job(
     conversation = await owned_conversation(conversation_id, db, context)
     worker = await handed()
     accepted = await accept_independent_job(db, conversation, run_id, data, context)
-    result = await describe_job(db, accepted.job, context)
+    result = await describe_job(db, accepted.job, context, locked=True)
     if result is None:
         raise resume_not_found()
     if accepted.input_id is None:
@@ -125,7 +125,7 @@ async def cancel_job(
             metadata={"job_id": str(job.id)},
         )
     await db.flush()
-    result = await describe_job(db, job, context)
+    result = await describe_job(db, job, context, locked=True)
     if result is None:
         raise resume_not_found()
     await db.commit()

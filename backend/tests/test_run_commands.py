@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.conversation_runs import site
-from app.conversation_runs.commands import StoredCommand
 from app.conversation_runs.site import RUN_JOB
 from app.jobs import registry
 from app.jobs.worker import Worker
@@ -183,5 +182,3 @@ async def test_the_worker_resumes_with_the_configuration_the_accepting_process_u
     assert cfg.run_path == "trigger"
     assert adapted == [parent.id]
     assert resolved[-1]["checkpoint_id"] is None and "include_subagents" not in resolved[-1]
-    parent.metadata_json = {"goal_followup_input_id": "an-input"}
-    assert StoredCommand("resume", {}, None, [], parent).restricted is True

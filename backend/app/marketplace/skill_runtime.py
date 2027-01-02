@@ -186,6 +186,15 @@ def _per_thread_runtime_root(
     return (data_dir / "runtime" / thread_id / "skills").resolve()
 
 
+def skill_directories(ctx: SkillToolContext, slug: str) -> set[str]:
+    """What the agent of ``ctx`` may call its skill: the path it is told of, or the short one."""
+    short = f"/runtime/{ctx.thread_id}/skills/{slug}"
+    owner = ctx.runtime_root.parent
+    if owner.parent.name != "agents":
+        return {short}
+    return {short, f"/runtime/{ctx.thread_id}/agents/{owner.name}/skills/{slug}"}
+
+
 def _uuid_or_none(raw: str | None) -> uuid.UUID | None:
     if not raw:
         return None
@@ -592,4 +601,5 @@ __all__ = [
     "cleanup_skill_runtime_roots",
     "cleanup_stale_runtime_roots",
     "resolve_runtime_credentials",
+    "skill_directories",
 ]

@@ -15,6 +15,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { AttachmentAdapter, DictationAdapter, FeedbackAdapter } from '@assistant-ui/react'
 import { useAgUiRuntime, type AgUiInterrupt } from '@assistant-ui/react-ag-ui'
 import { useTranslations } from 'next-intl'
+import { toast } from 'sonner'
 import {
   conversationGateFailure,
   type ConversationGateNotice,
@@ -114,6 +115,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     onMainBlocked: isDedicated
       ? undefined
       : (text, reason) => setBlockedDraft({ text, quota: reason === 'quota' }),
+    onBranchConflict: () => toast.message(t('branchConflict')),
     onBeforeNewMessage: () => {
       setBlockedDraft(undefined)
       setSubmissionNotice(undefined)

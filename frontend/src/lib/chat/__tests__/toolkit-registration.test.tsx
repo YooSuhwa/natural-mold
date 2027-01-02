@@ -10,7 +10,7 @@ import {
   type ThreadMessageLike,
   type Toolkit,
 } from '@assistant-ui/react'
-import { render, screen, waitFor } from '../../../../tests/test-utils'
+import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import { ALL_TOOLKIT, BUILDER_TOOLKIT, WORKFLOW_EDITOR_TOOLKIT } from '@/lib/chat/tool-ui-registry'
@@ -118,6 +118,33 @@ describe('assistant-ui toolkit registration', () => {
     expect(screen.getByText(label)).toBeVisible()
     expect(screen.getByText(notice)).toBeVisible()
     expect(screen.queryByText('완료')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    'moldy_save_private_draft',
+    'moldy_propose_work',
+    'task',
+    'ask_user',
+    'tavily_search',
+    'workflow_report',
+    'propose_memory',
+    'save_user_memory',
+    'search_memory',
+    'write_file',
+  ])('shows that a refused %s did not run, in place of its own card', async (toolName) => {
+    render(
+      <Harness
+        toolName={toolName}
+        toolkit={ALL_TOOLKIT}
+        errorFlag
+        writeFailure="not_started"
+        result="이번 답변에서는 쓸 수 없어 실행하지 않았습니다."
+      />,
+    )
+    await userEvent.click(screen.getByText('실행 안 함'))
+    expect(screen.getByText('이번 답변에서는 쓸 수 없어 실행하지 않았어요.')).toBeVisible()
+    for (const claim of ['완료', '실행 실패', '결과 미확인'])
+      expect(screen.queryByText(claim)).not.toBeInTheDocument()
   })
 
   it.each([

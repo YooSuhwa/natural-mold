@@ -50355,6 +50355,23 @@
       "title": "BindingGroup",
       "type": "object"
     },
+    "BlockOrigin": {
+      "enum": [
+        "author",
+        "rules",
+        "files",
+        "skills",
+        "unchecked_skills",
+        "tools",
+        "memory",
+        "team",
+        "privacy",
+        "chat",
+        "profile",
+        "other"
+      ],
+      "type": "string"
+    },
     "Body_create_upload_api_uploads_post": {
       "properties": {
         "file": {
@@ -74062,6 +74079,23 @@
       "title": "PreparedImages",
       "type": "object"
     },
+    "PreviewBlock": {
+      "properties": {
+        "origin": {
+          "$ref": "#/components/schemas/BlockOrigin"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "text"
+      ],
+      "title": "PreviewBlock",
+      "type": "object"
+    },
     "PreviewChange": {
       "properties": {
         "after": {
@@ -74183,10 +74217,7 @@
       "properties": {
         "blocks": {
           "items": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object"
+            "$ref": "#/components/schemas/PreviewBlock"
           },
           "title": "Blocks",
           "type": "array"

@@ -17,6 +17,7 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
 from app.authz.scoping import private_scope_predicate
+from app.chat_recovery.fence import current_run_fence
 from app.conversation_runs import site
 from app.conversation_runs.inbox import AgentInput, InboxReceipt, admit_inbox_post
 from app.conversation_runs.jobs import enqueue_run
@@ -38,6 +39,7 @@ from app.services.independent_job_runs import (
     reached_open_task_limit,
 )
 from app.services.independent_jobs import AgentStart, accept_independent_job
+from app.team.withdrawn import tainted_work
 
 TASK_STATUS: Final = {
     "queued": "pending",
@@ -110,13 +112,18 @@ def _agent_jobs(scope: TaskScope) -> Select[tuple[IndependentChatJob]]:
 async def _views(
     db: AsyncSession, scope: TaskScope, task_id: uuid.UUID | None = None, *, lock: bool = False
 ) -> list[TaskView]:
-    """The tasks this conversation's agent started, oldest first, the caller may still read."""
+    """The tasks this conversation's agent started, oldest first, the caller may still read.
+
+    A run knows nothing of those that may rest on what it leaves out."""
     query = _agent_jobs(scope).order_by(IndependentChatJob.created_at, IndependentChatJob.id)
     if task_id is not None:
         query = query.where(IndependentChatJob.id == task_id)
     if lock:
         query = query.with_for_update()
     jobs = list(await db.scalars(query.execution_options(populate_existing=True)))
+    if jobs and (fence := current_run_fence()) and fence.withdrawn:
+        tainted = await tainted_work(db, fence.withdrawn)
+        jobs = [job for job in jobs if job.id not in tainted]
     described = {out.id: out for out in await describe_readable_jobs(db, jobs, scope.context)}
     return [TaskView(job, described[job.id]) for job in jobs if job.id in described]
 

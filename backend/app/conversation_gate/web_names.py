@@ -17,7 +17,10 @@ from app.guardrails.detectors import (
     Finding,
 )
 
-_PROFILE_NAME = re.compile(r'(?m)^- preferred_display_name: "([가-힣]{2,4})"$')
+_PROFILE_NAME = re.compile(
+    r'(?m)^- (?:preferred_display_name|사용자 표시 이름): "([가-힣]{2,4})"'
+    r"(?: \(부를 때만 사용\))?$"
+)
 _DECLARED_NAME = re.compile(
     r"(?m)(?<!\w)(?:(?:(?:제|저의|내|나의|본인(?:의)?)[ \t]+이름|성명|성함)"
     r"(?:은|이|[ \t]*[:：])|^[ \t]*이름[ \t]*[:：])[ \t]*"
@@ -65,7 +68,7 @@ def _likely_self_name(name: str) -> bool:
 
 
 def _direct_names(text: str) -> Iterator[Finding]:
-    if "preferred_display_name" in text:
+    if "preferred_display_name" in text or "사용자 표시 이름" in text:
         for match in _PROFILE_NAME.finditer(text):
             name = match[1]
             prefix = surname_prefix_len(name)

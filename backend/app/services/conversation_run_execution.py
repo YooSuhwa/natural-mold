@@ -25,7 +25,11 @@ from app.agent_runtime.streaming import StreamErrorRecord
 from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import persist_completed_outputs, settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
-from app.chat_recovery.fence import ExecutionAuthorityUnavailable, ExecutionPermissionChanged
+from app.chat_recovery.fence import (
+    ExecutionAuthorityUnavailable,
+    ExecutionPermissionChanged,
+    main_view_scope,
+)
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.history_ids import historical_input_scope, saved_history_scope
 from app.conversation_runs.commands import is_legacy
@@ -33,6 +37,7 @@ from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.guardrails.history import RefusedTurnInputs, watch_refused_input
+from app.models.conversation_run import ConversationRun
 from app.observability.conversation_privacy import (
     conversation_trace_scope,
     protect_chat_observability,
@@ -75,6 +80,8 @@ from app.services.room_work_budget import RoomBudgetExceeded
 from app.services.run_feature_settings import PROMPT_CACHE, configure_run_steering, run_feature
 from app.services.stream_attempt_owner import stream_attempt_owner
 from app.services.tool_connection_wait_open import record_checkpoint_wait
+from app.services.tool_request_plan import UNPLANNED
+from app.team.withdrawn import leave_out
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -104,6 +111,21 @@ async def _settle_personal_conversation(
         except Exception:
             logger.error("goal decision pending recovery run_id=%s", run_id, exc_info=not protected)
     await reply_after_run(run_id, cfg.org_context)
+
+
+async def _enter_fence(
+    scopes: contextlib.ExitStack, fence: RunFence, run: ConversationRun, *, again: bool
+) -> RunFence:
+    """Act as the owner of ``run`` from here on, with what it leaves out settled first."""
+    scopes.enter_context(run_fence_scope(fence))
+    fence = await leave_out(fence, run, again=again)
+    scopes.enter_context(run_fence_scope(fence))
+    if fence.main_tool_owner is not None or fence.main_view is not None:
+        from app.agent_runtime.moldy_platform import main_tools_scope
+        from app.services.moldy_platform import read
+
+        scopes.enter_context(main_tools_scope(fence, read))
+    return fence
 
 
 async def _run_conversation(
@@ -192,20 +214,18 @@ async def _run_conversation(
         )
         protected = protect_chat_observability(cfg, source=moldy_source)
         run, started = start.run, start.started
-        if started and run is not None and run.owner_generation > 0:
+        if started and run is not None:
             from app.agent_runtime.basic_tools import basic_tools_scope
 
             owner_context.enter_context(basic_tools_scope(run.metadata_json))
+            owner_context.enter_context(main_view_scope(run, cfg))
+        if started and run is not None and run.owner_generation > 0:
             fence = fence_for_run(run)
-            if fence.contract_version is not None:
+            if fence.contract_version is not None or fence.main_view is not None:
                 fence = fence.with_config(cfg)
-            owner_context.enter_context(run_fence_scope(fence))
-            if fence.main_tool_owner is not None:
-                from app.agent_runtime.moldy_platform import main_tools_scope
-                from app.services.moldy_platform import read
-
-                owner_context.enter_context(main_tools_scope(fence, read))
             ctx.broker.owner_generation = fence.generation
+            finalize_needed = True
+            fence = await _enter_fence(owner_context, fence, run, again=recovery_fence is not None)
             registry.bind_fence(fence)
         if run is None:
             logger.warning("conversation run vanished before worker start run_id=%s", run_id)
@@ -285,6 +305,7 @@ async def _run_conversation(
             output_dir=prepared_start.lease_output_dir(start),
         )
         configure_run_steering(run, cfg)
+        cfg.unplanned_skills = (run.metadata_json or {}).get("skill_policy_mode") == UNPLANNED
         cache_enabled = run_feature(run, PROMPT_CACHE)
         with (
             conversation_prompt_cache(

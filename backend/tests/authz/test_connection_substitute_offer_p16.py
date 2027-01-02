@@ -8,8 +8,9 @@ Promises (acceptance 3-A7, 3-A15, spec 3-4):
   input schema (server name, original tool name, the approved definition and its key);
   ``to_public`` never shows them and the run's metadata keeps them without the
   definitions;
-* an MCP tool without an approved definition, an MCP Apps tool only the app sees, an
-  optional built-in tool and a link only the owner can fix get no substitute;
+* an MCP tool without an approved definition, an MCP Apps tool only the app sees and a link
+  only the owner can fix get no substitute;
+* a left-out tool of Moldy's own is offered with its config, under the same limits;
 * nor does a tool the company's tool policy switches off (the tool or its server) or
   blocks by the risk level it has when connected: the connected run hides it too, so the
   notice keeps listing it. A tool the company lets run keeps its offer and its level;
@@ -232,13 +233,52 @@ async def test_a_run_nobody_answers_offers_no_substitute(
     assert requirements.without_substitute([chat]) == [other]
 
 
-async def test_an_optional_built_in_tool_gets_no_substitute(db: AsyncSession, flags: None) -> None:
+async def test_an_optional_built_in_tool_is_offered_with_its_own_config(
+    db: AsyncSession, flags: None
+) -> None:
     agent = await shared_agent(db)
     optional = await per_user_tool(db, agent)
     authz = enforce((ME, "can_run", f"agent:{agent.id}"), (ME, "can_use", f"tool:{optional.id}"))
     [item] = await _build(db, agent, authz)
     assert item["resource"]["type"] == "tool"
-    assert requirements.SUBSTITUTE_KEY not in item
+    config = item[requirements.SUBSTITUTE_KEY]["tool"]
+    assert (config["tool_id"], config["name"]) == (str(optional.id), optional.name)
+    assert (config["credentials"], config["credential_id"]) == (None, None)
+    assert requirements.substituted(item)
+    public = requirements.to_public(item, viewer_user_id=CALLER, can_view_config=True)
+    assert requirements.SUBSTITUTE_KEY not in public
+
+    run = ConversationRun(metadata_json={})
+    requirements.record_skipped(run, [item])
+    [stored] = (run.metadata_json or {})[requirements.SKIPPED_KEY]
+    assert stored[requirements.SUBSTITUTE_KEY] == {"tool": {"tool_id": str(optional.id)}}
+
+
+@pytest.mark.parametrize("case", ["chat", "blocked", "name_taken", "scheduled"])
+async def test_a_built_in_tool_the_run_could_not_call_is_not_offered(
+    db: AsyncSession, flags: None, case: str
+) -> None:
+    agent = await shared_agent(db, mode="fixed")
+    optional = await per_user_tool(db, agent)
+    allowed = [optional]
+    if case == "blocked":
+        key = f"tool:{optional.id}"
+        db.add(ResourcePolicy(tenant_id=TEST_TENANT_ID, resource_key=key, enabled=False))
+    if case == "name_taken":
+        allowed.append(await add_tool(db, owner=OWNER, name=optional.name))
+        db.add(AgentToolLink(agent_id=agent.id, tool_id=allowed[-1].id))
+    await db.commit()
+    owner = f"user:{OWNER}"
+    authz = enforce(
+        (owner, "can_run", f"agent:{agent.id}"),
+        *((owner, "can_use", f"tool:{tool.id}") for tool in allowed),
+    )
+    source = AgentRunSource.TRIGGER if case == "scheduled" else AgentRunSource.CHAT
+
+    [item] = await _build(db, agent, authz, _run_as_owner(agent, source))
+
+    assert (requirements.SUBSTITUTE_KEY in item) is (case == "chat")
+    assert requirements.substituted(item) is (case == "chat")
 
 
 async def test_with_the_runtime_flag_off_the_item_is_unchanged(
@@ -448,7 +488,7 @@ def _offered(item: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def test_only_a_connection_the_runner_fixes_is_offered() -> None:
+def test_a_connection_the_runner_cannot_fix_is_offered_and_stays_in_the_notice() -> None:
     owners = requirements.requirement(
         reason="expired",
         resource_type="mcp_server",
@@ -461,9 +501,9 @@ def test_only_a_connection_the_runner_fixes_is_offered() -> None:
         tool_names=["search"],
     )
     transient = _item(reason="transient", connect={**_item()["connect"], "kind": "none"})
-    assert requirements.SUBSTITUTE_KEY in _offered(_item())
-    assert requirements.SUBSTITUTE_KEY not in _offered(owners)
-    assert requirements.SUBSTITUTE_KEY not in _offered(transient)
+    offers = [_offered(item) for item in (_item(), owners, transient)]
+    assert all(requirements.SUBSTITUTE_KEY in offer for offer in offers)
+    assert [requirements.substituted(offer) for offer in offers] == [True, False, False]
     assert requirements.SUBSTITUTE_KEY not in _offered(
         _item(resource={"type": "tool", "id": "x", "name": "t"})
     )

@@ -1,4 +1,4 @@
-"""``call_tool`` also runs a tool the model already sees, after the same approval."""
+"""``call_tool`` runs a found or a pinned tool again and again, each after the same approval."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ STEPS = [
     _call("tool_search", "again", query=NAME),
     AIMessage("완료"),
 ]
-used_or_pinned = pytest.mark.parametrize("pinned", [False, True], ids=["used", "pinned"])
+found_or_pinned = pytest.mark.parametrize("pinned", [False, True], ids=["found", "pinned"])
 
 
 def _agent(tools: list[Any], saver: Any, **options: Any) -> tuple[Any, list[Any]]:
@@ -54,8 +54,8 @@ def _tools(ran: list[str], *, pinned: bool) -> list[Any]:
     return tools
 
 
-@used_or_pinned
-async def test_each_call_of_a_visible_tool_asks_with_its_name_and_account(
+@found_or_pinned
+async def test_each_call_of_the_tool_asks_with_its_name_and_account(
     db: AsyncSession, saver: InMemorySaver, pinned: bool
 ) -> None:
     run = await _interrupted_run(db, await seed_conversation(db))
@@ -93,14 +93,12 @@ async def test_each_call_of_a_visible_tool_asks_with_its_name_and_account(
     *_, found, answer = state["messages"]
     assert (sender.sent, found.name, answer.text) == (["first", "second"], "tool_search", "완료")
     assert NAME in found.text
-    assert [NAME in names for names in offered] == [pinned, True, True, True]
+    assert [NAME in names for names in offered] == [pinned] * 4
 
 
-@used_or_pinned
+@found_or_pinned
 @pytest.mark.parametrize("end", ["reject", "withdraw"])
-async def test_a_refused_or_withdrawn_visible_tool_does_not_run_again(
-    pinned: bool, end: str
-) -> None:
+async def test_a_refused_or_withdrawn_tool_does_not_run_again(pinned: bool, end: str) -> None:
     ran: list[str] = []
     tools, saver, config = _tools(ran, pinned=pinned), InMemorySaver(), _config()
     graph, _ = _agent(tools, saver)
@@ -119,7 +117,7 @@ async def test_a_refused_or_withdrawn_visible_tool_does_not_run_again(
     assert (NAME in found.text) is (end == "reject")
 
 
-@used_or_pinned
+@found_or_pinned
 async def test_call_tool_cannot_reach_a_tool_the_company_blocks(pinned: bool) -> None:
     ran: list[str] = []
     tools = _tools(ran, pinned=pinned)

@@ -235,6 +235,32 @@ async def list_conversation_artifacts_by_message_id(
     return by_message_id
 
 
+async def find_script_file(
+    db: AsyncSession, *, context: OrgContext, conversation_id: uuid.UUID, logical_path: str
+) -> ArtifactSummary:
+    """The file a script of this chat saved under a name, as the answer that made it left it.
+
+    Later edits and copies that the person saved under the same name are other files. The newest
+    answer wins, as it does in the output folder.
+    """
+    named = and_(
+        ConversationArtifact.conversation_id == conversation_id,
+        ConversationArtifact.logical_path == logical_path,
+        ConversationArtifact.source_tool_name == "execute_in_skill",
+        ConversationArtifact.status != "deleted",
+    )
+    artifacts = await db.scalars(
+        select(ConversationArtifact)
+        .where(named, await readable_artifact_predicate(db, context, named))
+        .order_by(ConversationArtifact.created_at.desc(), ConversationArtifact.id.desc())
+        .limit(1)
+    )
+    cards = await _conversation_cards(db, artifacts.all(), conversation_id, original=True)
+    if not cards:
+        raise ArtifactNotFoundError("artifact not found")
+    return cards[0]
+
+
 async def list_library_artifacts(
     db: AsyncSession,
     *,

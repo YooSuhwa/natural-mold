@@ -1099,6 +1099,7 @@ async def run_recall(
     exclude: frozenset[uuid.UUID],
     owner: AsyncSession | None = None,
     local_only: bool = False,
+    question_id: str | None = None,
 ) -> Any:
     """Rank the current run's memories and record the selection in its owning transaction."""
     from app.services import memory_recall
@@ -1106,7 +1107,13 @@ async def run_recall(
     filters = memory_recall.Filters(scopes=scopes, agent_id=agent_id, exclude=exclude)
     if owner is not None:
         return await memory_recall.prepared_recall_for_run(
-            owner, session_factory, context, run_id=run_id, filters=filters, local_only=local_only
+            owner,
+            session_factory,
+            context,
+            run_id=run_id,
+            filters=filters,
+            local_only=local_only,
+            question_id=question_id,
         )
     if local_only:
         raise PermissionError("independent_job_requires_lease")
@@ -1115,6 +1122,7 @@ async def run_recall(
         context,
         run_id=run_id,
         filters=filters,
+        question_id=question_id,
     )
 
 

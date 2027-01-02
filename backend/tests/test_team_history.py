@@ -347,7 +347,7 @@ async def test_private_team_input_never_becomes_a_portable_memory(db, prepared):
     assert not await db.scalar(select(MemoryRecord.id))
 
 
-async def test_private_reference_read_cannot_authorize_a_child_or_survive_replacement(
+async def test_private_reference_read_cannot_reach_the_team_or_survive_replacement(
     db, tmp_path, monkeypatch
 ):
     from app.chat_recovery.fence import (
@@ -393,18 +393,18 @@ async def test_private_reference_read_cannot_authorize_a_child_or_survive_replac
     assert not await can_read_thread(db, token.tenant, conv.id)
     path.write_bytes(original)
     (await db.get_one(ConversationArtifact, unused)).status = "deleted"
+    artifact.display_name, earlier.title = "renamed.html", "새 이름"
     await db.commit()
     await authorize_boundary(db, token, "model")
     assert not await can_read_thread(db, token.tenant, conv.id, public=True)
-    with pytest.raises(ExecutionPermissionChanged):
-        await authorize_boundary(db, token, "child")
+    await authorize_boundary(db, token, "child")
     q = await send(db, child, "ask", "question", "문의", to=root.task_id)
     with pytest.raises(ContractError):
         await send(db, root, "restricted", "reply", "개인 자료 요약", question_id=q.id)
     (await db.get_one(ConversationArtifact, keep)).status = "deleted"
     await db.commit()
     assert not await can_read_thread(db, token.tenant, conv.id)
-    for action in ("model", "send", "resume", "publish", "prepare"):
+    for action in ("model", "send", "resume", "publish", "prepare", "child"):
         with pytest.raises(ExecutionPermissionChanged):
             await authorize_boundary(db, token, action)
 

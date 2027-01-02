@@ -82,20 +82,30 @@ async def background_replies(cfg: AgentConfig) -> bool:
 
 
 def offer_tools(cfg: AgentConfig, existing: list[BaseTool], *, background: bool = False) -> bool:
+    """Whether the agent needs ``TeamModelMiddleware``: with the tools, which are added here, or
+    only to keep what it read in an earlier run of its chat."""
     child = _offered.get() is cfg
+    earlier = cfg.run_path == "chat" and bool(cfg.subagents_config or cfg.async_subagents)
     if not child:
         specs = cfg.subagents_config or ()
         if not background and not any(
             type(t) is TeamTool for spec in specs for t in spec.get("tools", ())
         ):
-            return False
+            return earlier
         if cfg.run_path != "chat" or not recovery_runtime_digest(cfg, version=2):
-            return False
+            return earlier
     options = tools(child=child)
     if {t.name for t in options} & {t.name for t in existing}:
-        return False
+        return earlier
     existing.extend(options)
     return True
+
+
+def withdraw_tools(cfg: AgentConfig) -> None:
+    """A chat works toward a goal without team tools. Its subagents are prepared before the run
+    learns of the goal, and the agent is only offered the tools if one of them has them."""
+    for spec in cfg.subagents_config or ():
+        spec["tools"] = [tool for tool in spec["tools"] if type(tool) is not TeamTool]
 
 
 async def prepared_agents(
@@ -133,6 +143,21 @@ async def prepared_agents(
     return revisions
 
 
+def may_split(cfg: AgentConfig) -> bool:
+    """Whether the agent is one whose chat can share its work out to linked agents."""
+    return bool(
+        settings.team_split_enabled
+        and settings.team_messaging_enabled
+        and cfg.subagents_config
+        and not cfg.tools_config
+        and not cfg.agent_skills
+        and not cfg.model_fallback_chain
+        and not cfg.async_subagents
+        and not cfg.workflow_tools
+        and not cfg.conversation_messages
+    )
+
+
 async def split_candidate(run_id: UUID, cfg: AgentConfig) -> bool:
     from sqlalchemy import select
 
@@ -141,17 +166,7 @@ async def split_candidate(run_id: UUID, cfg: AgentConfig) -> bool:
     from app.models.conversation_run import ConversationRun
     from app.services import agent_execution_runtime
 
-    if (
-        not settings.team_split_enabled
-        or not settings.team_messaging_enabled
-        or not cfg.subagents_config
-        or cfg.tools_config
-        or cfg.agent_skills
-        or cfg.model_fallback_chain
-        or cfg.async_subagents
-        or cfg.workflow_tools
-        or cfg.conversation_messages
-    ):
+    if not may_split(cfg):
         return False
     ctx = cfg.org_context
     children = [m.agent_id for m in cfg.child_spend_models.values() if m.agent_id]

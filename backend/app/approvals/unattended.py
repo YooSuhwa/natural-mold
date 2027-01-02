@@ -30,7 +30,7 @@ from app.tools.risk import default_deepagents_interrupt_policy
 UnattendedMode = Literal["wait", "block"]
 BLOCKED_REASON: Final = "approval_required_without_attendant"
 _NOBODY: Final = (
-    "이 도구는 사람의 승인이 필요하지만 이 실행에는 승인할 사람이 없어 실행하지 않았습니다. "
+    "이 작업은 사람의 승인이 필요하지만 이 실행에는 승인할 사람이 없어 실행하지 않았습니다. "
     "다른 방법을 찾거나, 사람이 할 일로 남기세요."
 )
 UNANSWERED: Final = (

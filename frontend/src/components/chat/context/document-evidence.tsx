@@ -116,7 +116,7 @@ export function MessageEvidence({ messageId }: { messageId?: string }) {
           t('loadingSources')
         ) : evidence.isError ? (
           t('unavailable')
-        ) : evidence.data?.items.length ? (
+        ) : evidence.data?.items.length || evidence.data?.unverified_citation ? (
           <EvidenceLinks evidence={evidence} />
         ) : (
           t('noSources')

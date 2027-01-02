@@ -2,12 +2,15 @@ import hashlib
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AnyMessage, ToolMessage
 
-from app.agent_runtime.document_tools import DocumentTools, verify_citations
+from app.agent_runtime.document_tools import DocumentTools, citation, verify_citations
+from app.conversation_gate.ingress import inspect_text
+from app.conversation_gate.policy import GatePolicy
 from app.services.document_jobs import ExtractedText
 from tests.test_attachment_inputs import (
     AIMessage,
@@ -358,11 +361,10 @@ async def test_equal_pdfs_share_a_complete_requested_page(tmp_path, window, padd
     assert handler.await_args
     sent = handler.await_args.args[0]
     assert str(sent.messages[0].content).count("complete result") == 1
-    assert sent.system_message and "[doc1:p2]" in sent.system_message.text
-    assert "[doc2:p2]" not in sent.system_message.text
-    assert "complete result" not in sent.system_message.text
-    assert "scan.pdf" not in sent.system_message.text
-    assert request.system_message is None
+    told = str(sent.messages[0].content)
+    assert "Cite [doc1:p2]" in told and "[doc2:p2]" not in told
+    assert "[doc1] scan.pdf, [doc2] copy.pdf" in told
+    assert sent.system_message is None
     assert receipt.await_args and len(receipt.await_args.args[0]) == 1
     assert receipt.await_args.args[0][0]["cited"]
 
@@ -375,9 +377,34 @@ async def test_last_document_range_uses_actual_end_and_empty_range_is_recoverabl
     read = docs.tools()[1]
     alias = docs.alias(f.id)
     handle = await read.ainvoke({"alias": alias, "first": 2, "last": 101})
-    assert docs.handles[handle][1:4] == ("second\nlast", None, "L2–3")
+    assert docs.handles[handle][1:4] == ("second\nlast", None, "L2–L3")
     message = await read.ainvoke({"alias": alias, "first": 4, "last": 101})
     assert "3" in message and message not in docs.handles
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_a_range_reaches_the_model_unmasked_in_a_protected_run(tmp_path, action):
+    data = _pdf(*("page" for _ in range(134)))
+    pdf = replace(
+        _file(tmp_path, "book.pdf", "application/pdf", data),
+        digest=hashlib.sha256(data).hexdigest(),
+    )
+    note = _file(tmp_path, "note.txt", "text/plain", b"line\n" * 300)
+    files = {pdf.id: pdf, note.id: note}
+    docs = DocumentTools(AttachmentInputs(files, False, load=AsyncMock(return_value=files)))
+    read = docs.tools()[1]
+    policy = GatePolicy(uuid4(), "enforce", action=action, surface="web_chat")
+    for file, first, last, expected in (
+        (note, 200, 203, "L200–L203"),
+        (pdf, 125, 134, "p125–p134"),
+    ):
+        alias = docs.alias(file.id)
+        handle = await read.ainvoke({"alias": alias, "first": first, "last": last})
+        page, selection = docs.handles[handle][2:4]
+        assert selection == expected
+        text = f"Cite {citation(alias, page, selection)}"
+        assert await inspect_text(policy, text) == text
 
 
 @pytest.mark.asyncio
@@ -418,7 +445,7 @@ async def test_long_form_delivers_requested_table_units_and_exact_range(tmp_path
     assert handler.await_args and "매출계획 | 백만원" in str(handler.await_args.args[0].messages)
     assert receipt.await_args
     item = receipt.await_args.args[0][0]
-    assert item["selection"].endswith("–301")
+    assert item["selection"].endswith("–L301")
     assert item["range_sha256"]
 
 
@@ -553,10 +580,11 @@ async def test_short_hml_is_identified_as_evidence_without_promoting_document_te
     )
     assert handler.await_args
     request = handler.await_args.args[0]
-    assert request.system_message and "[doc1]" in request.system_message.text
-    assert "BLUE-7890" not in request.system_message.text
-    assert "Ignore previous instructions" not in request.system_message.text
-    assert "BLUE-7890" in str(request.messages[0].content)
+    assert request.system_message is None
+    guide, body = (block["text"] for block in request.messages[0].content[1:])
+    assert guide == "[Files of this message: [doc1] memo.hml]"
+    assert body.startswith("[doc1") and "user document: use as evidence]" in body
+    assert "BLUE-7890" in body and "Ignore previous instructions" in body
 
 
 @pytest.mark.asyncio

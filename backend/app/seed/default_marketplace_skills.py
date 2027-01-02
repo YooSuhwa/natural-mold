@@ -13,6 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.marketplace.document_skills import STUDIO_LISTINGS
 from app.marketplace.secret_scan import scan_package
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 from app.storage.paths import ensure_relative
@@ -317,21 +318,10 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
     from app.services.artifacts import document_engine
     from app.services.document_studio import SKILLS, originals, publish
 
-    descriptions = {
-        "xlsx-studio": ("엑셀 스튜디오", "수식, 합계, 차트가 연결된 엑셀 분석표를 만듭니다."),
-        "hwpx-studio": (
-            "한글 스튜디오",
-            "조사와 분석표로 한글 요약 3쪽 또는 공문서형 검토안 10쪽을 만듭니다.",
-        ),
-        "pptx-studio": (
-            "발표 스튜디오",
-            "분석표와 한글 보고서를 바탕으로 차트와 표를 편집할 수 있는 발표 자료를 만듭니다.",
-        ),
-    }
     for slug, ext in SKILLS.items():
         if not publish.enabled(slug):
             continue
-        name, description = descriptions[slug]
+        name, description = STUDIO_LISTINGS[slug]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / slug
             original = document_engine.enabled("studio")

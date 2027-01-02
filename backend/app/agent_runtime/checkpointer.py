@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING
+from collections.abc import AsyncIterator, Iterable, Sequence
+from typing import TYPE_CHECKING, Any
 
-from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
+from app.agent_runtime.runtime_hydration_guard import HydrationDeniedError, assert_pre_marker
 from app.config import settings
 
 if TYPE_CHECKING:
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg import AsyncConnection
     from psycopg_pool import AsyncConnectionPool
@@ -145,9 +147,42 @@ async def shutdown_checkpointer() -> None:
 def get_checkpointer() -> AsyncPostgresSaver:
     """checkpointer 싱글턴 반환. 초기화 전 호출 시 RuntimeError."""
     assert_pre_marker("get_checkpointer")
+    return _initialized()
+
+
+def _initialized() -> AsyncPostgresSaver:
     if _checkpointer is None:
         raise RuntimeError("Checkpointer not initialized. Call init_checkpointer() first.")
     return _checkpointer
+
+
+class ThreadReader:
+    """The committed checkpoints of one conversation thread."""
+
+    def __init__(self, saver: BaseCheckpointSaver[Any], thread_id: str) -> None:
+        self._saver = saver
+        self._thread_id = thread_id
+
+    def _own(self, config: RunnableConfig | None) -> RunnableConfig:
+        if config is None or config.get("configurable", {}).get("thread_id") != self._thread_id:
+            raise HydrationDeniedError("other_thread")
+        return config
+
+    def alist(self, config: RunnableConfig | None, **limits: Any) -> AsyncIterator[CheckpointTuple]:
+        return self._saver.alist(self._own(config), **limits)
+
+    async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
+        return await self._saver.aget_tuple(self._own(config))
+
+    async def aget_delta_channel_history(self, *, config: RunnableConfig, channels: Any) -> Any:
+        return await self._saver.aget_delta_channel_history(
+            config=self._own(config), channels=channels
+        )
+
+
+def committed_thread(thread_id: str) -> ThreadReader:
+    """Only for ``own_history``, which decides whether a prepared run may read this thread."""
+    return ThreadReader(_initialized(), thread_id)
 
 
 async def create_lease_checkpointer(

@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.basic_tools import basic_tools_scope
 from app.agent_runtime.executor import execute_agent_stream_langgraph, resume_agent_stream_langgraph
 from app.agent_runtime.memory_paths import origin_run_path
 from app.agent_runtime.runtime_config import AgentConfig
@@ -73,6 +74,7 @@ from app.services.readiness_gate import (
     ends_run,
     require_agent_ready,
 )
+from app.services.regeneration_resume import remember_regeneration
 from app.services.run_model_routing import routed_model_id
 
 logger = logging.getLogger(__name__)
@@ -210,7 +212,6 @@ async def _prepare(
     )
     if conversation.source not in DEDICATED_CHAT_SOURCES and not ends:
         await require_agent_ready(db, context, row.agent_id)
-    restricted = bool((run.metadata_json or {}).get("goal_followup_input_id"))
     cancels = (
         run.source == "resume"
         and isinstance(answers, dict)
@@ -223,6 +224,7 @@ async def _prepare(
         pinned_profiles(await run_profiles(db, run)),
         connections_strict(left_out),
         credentials_unrefreshed() if cancels else nullcontext(),
+        basic_tools_scope(metadata),
     ):
         cfg = await queue_worker.resolve_agent_context(
             db,
@@ -232,7 +234,6 @@ async def _prepare(
             checkpoint_id=checkpoint_id,
             contract_chat=run.execution_contract_version == 1,
             routed_model_id=await routed_model_id(db, run.id),
-            include_subagents=not restricted,
             connection_mode="collect" if cancels else "raise",
             run_path=await origin_run_path(db, run) if run.source == "resume" else "chat",
         )
@@ -278,11 +279,12 @@ async def _prepare(
         checkpoint_id=checkpoint_id,
         payload=payload,
     )
-    transform = (
-        partial(with_regeneration_guidance, target_msg=previous_answer)
-        if run.source == "regenerate"
-        else None
-    )
+    transform = None
+    if run.source == "regenerate":
+        history = fork_input["messages"].value
+        remember_regeneration(run, payload, previous_answer, history)
+        transform = partial(with_regeneration_guidance, target_msg=previous_answer, history=history)
+        cfg = transform(cfg)
     return _Dispatch(run, current_user, cfg, fork_input, attachments, transform)
 
 

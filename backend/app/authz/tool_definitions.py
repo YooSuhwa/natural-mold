@@ -1,7 +1,8 @@
 """Revalidate the exact direct tool link, including credential-free MCP servers."""
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import select
@@ -15,6 +16,8 @@ from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.tool import AgentToolLink, Tool
 
+EXECUTION_KEYS: Final = "execution_keys"
+
 
 @dataclass(frozen=True, slots=True)
 class DefinitionPin:
@@ -22,6 +25,9 @@ class DefinitionPin:
     resource_id: UUID
     version: str
     required: bool
+    keys: tuple[UUID, ...] | None = field(default=None, repr=False, compare=False)
+    """The accounts that a skill was connected to, or None where that was not kept. Runs compare
+    pins and hash their text, and one that was pinned without this goes on as it was."""
 
     @classmethod
     def mcp(cls, tenant: UUID, tool: McpTool, server: McpServer, required: bool):
@@ -64,9 +70,12 @@ class DefinitionPin:
         return cls("tool", tool.id, version, required)
 
     def fields(self) -> dict:
-        return {
+        fields: dict = {
             "execution_definition": [self.kind, str(self.resource_id), self.version, self.required]
         }
+        if self.keys is not None:
+            fields[EXECUTION_KEYS] = [str(key) for key in self.keys]
+        return fields
 
 
 def _in_scope(ctx: OrgContext, row: McpServer | Tool) -> bool:

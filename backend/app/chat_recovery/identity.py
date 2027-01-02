@@ -31,6 +31,7 @@ from app.agent_runtime.runtime_snapshot_catalog import (
     normalize_virtual_path,
 )
 from app.agent_runtime.stream_retry_policy import stream_retry_enabled
+from app.authz.tool_definitions import EXECUTION_KEYS
 from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
 from app.config import settings
 from app.guardrails.events import parse_uuid
@@ -109,7 +110,9 @@ _SEPARATE_FIELDS = frozenset(
         "child_spend_models",
         "execution_credentials",
         "room_skill_connections",
+        "room_dates",
         "room_instructions",
+        "room_instructions_placed",
         "room_resume_signature",
         "access_plan",
         "tool_grants",
@@ -122,12 +125,19 @@ _SEPARATE_FIELDS = frozenset(
         "memory_run_id",
         "memory_search_scopes",
         "memory_recall_block",
+        "shared_memo",
+        "memory_recalls_placed",
+        "regeneration_note",
+        "regenerated_question",
+        "goal_placed",
+        "goal_keep_question",
         "recalled_memories",
         "steer_store",
         "connection_requirements",
         "conversation_run_id",
         "staged_models",
         "model_catalog",
+        "unplanned_skills",
     }
 )
 
@@ -154,6 +164,8 @@ def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
 
 
 def _pinned_value(cfg: AgentConfig, name: str) -> Any:
+    if name == "agent_skills" and cfg.agent_skills:
+        return [{k: v for k, v in s.items() if k != EXECUTION_KEYS} for s in cfg.agent_skills]
     return cfg.model_system_prompt if name == "system_prompt" else getattr(cfg, name)
 
 
@@ -499,6 +511,7 @@ async def verify_prepared_recovery_inputs(
             "memory_read": cfg.memory_search_scopes,
             "recall": cfg.memory_recall_block,
             "recall_refs": cfg.recalled_memories,
+            **({"shared_memo": cfg.shared_memo} if cfg.shared_memo else {}),
             "memos": {
                 path: await asyncio.to_thread(_memo_hash, data_dir, path)
                 for path in memory_sources or ()

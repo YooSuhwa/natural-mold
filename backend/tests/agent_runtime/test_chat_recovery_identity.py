@@ -17,6 +17,8 @@ from langchain_core.tools import tool
 from app.agent_runtime import temporal
 from app.agent_runtime.attachment_inputs import AttachmentInputs
 from app.agent_runtime.run_error_codes import run_error_code
+from app.agent_runtime.runtime.instructions import run_instructions
+from app.agent_runtime.runtime.placed_context import PlacedRecall
 from app.agent_runtime.runtime.prompts import (
     _system_prompt_with_temporal_context,
     recovery_prompt_time,
@@ -115,6 +117,25 @@ def test_the_api_conversation_run_field_preserves_existing_chat_recovery_pins(
     assert recovery_runtime_digest(replace(cfg, conversation_run_id=str(uuid.uuid4()))) == old_pin
 
 
+def test_a_taken_over_run_keeps_its_pin_once_its_question_is_recorded() -> None:
+    cfg = _config()
+    told = replace(
+        cfg,
+        goal_context="goal",
+        goal_placed=(("q1", "earlier goal"),),
+        goal_keep_question=AsyncMock(),
+        memory_recalls_placed=(PlacedRecall("q1", "2026-12-28", ()),),
+        room_instructions_placed=(("q1", "earlier instructions"),),
+        regeneration_note="again",
+        regenerated_question="q1",
+        unplanned_skills=True,
+    )
+
+    assert recovery_runtime_digest(told) == recovery_runtime_digest(
+        replace(cfg, goal_context="goal")
+    )
+
+
 def test_config_pin_tracks_effective_authority_and_ignores_the_resume_cursor() -> None:
     cfg = _config()
     original = recovery_runtime_digest(cfg)
@@ -191,13 +212,16 @@ async def test_takeover_crossing_seoul_midnight_keeps_the_prompt_but_the_clock_t
         start,
     )
     with run_fence_scope(fence):
-        original = _system_prompt_with_temporal_context(cfg.system_prompt)
+        original = run_instructions(cfg.system_prompt, thread_id=cfg.thread_id, files=True)
+        built_by_date = _system_prompt_with_temporal_context(cfg.system_prompt)
     wall = datetime(2026, 11, 27, 15, 3, tzinfo=UTC)
     with recovery_prompt_time(start):
-        assert _system_prompt_with_temporal_context(cfg.system_prompt) == original
+        assert _system_prompt_with_temporal_context(cfg.system_prompt) == built_by_date
     with run_fence_scope(replace(fence, generation=2, worker_instance_id="worker-b")):
-        assert _system_prompt_with_temporal_context(cfg.system_prompt) == original
-        assert "현재: 2026-11-27 금요일 23시대" in original
+        again = run_instructions(cfg.system_prompt, thread_id=cfg.thread_id, files=True)
+        assert again == original and "2026" not in original and "23시" not in original
+        assert _system_prompt_with_temporal_context(cfg.system_prompt) == built_by_date
+        assert "현재: 2026-11-27 금요일 23시대" in built_by_date
         clock_tool = create_builtin_tool("builtin:current_datetime")
         assert clock_tool is not None
         live = json.loads(await clock_tool.ainvoke({}))
@@ -302,6 +326,8 @@ async def test_replacement_compares_actual_prepared_memory_and_tools_before_disp
         ):
             with pytest.raises(RecoveryPolicyChanged):
                 await verify_prepared_recovery_inputs(cfg, **{**kwargs, **changes})
+        with pytest.raises(RecoveryPolicyChanged):
+            await verify_prepared_recovery_inputs(replace(cfg, shared_memo="New note"), **kwargs)
         memo.write_text("Changed reference", encoding="utf-8")
         with pytest.raises(RecoveryPolicyChanged) as exc:
             await verify_prepared_recovery_inputs(cfg, **kwargs)

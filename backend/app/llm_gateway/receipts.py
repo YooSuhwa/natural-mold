@@ -5,6 +5,7 @@ the first read. Child tasks (including cancellation-safe settlement) inherit the
 same receipt, so a token callback never stages an earlier, differently priced bill.
 """
 
+import re
 from contextvars import ContextVar
 from dataclasses import dataclass
 from uuid import UUID, uuid5
@@ -23,11 +24,18 @@ class ChatReceipt:
     usage: Usage | None = None
 
 
+_ANSWER = re.compile(r"lc_run--([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?:-(\d{1,3}))?")
 _current: ContextVar[ChatReceipt | None] = ContextVar("chat_receipt", default=None)
 
 
 def event_id(run_id: UUID, index: int = 0) -> UUID:
     return uuid5(run_id, f"moldy/spend/{index}")
+
+
+def event_of_answer(message_id: str | None) -> UUID | None:
+    """LangChain names an answer after its call, unless the provider names it."""
+    named = _ANSWER.fullmatch(message_id or "")
+    return event_id(UUID(named[1]), int(named[2] or 0)) if named else None
 
 
 def start(run_id: UUID) -> ChatReceipt:

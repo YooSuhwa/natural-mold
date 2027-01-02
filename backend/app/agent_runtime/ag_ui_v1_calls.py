@@ -25,16 +25,16 @@ from app.agent_runtime.ag_ui_v1_memo_files import (
     public_grep_result,
     redacted_file_args,
 )
-from app.agent_runtime.filesystem_permissions import FILESYSTEM_PERMISSION_DENIED
+from app.agent_runtime.filesystem_permissions import FILE_TOOLS, FILESYSTEM_PERMISSION_DENIED
 from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_redaction import MEMORY_RESULT_TOOL_NAMES, REDACTED_MEMORY_FIELD
 from app.agent_runtime.write_failure import (
-    WRITE_NOTICE,
     native_unconfirmed_effect,
     native_write_failure,
     write_metadata,
+    write_notice,
 )
 from app.tool_gateway.names import dispatch_target
 from app.tools.keys import DELEGATION_TOOL
@@ -46,7 +46,6 @@ _SEARCH_FAILURE_CODES = {
     "Organization research search providers are not enabled": "provider_disabled",
     "Research search provider is not permitted": "provider_disabled",
 }
-_FILESYSTEM_TOOLS = frozenset({"ls", "read_file", "write_file", "edit_file", "glob", "grep"})
 _PRIVATE_RESULTS = MEMORY_TOOL_NAMES | MEMORY_RESULT_TOOL_NAMES
 _ABSENT = object()
 _TOOL_BLOCKS = ("tool_call", "tool_call_chunk", "server_tool_call", "server_tool_call_chunk")
@@ -599,12 +598,13 @@ class PublicToolCalls:
         if value is _ABSENT and not failed:
             return events
         metadata = {"moldy": {"isError": True}} if failed else None
-        if failed and call.name in _FILESYSTEM_TOOLS and value == FILESYSTEM_PERMISSION_DENIED:
+        outcome = native_write_failure(data)
+        if failed and call.name in FILE_TOOLS and value == FILESYSTEM_PERMISSION_DENIED:
             result = FILESYSTEM_PERMISSION_DENIED
-        elif call.private_result:
+        elif call.private_result and outcome != "not_started":
             result = REDACTED_MEMORY_FIELD
-        elif outcome := native_write_failure(data):
-            result = WRITE_NOTICE
+        elif outcome:
+            result = write_notice(outcome)
             metadata = write_metadata(outcome)
         elif failed:
             result = PUBLIC_TOOL_FAILURE

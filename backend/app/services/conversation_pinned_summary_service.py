@@ -8,9 +8,11 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.conversation_scope import lock_private_conversation, require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.exceptions import NotFoundError
 from app.models.conversation import Conversation
 from app.models.conversation_pinned_summary import ConversationPinnedSummary
 from app.schemas.conversation_pinned_summary import (
@@ -18,6 +20,7 @@ from app.schemas.conversation_pinned_summary import (
     PinnedConversationSummaryResponse,
     PinnedSummarySourceStatus,
 )
+from app.services.chat.message_membership import shown_messages
 from app.team.context import require_derived_read
 
 MessageRole = Literal["assistant", "user", "tool", "system"]
@@ -79,16 +82,31 @@ def resolve_source_status(
     return "other_branch" if historical is not None else "deleted"
 
 
+async def _shown(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> frozenset[str] | None:
+    """The messages that may be pinned or shown pinned. ``None`` if that is all of the chat."""
+    try:
+        await require_derived_read(db, conversation)
+    except NotFoundError:
+        return await shown_messages(db, conversation, context)
+    return None
+
+
+def _is_shown(message_id: str, conversation_id: uuid.UUID, shown: frozenset[str] | None) -> bool:
+    return shown is None or str(parse_msg_id(message_id, conversation_id, 0)) in shown
+
+
 async def lock_summary_source(
     db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
-) -> Conversation:
+) -> tuple[Conversation, frozenset[str] | None]:
     conversation = await require_private_conversation(db, conversation_id, context)
     checked = conversation.memory_external_content_at
-    await require_derived_read(db, conversation)
+    shown = await _shown(db, conversation, context)
     locked = await lock_private_conversation(db, conversation_id, context)
     if locked.memory_external_content_at != checked:
-        await require_derived_read(db, locked)
-    return locked
+        shown = await _shown(db, locked, context)
+    return locked, shown
 
 
 async def pin_summary(
@@ -97,10 +115,10 @@ async def pin_summary(
 ) -> ConversationPinnedSummary:
     """Persist a bounded snapshot of an assistant message on the active branch."""
 
-    await lock_summary_source(db, target.conversation_id, target.context)
+    _, shown = await lock_summary_source(db, target.conversation_id, target.context)
     lookup = _find_public_source if target.id_kind == "public" else _find_source
     source = lookup(target.active_sources, target.message_id)
-    if source is None:
+    if source is None or not _is_shown(source.message_id, target.conversation_id, shown):
         raise InvalidPinnedSummarySourceError("missing")
     if source.role != "assistant":
         raise InvalidPinnedSummarySourceError("not_assistant")
@@ -126,8 +144,7 @@ async def get_summary(
     context: OrgContext,
 ) -> ConversationPinnedSummary | None:
     conversation = await require_private_conversation(db, conversation_id, context)
-    await require_derived_read(db, conversation)
-    return await db.scalar(
+    row = await db.scalar(
         select(ConversationPinnedSummary)
         .join(Conversation, Conversation.id == ConversationPinnedSummary.conversation_id)
         .where(
@@ -135,6 +152,10 @@ async def get_summary(
             private_scope_predicate(Conversation, context),
         )
     )
+    if row is None:
+        return None
+    shown = await _shown(db, conversation, context)
+    return row if _is_shown(row.source_message_id, conversation_id, shown) else None
 
 
 async def unpin_summary(db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext) -> None:

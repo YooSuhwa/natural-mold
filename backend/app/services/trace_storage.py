@@ -510,10 +510,10 @@ async def get_readable_conversation_traces(
     db: AsyncSession, conversation: Conversation, context: OrgContext
 ) -> list[MessageEvent]:
     if conversation.source != INDEPENDENT_JOB_SOURCE:
-        from app.services.returned_turns import withdrawn_result_runs
+        from app.services.returned_turns import shown_turns
 
         records = await get_traces_for_conversation(db, conversation.id)
-        denied = await withdrawn_result_runs(db, context, conversation.id)
+        denied = (await shown_turns(db, context, conversation.id)).denied
         if not denied:
             return records
         from app.authz.conversation_run_scope import private_run_predicate

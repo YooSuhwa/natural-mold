@@ -105,8 +105,10 @@ def chat_config_resolver(
                 room_text_policy=gate if gate is not None and gate.surface == "room_text" else None,
             )
         from app.services.conversation_goal_worker import configure_goal_runtime
+        from app.services.regeneration_resume import continue_regeneration
 
         await configure_goal_runtime(db, run, cfg)
+        cfg = await continue_regeneration(db, run, cfg)
         cfg.run_path = origin
         configure_run_steering(run, cfg)
         return cfg
@@ -377,19 +379,9 @@ class PreparedRunResolver:
         if isolated:
             cfg.memory_search_scopes = None
             cfg.memory_recall_block = None
+            cfg.memory_recalls_placed = ()
         read_scopes = cfg.memory_search_scopes
         cfg.memory_search_scopes = None
-        from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
-
-        tiers = memory_tiers_prompt(
-            read_scopes=read_scopes,
-            write_scopes=None,
-            recall=cfg.memory_recall_block is not None,
-            search=False,
-            shared_memo="read" if "<shared_agent_notes>" in memory_prompt else None,
-        )
-        if tiers:
-            memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
         cfg.recalled_memories = recalled or None
         names = {child.runtime_name: child.display_name for child in resolved.children}
         self.execution_cfg = _execution_metadata(cfg, names)
@@ -401,22 +393,33 @@ class PreparedRunResolver:
                 db, ReferenceScope(request.context, agent.id, run.conversation_id, run_id=run.id)
             )
         from app.agent_runtime.basic_tools import basic_tools_scope
-        from app.services.moldy_access_run import draft_mode
+        from app.agent_runtime.moldy_refused_calls import reason_without_contracts
         from app.services.moldy_platform import authorized_source, read
+        from app.services.tool_request_plan import MAIN_VIEW
 
+        meta = run.metadata_json or {}
+        view = meta.get(MAIN_VIEW) is True
+        main_shown = view or meta.get("moldy_main_tools_v1") is True
+        asked = run.execution_contract_version == 1 and not cfg.goal_followup
+        reason = (
+            await reason_without_contracts(db, request.context)
+            if main_shown and not asked
+            else None
+        )
         with basic_tools_scope(run.metadata_json):
             prepared = build_preparation_inputs(
                 PreparedRunSources(
-                    main_draft=draft_mode(run) is not None,
-                    main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True,
-                    main_tools=(run.metadata_json or {}).get("moldy_main_tools_v1") is True,
+                    main_draft=main_shown,
+                    main_proposals=main_shown,
+                    main_tools=main_shown,
+                    main_usable=asked,
+                    main_reason=reason,
                     main_read=read
                     if (
-                        (run.metadata_json or {}).get("moldy_platform_read")
-                        and authorized_source(run)
+                        (view or meta.get("moldy_platform_read") and authorized_source(run))
                         and run.run_source == "CHAT"
-                        and run.execution_contract_version == 1
-                        and not (trigger or room or cfg.independent_job or cfg.goal_followup)
+                        and (asked or view)
+                        and not (trigger or room or cfg.independent_job)
                         and any(
                             item.id == run.agent_id and item.is_moldy_managed
                             for item in executable.agents
@@ -432,6 +435,7 @@ class PreparedRunResolver:
                     run_root=request.run_root_base / str(run.id),
                     children=tuple(resolved.children),
                     memory_prompt=memory_prompt,
+                    memory_reads=read_scopes,
                     is_trigger_mode=trigger,
                     track_child_tasks=track_child_tasks,
                     team_agents=frozenset(team),

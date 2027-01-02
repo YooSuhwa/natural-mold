@@ -139,14 +139,15 @@ _LINK_ATTRS: Final = {
 
 async def leave_out_hidden(
     db: AsyncSession, agent: Agent, owner: OrgContext, viewer: OrgContext
-) -> None:
-    """Drop the links ``viewer`` may not see from a loaded ``agent`` a preview describes.
-    The stored links stay; the instance must not be saved."""
+) -> bool:
+    """Drop the links ``viewer`` may not see from a loaded ``agent`` a preview describes, and
+    tell whether there were any. The stored links stay; the instance must not be saved."""
     view = await agent_link_view(db, agent.id, owner, viewer)
     for kind, hidden in view.hidden.items():
         name, target = _LINK_ATTRS[kind]
         kept = [link for link in getattr(agent, name) if getattr(link, target) not in hidden]
         set_committed_value(agent, name, kept)
+    return any(view.hidden.values())
 
 
 def projection_options(

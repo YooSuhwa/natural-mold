@@ -14,6 +14,7 @@ from sqlalchemy.orm import undefer
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
+from app.config import settings
 from app.database import async_session, tenant_session
 from app.models.conversation_artifact import ArtifactProposal
 from app.models.conversation_run import ConversationRun
@@ -175,6 +176,22 @@ async def stage(
         )
         await db.commit()
     return "Draft staged for user review in the working document. It has not been saved."
+
+
+def tool_names() -> frozenset[str]:
+    """The tools for working documents. The settings alone decide, not the kind of document, so
+    a chat that goes on to another document keeps the same tools."""
+    from app.services.artifacts import conversions
+
+    if not settings.document_editor_enabled or not settings.artifact_revisions:
+        return frozenset()
+    names = {"propose_document_edit"}
+    for formats in map(conversions.targets, conversions.SOURCES):
+        if formats[:1] == ["docx"]:
+            names.add("propose_word_conversion")
+        if formats and formats != ["docx"]:
+            names.add("propose_document_conversion")
+    return frozenset(names)
 
 
 def converter(context: OrgContext, cid: uuid.UUID, run_id: uuid.UUID, output: str = "docx"):

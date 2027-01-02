@@ -16,6 +16,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.models.message_event import MessageEvent, MessageEventChunk
+from app.services.returned_turns import TeamCheck
 
 
 def redaction_digest(secrets: Collection[str]) -> bytes:
@@ -47,6 +48,7 @@ class ContinuationCache:
     entries: dict[
         UUID, tuple[tuple[IssuanceScope, str, ChildVisibility], tuple[ToolContinuation, ...]]
     ] = field(default_factory=dict)
+    team: TeamCheck = field(default_factory=TeamCheck)
 
 
 async def committed_source_digest(db: AsyncSession, room: UUID, run: UUID) -> bytes:

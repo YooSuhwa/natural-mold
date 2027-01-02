@@ -26,6 +26,7 @@ from app.guardrails.policy import resolve
 from app.guardrails.rules import BUILTIN_TEMPLATES, Action, Rule, RuleSet, Stage
 from app.guardrails.stream import BURST, LOOKBACK, StreamRedactor
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
+from tests.test_guardrail_detectors import _NUMBERED
 from tests.test_guardrail_middleware import _model, _run, _stored
 
 LOGIN = "def login(username: str, password: str) -> bool:"
@@ -2028,6 +2029,39 @@ async def test_a_list_longer_than_the_window_is_streamed_as_the_whole_answer_rea
         shown = await _shown(answer, seed, rules=rules)
         assert whole.startswith(shown) and whole.count("[비밀값]") >= count
         assert "끝. 끝." in shown and not any(value in whole for value in values)
+
+
+@pytest.mark.parametrize("start_line", [9, 1012])
+@pytest.mark.parametrize("numbered", _NUMBERED)
+@pytest.mark.parametrize(
+    ("head", "row"),
+    [
+        ("비밀번호: 변경 완료\n| 지점 | 비번 |\n|--|--|\n", "| {name} | {value} |\n"),
+        ("DB 비밀번호:\n", "- {name}: {value}\n"),
+        (
+            "비밀번호:\n\n| 지점 | 계정 | 비번 |\n|--|--|--|\n| 창고 | admin | 미정 |\n",
+            "| {name} | admin01 | {value} |\n",
+        ),
+        ("비밀번호: 아래 참조\n", "\n■ {name}\n- 본사: {value}\n- 판교: 미정\n"),
+    ],
+    ids=["table", "items", "accounts", "headings"],
+)
+async def test_a_long_list_with_line_numbers_is_streamed_as_the_whole_answer_reads(
+    head: str, row: str, numbered: Callable[[str, int], str], start_line: int
+) -> None:
+    from app.guardrails.middleware import Guard, _StreamGuard
+
+    rules = BUILTIN_TEMPLATES["kr-minimum"]
+    values = [f"harbor{2000 + n * 37}" for n in range(40)]
+    rows = [row.format(name=_SERVERS[n % len(_SERVERS)], value=v) for n, v in enumerate(values)]
+    answer = numbered(
+        " 접속 정보입니다.\n" + head + "".join(rows) + "마칩니다. " + "끝. " * 200, start_line
+    )
+    whole = await StreamRedactor(_StreamGuard(Guard(rules, None))).check(answer, "output")
+    assert not any(value in whole for value in values)
+    for seed in (0, 7):
+        shown = await _shown(answer, seed, rules=rules)
+        assert whole.startswith(shown) and "끝. 끝." in shown
 
 
 @pytest.mark.parametrize("line_end", ["\n", "\r\n"], ids=["lf", "crlf"])

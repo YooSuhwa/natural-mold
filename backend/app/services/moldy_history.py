@@ -4,7 +4,7 @@ import re
 from bisect import bisect_right
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from uuid import uuid5
+from uuid import UUID, uuid5
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,7 @@ from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text
-from app.conversation_gate.policy import read_private_text_policy
+from app.conversation_gate.policy import GatePolicy, read_private_text_policy
 from app.error_codes import conversation_not_found
 from app.feature_settings import user_history_permitted as allowed
 from app.models.conversation import Conversation
@@ -416,16 +416,7 @@ async def boundary_summary(
     return {"items": items, "through": current.through_seq, "revision": current.revision}
 
 
-async def lookup(
-    db: AsyncSession,
-    ctx: OrgContext,
-    conversation: Conversation,
-    main: MainContext,
-    request: ReadRequest | Boundary,
-    *,
-    timeline: bool = False,
-    focus: str = "",
-) -> dict:
+async def _readable_policy(db: AsyncSession, ctx: OrgContext) -> GatePolicy:
     if not await allowed(db, ctx):
         raise conversation_not_found()
     try:
@@ -436,6 +427,51 @@ async def lookup(
         raise
     if policy.mode != "off" and not settings.conversation_gate_web_enabled:
         raise conversation_not_found()
+    return policy
+
+
+async def recorded(
+    db: AsyncSession, ctx: OrgContext, conversation_id: UUID, boundary: Boundary
+) -> bool:
+    """Whether a question of this chat already recorded an excerpt of the same messages."""
+    policy = await _readable_policy(db, ctx)
+    summary = await db.scalar(
+        select(MoldySummary)
+        .join(MoldyContext, MoldyContext.id == MoldySummary.context_id)
+        .where(
+            private_scope_predicate(MoldySummary, ctx),
+            private_scope_predicate(MoldyContext, ctx),
+            MoldyContext.execution_conversation_id == conversation_id,
+            MoldyContext.active.is_(True),
+            MoldySummary.payload["version"].as_integer() == MoldyContext.context_revision,
+            MoldySummary.policy_version == policy.version,
+            MoldySummary.status == "ready",
+        )
+    )
+    if summary is None:
+        return False
+    kept = await db.scalars(
+        select(MoldySearchItem.source_id).where(
+            private_scope_predicate(MoldySearchItem, ctx),
+            MoldySearchItem.context_id == summary.context_id,
+            MoldySearchItem.source_type == "main.message",
+            MoldySearchItem.parent_ref.in_(summary.source_refs),
+        )
+    )
+    return set(kept) == {key for key in boundary.topics if key}
+
+
+async def lookup(
+    db: AsyncSession,
+    ctx: OrgContext,
+    conversation: Conversation,
+    main: MainContext,
+    request: ReadRequest | Boundary,
+    *,
+    timeline: bool = False,
+    focus: str = "",
+) -> dict:
+    policy = await _readable_policy(db, ctx)
     from app.services.returned_turns import returned_turns
 
     target = await resolve_main_target(db, ctx, conversation.id, main)

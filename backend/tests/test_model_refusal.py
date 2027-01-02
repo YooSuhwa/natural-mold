@@ -8,22 +8,22 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
 from typing import Any, Literal
 
 import pytest
 from langchain.agents import create_agent
+from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.exceptions import ModelRefusalError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.agent_runtime.lease_middleware_policy import unsupported_middleware
 from app.agent_runtime.run_error_codes import run_error_code
-from app.agent_runtime.runtime.memory_context import MEMORY_USE_RULES
+from app.agent_runtime.runtime.instructions import run_instructions
 from app.agent_runtime.runtime.model_refusal import (
     MODEL_REFUSAL,
     ProviderRefusalMiddleware,
@@ -36,11 +36,10 @@ from app.agent_runtime.runtime.model_refusal import (
 from app.agent_runtime.runtime.models import _is_retryable_model_error
 from app.agent_runtime.runtime.reliability import _build_default_reliability_middleware
 from app.agent_runtime.runtime_agent_builder import build_agent
-from app.agent_runtime.temporal import build_temporal_context_prompt
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy
-from app.guardrails.history import REFUSED_INPUT_TEXT
+from app.guardrails.history import BLOCKED_SLOTS, REFUSED_INPUT_TEXT, watch_refused_input
 from app.llm_gateway.attempts import Limits
 from app.llm_gateway.contracts import LLMErrorKind, NullLedger, Route
 from app.llm_gateway.guard import GatewayGuard
@@ -361,8 +360,9 @@ async def test_protected_chat_does_not_resend_a_provider_refusal(
     saver = ProtectedCheckpointSaver(
         MemorySaver(), policy, thread_id=str(thread), run_id=str(uuid.uuid4())
     )
-    temporal_context = build_temporal_context_prompt(now=datetime(2026, 12, 2, 14, tzinfo=UTC))
-    prompt = f"Answer plainly.{temporal_context}\n\n{MEMORY_USE_RULES}"
+    prompt = run_instructions(
+        "Answer plainly.", thread_id=str(thread), files=True, reads="both", saves="both"
+    )
     with chat_model_build(policy):
         agent = build_agent(primary, [], prompt, middleware=chain, checkpointer=saver)
     saver.bind_graph(agent)
@@ -516,10 +516,9 @@ async def test_a_configured_retry_still_retries_other_failures() -> None:
 
 
 async def test_a_refusal_after_a_tool_result_leaves_the_whole_turn_out() -> None:
-    from langchain_core.messages import ToolMessage
     from langchain_core.tools import tool
 
-    from app.guardrails.history import PLACEHOLDER, watch_refused_input
+    from app.guardrails.history import PLACEHOLDER
 
     @tool
     def fetch(name: str) -> str:
@@ -551,6 +550,31 @@ async def test_a_refusal_after_a_tool_result_leaves_the_whole_turn_out() -> None
     assert ai.tool_calls[0]["id"] == result.tool_call_id == "c1"
     assert ai.tool_calls[0]["args"] == {"name": PLACEHOLDER}
     assert result.content == PLACEHOLDER
+
+
+async def test_a_refusal_after_the_question_was_summarized_leaves_the_tool_result_out() -> None:
+    call = {"name": "fetch", "args": {}, "id": "c1", "type": "tool_call"}
+    summary = HumanMessage(
+        "여기까지의 요약", id="summary", additional_kwargs={"lc_source": "summarization"}
+    )
+    turn = [
+        AIMessage("", id="calls", tool_calls=[call]),
+        ToolMessage("문서 내용", tool_call_id="c1", id="result"),
+    ]
+    request = ModelRequest(
+        model=_model("anthropic"),
+        messages=[summary, *turn],
+        state={"messages": [HumanMessage(REQUEST, id="question"), *turn]},
+    )
+
+    async def refuse(_: ModelRequest) -> ModelResponse:
+        raise _refused()
+
+    with watch_refused_input() as refused:
+        response = await RefusalNoticeMiddleware().awrap_model_call(request, refuse)
+    assert not refused
+    slots = response.result[0].response_metadata[BLOCKED_SLOTS]
+    assert "result" in {slot["id"] for slot in slots}
 
 
 def test_a_gemini_block_reason_is_read_by_its_name() -> None:

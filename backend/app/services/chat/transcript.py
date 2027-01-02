@@ -15,6 +15,7 @@ from app.schemas.conversation import MessagesEnvelope
 from app.schemas.conversation_run import ConversationRunHistoryResponse
 from app.services import conversation_run_service, thread_branch_service
 from app.services.chat.messages import list_messages_from_checkpointer
+from app.services.returned_turns import TeamCheck, shown_turns
 
 
 async def read_transcript(
@@ -64,10 +65,17 @@ async def read_transcript(
 
     from app.agent_runtime.checkpointer import get_checkpointer
 
+    check = TeamCheck()
+    turns = await shown_turns(db, context, conversation_id, check)
+    denied = turns.denied
     tree = None
     try:
         checkpointer = await conversation_checkpointer(
-            str(conversation_id), context, db=db, saver=get_checkpointer
+            str(conversation_id),
+            context,
+            db=db,
+            saver=get_checkpointer,
+            without=None if view == "export" else turns.unshown,
         )
         tree = await thread_branch_service.build_message_tree(
             checkpointer,
@@ -89,9 +97,6 @@ async def read_transcript(
             audience="viewer" if view == "export" else "owner",
         )
 
-    from app.services.returned_turns import withdrawn_result_runs
-
-    denied = await withdrawn_result_runs(db, context, conversation_id)
     if denied:
         from app.services.ag_ui_snapshot import load_ag_ui_snapshot
 
@@ -152,6 +157,6 @@ async def read_transcript(
         if result.active_tip_message_id not in allowed:
             result.active_tip_message_id = None
         result.active_checkpoint_id = None
-    if denied != await withdrawn_result_runs(db, context, conversation_id):
+    if turns != await shown_turns(db, context, conversation_id, check):
         raise conversation_not_found()
     return result

@@ -51,10 +51,10 @@ async def build(receipt: Receipt, pictures: dict[str, bytes]) -> bytes:
     if isinstance(doc, Analysis):
         return await asyncio.to_thread(workbook.render, title, doc)
     if receipt.sheet is None:
-        raise SourceError("원본 분석표를 선택해 주세요.")
+        raise SourceError("원본 엑셀 파일을 선택해 주세요.")
     if isinstance(doc, Report):
         if doc.focus not in {r[0] for r in receipt.sheet.rows}:
-            raise SourceError("분석표의 첫 열에 있는 항목 이름을 focus에 입력해 주세요.")
+            raise SourceError("엑셀 파일의 첫 열에 있는 항목 이름을 focus에 입력해 주세요.")
         return await report.build(title, doc, receipt.sheet, pictures.get("report"))
     if receipt.brief is None:
         raise SourceError("원본 보고서를 선택해 주세요.")
@@ -114,7 +114,7 @@ async def publish(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, p
     except SourceError as exc:
         return "Error: " + str(exc)
     except (HTTPException, AppError):
-        return "Error: 현재 채팅의 파일에 접근할 수 없거나 문서 엔진이 검사를 마치지 못했습니다."
+        return "Error: 이 대화의 파일에 접근할 수 없거나 문서 엔진이 검사를 끝내지 못했습니다."
     except (ValueError, KeyError, IndexError, OSError, zipfile.BadZipFile):
         return (
             "Error: 새 파일 이름과 초안 내용을 확인해 주세요. 같은 이름의 파일은 덮어쓰지 않습니다."

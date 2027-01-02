@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import partial
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -49,6 +50,9 @@ logger = logging.getLogger(__name__)
 GOAL_INPUT_SOURCE = "goal_followup"
 ATTEMPT_KEY = "goal_attempt_id"
 INPUT_KEY = "goal_followup_input_id"
+GOAL_CONTINUE = (
+    "대화 목표를 이어서 진행하세요. 이번 차례에는 읽기와 이 대화의 파일 저장만 할 수 있습니다."
+)
 
 
 def _goal_context(goal: ConversationGoal) -> str:
@@ -123,12 +127,18 @@ async def configure_goal_runtime(db: AsyncSession, run: ConversationRun, cfg: Ag
     if cfg.room_execution is not None:
         cfg.goal_followup = False
         cfg.goal_context = None
+        cfg.goal_placed = ()
         return
     metadata = run.metadata_json or {}
     cfg.goal_followup = bool(metadata.get(INPUT_KEY))
     cfg.goal_context = None
+    cfg.goal_placed = ()
     attempt = metadata.get(ATTEMPT_KEY)
-    if not attempt or not await goal_enabled(db, cfg.org_context):
+    told = await _told_goals(db, run, cfg.org_context)
+    if not (attempt or told) or not await goal_enabled(db, cfg.org_context):
+        return
+    cfg.goal_placed = told
+    if not attempt:
         return
     goal = await db.scalar(
         select(ConversationGoal)
@@ -144,6 +154,61 @@ async def configure_goal_runtime(db: AsyncSession, run: ConversationRun, cfg: Ag
     )
     if goal is not None:
         cfg.goal_context = _goal_context(goal)
+        cfg.goal_keep_question = partial(
+            keep_goal_question, cfg.org_context, UUID(attempt), cfg.goal_context
+        )
+
+
+async def works_toward_goal(db: AsyncSession, run: ConversationRun) -> bool:
+    """A run that goes on after an answer still does, even if the goal ended or changed while
+    it waited."""
+    while not {ATTEMPT_KEY, INPUT_KEY} & (run.metadata_json or {}).keys():
+        if run.source != "resume" or not run.parent_run_id:
+            return False
+        run = await db.get_one(ConversationRun, run.parent_run_id)
+    return True
+
+
+async def _told_goals(
+    db: AsyncSession, run: ConversationRun, context: OrgContext
+) -> tuple[tuple[str, str], ...]:
+    """Every wording this chat was given with its question. A goal that ended or waits stays
+    where it was told; only an active one is told again after it changed."""
+    rows = await db.execute(
+        select(GoalAttempt.question_message_id, GoalAttempt.goal_text)
+        .join(ConversationGoal, ConversationGoal.id == GoalAttempt.goal_id)
+        .where(
+            ConversationGoal.conversation_id == run.conversation_id,
+            private_scope_predicate(ConversationGoal, context),
+            GoalAttempt.question_message_id.is_not(None),
+        )
+        .order_by(GoalAttempt.created_at, GoalAttempt.id)
+    )
+    return tuple((question, text) for question, text in rows if question and text)
+
+
+async def keep_goal_question(
+    context: OrgContext, attempt_id: UUID, text: str, question_id: str
+) -> None:
+    """Record the question that ``text`` was first sent with: editing the goal loses its words."""
+    from app import database
+
+    async with database.tenant_session(context, maker=database.async_session) as db:
+        await db.execute(
+            update(GoalAttempt)
+            .where(
+                GoalAttempt.id == attempt_id,
+                GoalAttempt.question_message_id.is_(None),
+                GoalAttempt.goal_id.in_(
+                    select(ConversationGoal.id).where(
+                        private_scope_predicate(ConversationGoal, context)
+                    )
+                ),
+            )
+            .values(question_message_id=question_id, goal_text=text)
+            .execution_options(synchronize_session=False)
+        )
+        await db.commit()
 
 
 async def enqueue_reserved_followup(
@@ -167,7 +232,7 @@ async def enqueue_reserved_followup(
         position=(last_position or 0) + 1,
         priority=-1,
         revision=1,
-        input_payload={"messages": [{"role": "user", "content": _goal_context(goal)}]},
+        input_payload={"messages": [{"role": "user", "content": GOAL_CONTINUE}]},
         attachment_ids=[],
     )
     db.add(queued)

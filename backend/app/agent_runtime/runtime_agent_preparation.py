@@ -11,6 +11,7 @@ import time
 import uuid
 from collections.abc import Sequence
 from contextlib import nullcontext
+from dataclasses import replace
 from typing import Any
 
 from langchain_core.tools import BaseTool
@@ -18,12 +19,13 @@ from langchain_core.tools import BaseTool
 from app.agent_runtime.archive_summarization import chat_archive_build
 from app.agent_runtime.chat_steer_middleware import root_steer_middleware
 from app.agent_runtime.message_utils import RuntimeMessage
+from app.agent_runtime.moldy_budget import is_main
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.omitted_media import OmittedMediaMiddleware
 from app.agent_runtime.run_secrets import add_run_secrets, collect_secret_values
 from app.agent_runtime.runtime.goal_run import goal_setup_allowed
 from app.agent_runtime.runtime.middleware_slots import root_input_stack
-from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
+from app.agent_runtime.runtime.root_context import room_context
 from app.agent_runtime.runtime_config import (
     AgentConfig,
     AssistantGraphConfig,
@@ -365,6 +367,11 @@ async def _prepare_agent(
 
         if targets := task_lifecycles(cfg.subagents_config):
             delegated.append(DelegatedTaskDispatch(targets))
+    model_gate = (
+        cfg.conversation_gate
+        if cfg.run_path in ("chat", "channel") and cfg.runtime_profile == "standard"
+        else None
+    )
     attachments = []
     inputs = cfg.attachment_inputs
     if inputs and (inputs.files or not unwatched) and cfg.runtime_profile == "standard":
@@ -372,8 +379,9 @@ async def _prepare_agent(
 
         attachments.append(
             AttachmentInputMiddleware(
-                inputs,
+                replace(inputs, working_tools=frozenset()) if unwatched else inputs,
                 context_window=128000 if cfg.provider == "e2e_scripted" else cfg.context_window,
+                text_only_tools=model_gate is not None and model_gate.text_only_model,
             )
         )
     from app.agent_runtime.saved_documents import tools_for
@@ -382,7 +390,7 @@ async def _prepare_agent(
     attachments.extend(saved)
     middleware = root_input_stack(
         answer_observation=unattended_output(cfg, run_id),
-        room_instructions=RoomInstructionMiddleware.for_config(cfg),
+        room_instructions=room_context(cfg),
         delegated_dispatch=delegated,
         configured=components.middleware or (),
         omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),
@@ -429,11 +437,6 @@ async def _prepare_agent(
         thread_id=cfg.thread_id,
         run_id=run_id,
     )
-    model_gate = (
-        cfg.conversation_gate
-        if cfg.run_path in ("chat", "channel") and cfg.runtime_profile == "standard"
-        else None
-    )
     with archive_scope, chat_model_build(model_gate, room=cfg.room_execution):
         agent = runtime_attr("build_agent")(
             components.model,
@@ -458,6 +461,7 @@ async def _prepare_agent(
         )
     if isinstance(saver, ProtectedCheckpointSaver):
         saver.bind_graph(agent, memory_sources=components.memory_sources)
+    if isinstance(saver, ProtectedCheckpointSaver) or is_main(components.tools):
         agent = agent.bind(durability="sync")
     timings["build_agent_ms"] = int((time.perf_counter() - build_started) * 1000)
     last_mark = time.perf_counter()

@@ -22,6 +22,8 @@ class _InputSlots(TypedDict):
     steer: NotRequired[Sequence[Middleware]]
     attachments: NotRequired[Sequence[Middleware]]
     memory_recall: NotRequired[Sequence[Middleware]]
+    shared_memo: NotRequired[Sequence[Middleware]]
+    regeneration: NotRequired[Sequence[Middleware]]
 
 
 SUMMARY_SLOT: Final = "SummarizationMiddleware"
@@ -38,6 +40,8 @@ def root_input_stack(**slots: Unpack[_InputSlots]) -> list[Middleware]:
         *slots.get("steer", ()),
         *slots.get("attachments", ()),
         *slots.get("memory_recall", ()),
+        *slots.get("shared_memo", ()),
+        *slots.get("regeneration", ()),
     ]
 
 

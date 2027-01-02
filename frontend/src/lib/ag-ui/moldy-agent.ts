@@ -48,7 +48,7 @@ import {
   type MainContext,
   type MoldyRunOptions,
 } from './moldy-agent-input'
-import { composerCommandId } from './web-command-id'
+import { composerCommandId, digitFreeId } from './web-command-id'
 import {
   QUEUE_RECEIPT_MEDIA_TYPE,
   readAcceptance,
@@ -79,6 +79,7 @@ export interface MoldyAgUiAgentOptions {
   readonly onAccessConflict?: (errorCode: string, text?: string) => void
   readonly onMainConflict?: (text: string) => void
   readonly onMainBlocked?: (text: string, reason?: 'quota') => void
+  readonly onBranchConflict?: () => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: () => number | undefined
@@ -366,7 +367,6 @@ export class MoldyAgUiAgent extends HttpAgent {
         input,
         session.options.conversationId,
         session.options.workflowDraftRevision?.(),
-        webCommandId,
         session.options.main,
         revision,
       ),
@@ -448,6 +448,14 @@ export class MoldyAgUiAgent extends HttpAgent {
               session.options.onMainBlocked?.(text, 'quota')
           }
         }
+        const operation = command.forwardedProps?.moldy?.operation
+        if (
+          (operation === 'edit' || operation === 'regenerate') &&
+          error instanceof ApiError &&
+          error.status === 409 &&
+          (error.code === 'MOLDY_CONTEXT_CHANGED' || error.code === 'HTTP_409')
+        )
+          session.options.onBranchConflict?.()
         announceLinkRequired(
           error,
           session.options.main,
@@ -756,12 +764,9 @@ export class MoldyAgUiAgent extends HttpAgent {
       parameters?.resume?.length || initialRunId
         ? undefined
         : composerCommandId(parameters?.context)
-    const commandId = initialRunId ?? this.webCommandId
+    const runId = initialRunId ?? this.webCommandId ?? digitFreeId(parameters?.runId)
     try {
-      return await super.runAgent(
-        commandId ? { ...parameters, runId: commandId } : parameters,
-        subscriber,
-      )
+      return await super.runAgent({ ...parameters, runId }, subscriber)
     } finally {
       this.webCommandId = undefined
       this.finishReader()

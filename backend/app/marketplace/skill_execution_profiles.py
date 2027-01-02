@@ -6,7 +6,7 @@ import os
 import re
 import stat
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import Pins, utc
+from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunFence
 from app.config import settings
@@ -29,8 +30,15 @@ from app.skills.package_hash import digest_package_files, is_excluded_package_pa
 
 
 @dataclass(frozen=True, slots=True)
+class SkillReader:
+    """The person of a run that has no request of its own."""
+
+    tenant: OrgContext
+
+
+@dataclass(frozen=True, slots=True)
 class Boundary:
-    participant_id: UUID
+    participant_id: UUID | None
     action: str
     pins: Pins
     tree_hash: str | None = None
@@ -109,7 +117,7 @@ class Inspection:
 
 async def read_inspection(
     db: AsyncSession,
-    fence: RunFence,
+    fence: RunFence | SkillReader,
     agent_id: UUID,
     skill: Skill,
     boundary: Boundary | None = None,
@@ -134,9 +142,7 @@ async def read_inspection(
         revisions = tuple(
             sorted((cred.id, cred.connection_revision) for _, _, cred in keys if cred is not None)
         )
-        if boundary:
-            from dataclasses import replace
-
+        if boundary and boundary.participant_id:
             pins = replace(boundary.pins, credentials=(*boundary.pins.credentials, *revisions))
             decision = await intake.check_skill_access(
                 db,
@@ -170,7 +176,7 @@ async def read_inspection(
 
 async def inspect_link(
     db: AsyncSession,
-    fence: RunFence,
+    fence: RunFence | SkillReader,
     agent_id: UUID,
     skill_id: UUID,
     boundary: Boundary | None = None,
@@ -337,18 +343,27 @@ async def registered(db: AsyncSession, skill: Skill, inspection: Inspection) -> 
     return profile
 
 
-async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
-    from app.services.artifacts import document_engine
+async def _boundary(
+    db: AsyncSession, fence: RunFence | SkillReader, agent_id: UUID | None, action: str
+) -> Boundary:
     from app.skills.execution.execution_plans import authorize
+
+    if isinstance(fence, SkillReader):
+        return Boundary(None, action, Pins(fence.tenant))
+    actor, _, epoch = await authorize(db, fence, action)
+    if actor.actor_agent_id != agent_id:
+        raise ContractError("skill_not_attached")
+    return Boundary(
+        actor.participant_id, action, Pins(fence.tenant, fence.credentials, policy_epoch=epoch)
+    )
+
+
+async def checked_mounts(cfg, fence: RunFence | SkillReader, db: AsyncSession) -> list[dict]:
+    from app.services.artifacts import document_engine
     from app.skills.runtime_dict import to_runtime_dict
     from app.storage.paths import run_data_path_or_none
 
-    actor, _, epoch = await authorize(db, fence, "read")
-    if actor.actor_agent_id != UUID(str(cfg.agent_id)):
-        raise ContractError("skill_not_attached")
-    boundary = Boundary(
-        actor.participant_id, "read", Pins(fence.tenant, fence.credentials, policy_epoch=epoch)
-    )
+    boundary = await _boundary(db, fence, UUID(str(cfg.agent_id)), "read")
     allowed = []
     for entry in cfg.agent_skills:
         try:
@@ -404,22 +419,13 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
 
 
 async def check_mounted_access(db, cfg, fence, mounted):
-    from app.skills.execution.execution_plans import authorize
-
-    actor, _, epoch = await authorize(db, fence, "model")
-    if actor.actor_agent_id != mounted.agent_id:
-        raise ContractError("skill_not_attached")
+    reader = await _boundary(db, fence, mounted.agent_id, "model")
     for raw in cfg.agent_skills:
         desc = mounted.descriptors[raw["slug"]]
         files = await asyncio.to_thread(
             verified_files, desc.runtime_storage_path, desc.installed_sha256
         )
-        boundary = Boundary(
-            actor.participant_id,
-            "model",
-            Pins(fence.tenant, fence.credentials, policy_epoch=epoch),
-            digest_package_files(sorted(files.items())),
-        )
+        boundary = replace(reader, tree_hash=digest_package_files(sorted(files.items())))
         skill, current = await inspect_link(
             db,
             fence,

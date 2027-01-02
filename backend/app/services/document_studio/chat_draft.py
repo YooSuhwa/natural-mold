@@ -163,7 +163,13 @@ def composer(kinds: set[str]):
         complete: bool | None = None,
     ) -> dict:
         """Compose a draft in chat for an attached studio. No file writes or execution.
-        For diagram-design PNG, use kind="diagram" with standalone HTML/SVG as code, no inputs.
+        Do not write intermediate code or JSON files for these drafts. Request the returned
+        command with execute_in_skill for review, then separately for publication.
+        For diagram-design PNG, follow the attached design guide and use kind="diagram", title
+        without suffix, standalone HTML with inline SVG as code, no inputs. Keep the user's wording
+        and order and only those steps. Do not add rules, dates, citations or assumptions to fill
+        space. Verify requested supporting text against its source and the step it explains, and
+        resolve discrepancies in the draft before requesting export.
         Its export command performs self_check and geometry checks together before rendering.
         For Python use kind (xlsx, hwpx, pptx), title without extension, inputs (file names), code.
         Common punctuation in title becomes spaces in the filename. Keep the original
@@ -205,7 +211,7 @@ def composer(kinds: set[str]):
             or b"save_and_validate(" in draft.code
         ):
             return {
-                "error": "LibreOffice와 기본 OUTPUT_PATH 변수가 없습니다. "
+                "error": "LibreOffice와 OUTPUT_PATH는 이 환경에 없습니다. "
                 "import os 후 wb.save(os.environ['OUTPUT'])로 저장하세요. "
                 "몰디가 수식 결과를 계산하고 검증합니다."
             }
@@ -235,7 +241,7 @@ def composer(kinds: set[str]):
         return {
             **details,
             "before_review": (
-                "표지와 본문을 포함해 요청한 분량을 확인한 뒤 완성된 초안만 검토하세요."
+                "요청한 분량을 표지부터 본문까지 확인한 뒤 완성된 초안만 검토하세요."
                 if draft.job.kind == "hwpx"
                 else "요청한 내용을 모두 작성한 뒤 완성된 초안만 검토하세요."
             ),

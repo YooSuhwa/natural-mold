@@ -45,7 +45,8 @@ def private_data(directory: Path, name: str) -> bytes:
         require(isinstance(value, dict) and value, "command_invalid")
         return raw
     except (SkillSandboxError, ValueError, RecursionError) as exc:
-        raise ContractError("command_invalid") from exc
+        absent = isinstance(exc.__cause__, FileNotFoundError)
+        raise ContractError("input_missing" if absent else "command_invalid") from exc
 
 
 async def bind_input(cmd: tuple[str, ...], directory: Path) -> str | None:

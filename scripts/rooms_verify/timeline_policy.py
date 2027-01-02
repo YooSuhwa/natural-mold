@@ -197,17 +197,20 @@ async def _fields(fx: WorkFixture, message_id: UUID) -> dict:
             and "schift-v7-9d9bc145" in v.detector_version
             for v in versions
         )
-        stored = (
-            await db.scalars(
-                select(RoomInstructionVersion).where(
-                    RoomInstructionVersion.room_id == fx.room_id,
-                    RoomInstructionVersion.version == previous + 1,
-                )
-            )
-        ).one()
+        *earlier, stored = await db.scalars(
+            select(RoomInstructionVersion)
+            .where(RoomInstructionVersion.room_id == fx.room_id)
+            .order_by(RoomInstructionVersion.version)
+        )
+        assert stored.version == previous + 1
         assert "[이메일]" in stored.body
         assert INSTRUCTIONS not in stored.body
-        expect_instruction(Path(os.environ["ROOMS_WORK_OBSERVATIONS"]), stored.id, stored.body)
+        expect_instruction(
+            Path(os.environ["ROOMS_WORK_OBSERVATIONS"]),
+            stored.id,
+            stored.body,
+            [version.body for version in earlier],
+        )
     return {
         "confirmed_message_versions": 2,
         "redacted_instruction": True,

@@ -11,6 +11,7 @@ from langchain_core.language_models import BaseChatModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.claude_cache_marks import asked_once
 from app.config import settings
 from app.models.model import Model
 
@@ -154,7 +155,8 @@ async def auxiliary_chat(
     )
     previous = LOGICAL_CALL.set(LogicalCall(logical_id) if logical_id else None)
     try:
-        async with aclosing(transport(guard, **params)) as owned:
-            yield owned.model
+        with asked_once():
+            async with aclosing(transport(guard, **params)) as owned:
+                yield owned.model
     finally:
         LOGICAL_CALL.reset(previous)

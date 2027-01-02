@@ -20,6 +20,7 @@ from app.conversation_gate.room_delivery import check_deferred_room_message, che
 from app.database import ORG_INFO_KEY, SCOPE_INFO_KEY
 from app.exceptions import AppError, ConflictError, ValidationError
 from app.feature_settings import PROJECTS_ROOMS, effective_setting
+from app.models.room import RoomAgent
 from app.models.room_journal import RoomMessageVersion
 from app.models.room_work import RoomAssignment, RoomMessage
 from app.models.room_work_command import RoomWorkCommand
@@ -402,6 +403,19 @@ async def _apply(
     await _stop_or_rotate(db, command, scope, authz)
 
 
+async def _agent_role(db: AsyncSession, scope: WorkScope, agent_id: UUID | None) -> str | None:
+    """Kept with the step: the role may change after the agent was told about it."""
+    request = scope.request
+    return await db.scalar(
+        select(RoomAgent.role).where(
+            RoomAgent.room_id == request.room_id,
+            RoomAgent.tenant_id == request.tenant_id,
+            RoomAgent.org_id == request.org_id,
+            RoomAgent.agent_id == agent_id,
+        )
+    )
+
+
 async def apply_room_work_command(
     db: AsyncSession,
     context: OrgContext,
@@ -532,6 +546,11 @@ async def apply_room_work_command(
         snapshot={
             **args,
             **({"handoff_digest": handoff_digest} if handoff else {}),
+            **(
+                {"role": await _agent_role(db, scope, target_agent_id)}
+                if plan_step is not None
+                else {}
+            ),
             "effective_supplement_id": str(effective_supplement) if effective_supplement else None,
             "effective_input_version": effective_version,
             "effective_input_message_id": str(scope.request.message_id)

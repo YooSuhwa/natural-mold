@@ -1,20 +1,28 @@
-from uuid import UUID
+from collections.abc import Sequence
+from uuid import UUID, uuid5
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from app.agent_runtime.conversation_checkpointer import run_answers
 from app.authz.execution_access import utc
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.authz.team_scope import participant_matches_team
+from app.models.conversation_child_task import ConversationChildTask
+from app.models.conversation_run import ConversationRun
 from app.models.execution_contract import Effect, Participant, Reservation
-from app.models.team import Delivery, Message, Task, Team
+from app.models.team import Delivery, Message, Split, Task, Team
 from app.services.execution_contract.budget import release
 from app.team.access import clock
 
 
-async def close_delivery(db: AsyncSession, row: Message, reason: str) -> None:
+async def close_delivery(
+    db: AsyncSession, row: Message, reason: str, *, answered: bool = False
+) -> None:
+    """``answered``: an answer came back, and it is unknown whether it saw the message. Without
+    one, nothing that the chat keeps can come from the message."""
     if row.read_at:
         return
     receipt = await db.scalar(
@@ -36,8 +44,99 @@ async def close_delivery(db: AsyncSession, row: Message, reason: str) -> None:
                 await release(db, hold)
                 effect.state = "canceled"
         receipt.state = "review" if receipt.state == "dispatched" else reason
+    if row.state == "inflight" and not row.model_output_id and not answered:
+        row.consuming_run_id = row.consuming_generation = None
     row.state = "review" if row.state in ("inflight", "dispatched") else reason
     row.version += 1
+
+
+async def mark_read(
+    db: AsyncSession, rows: Sequence[Message], receipt: Delivery, task: Task, checkpoint: str
+) -> None:
+    receipt.active = False
+    receipt.state = "consumed"
+    if task.waiting_for and any(row.question_id == task.waiting_for for row in rows):
+        task.waiting_for = None
+        task.interrupt = None
+        task.state = "running"
+        task.checkpoint = checkpoint
+    now = await clock(db)
+    for row in rows:
+        row.state = "consumed"
+        row.read_at = now
+        row.consuming_checkpoint = checkpoint
+        row.version += 1
+
+
+async def _graphs(
+    db: AsyncSession, run: ConversationRun, task: Task
+) -> list[tuple[str, str] | None]:
+    """Where the answers of a member are kept: the chat itself, or the namespace and the tool call
+    of a subagent."""
+    if task.mode in ("root", "independent"):
+        return [None]
+    splits = await db.scalars(
+        select(Split).filter_by(team_id=task.team_id, delegation_id=task.delegation_id)
+    )
+    if split := splits.first():
+        return [(split.namespace, split.call_id)]
+    children = await db.scalars(select(ConversationChildTask).filter_by(current_run_id=run.id))
+    return [
+        (child.checkpoint_ns, child.tool_call_id)
+        for child in children
+        if uuid5(uuid5(child.child_agent_id, child.checkpoint_ns), child.tool_call_id)
+        == task.delegation_id
+    ]
+
+
+async def record_read(db: AsyncSession, run: ConversationRun) -> None:
+    """A run that ends or pauses right after an answer has not recorded what the answer read.
+
+    Its checkpoint tells: an answer that was kept read its messages, and one that was thrown away
+    left nothing of them in the chat.
+    """
+    unsure = (
+        Message.consuming_run_id == run.id,
+        Message.read_at.is_(None),
+        Message.model_output_id.is_not(None),
+        Message.state.in_(("inflight", "review")),
+    )
+    here = select(Task.team_id).filter_by(conversation_id=run.conversation_id)
+    teams = set(await db.scalars(select(Message.team_id).where(Message.team_id.in_(here), *unsure)))
+    if not teams or not run.org_id or not run.tenant_id or not run.user_id:
+        return
+    ctx = OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id)
+    fresh = {"populate_existing": True}
+    for team_id in sorted(teams):
+        await db.get_one(Team, team_id, with_for_update=True, populate_existing=True)
+        batches: dict[tuple[UUID, str | None], list[Message]] = {}
+        for row in await db.scalars(
+            select(Message)
+            .where(*unsure, Message.team_id == team_id)
+            .options(defer(Message.body), defer(Message.body_digest))
+            .order_by(Message.sequence)
+            .with_for_update()
+            .execution_options(**fresh)
+        ):
+            batches.setdefault((row.recipient_id, row.model_output_id), []).append(row)
+        for (task_id, output), rows in batches.items():
+            task = await db.get_one(Task, task_id, populate_existing=True)
+            for place in await _graphs(db, run, task):
+                saved = await run_answers(db, ctx, run.conversation_id, run.id, place)
+                receipt = await db.scalar(
+                    select(Delivery)
+                    .where(Delivery.message_id.in_([row.id for row in rows]))
+                    .filter_by(team_id=team_id, task_id=task_id, run_id=run.id)
+                    .with_for_update()
+                    .execution_options(**fresh)
+                )
+                if saved and receipt and output in saved[1]:
+                    await mark_read(db, rows, receipt, task, saved[0])
+                elif saved:
+                    for row in rows:
+                        await close_delivery(db, row, "review")
+                        row.consuming_run_id = row.consuming_generation = None
+    await db.flush()
 
 
 async def settle(
@@ -172,7 +271,7 @@ async def settle(
                 db, row, "history" if row.kind in ("share", "report") else "canceled"
             )
     if stopped or team.closed:
-        from app.models.team import Split, SplitAttempt
+        from app.models.team import SplitAttempt
 
         ended = {tasks[tid].delegation_id for tid in stopped}
         for entry in await db.scalars(
@@ -275,8 +374,7 @@ async def revoke_pending(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> N
 
 async def revoke_assignments(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> None:
     """A revoked parent or registered participant cannot retain a split slot."""
-    from app.models.conversation_run import ConversationRun
-    from app.models.team import Split, SplitAttempt
+    from app.models.team import SplitAttempt
     from app.team.access import owner
 
     active = await db.execute(

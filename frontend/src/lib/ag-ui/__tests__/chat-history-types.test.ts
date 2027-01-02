@@ -25,6 +25,7 @@ describe('public chat snapshot decoding', () => {
     [true, 'disconnected', 'disconnected'],
     [true, 'timeout', 'timeout'],
     [true, 'unconfirmed', 'unconfirmed'],
+    [true, 'not_started', 'not_started'],
     [true, 'private-detail', null],
     ['true', 'timeout', null],
     [false, 'disconnected', null],

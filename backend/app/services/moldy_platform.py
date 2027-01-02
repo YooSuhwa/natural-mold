@@ -21,6 +21,10 @@ def authorized_source(run: ConversationRun) -> bool:
         return True
     metadata = run.metadata_json or {}
     choice = metadata.get("moldy_fork_input")
+    if choice is None and metadata.get("moldy_selection_input") is None:
+        return run.source in ("edit", "regenerate") and isinstance(
+            metadata.get("moldy_fork_main"), dict
+        )
     return (
         run.source in ("edit", "regenerate")
         and isinstance(choice, str)
@@ -92,9 +96,11 @@ async def read(
         "decisions",
         "summary",
     ):
+        from app.agent_runtime.own_history import own_history
         from app.services.moldy_history import lookup
 
-        return await lookup(db, ctx, conversation, main, request)
+        with own_history():
+            return await lookup(db, ctx, conversation, main, request)
     kind = request.kind
     if kind == "active_work":
         from uuid import UUID

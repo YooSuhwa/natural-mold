@@ -5,6 +5,8 @@ from uuid import uuid4
 
 import pytest
 from ag_ui.core import Interrupt
+from langgraph.checkpoint.serde.types import INTERRUPT
+from langgraph.types import Interrupt as GraphInterrupt
 
 from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
 from app.agent_runtime.protocol_events import stored_protocol_event
@@ -13,7 +15,7 @@ from app.conversation_gate.native_fields import protect_native_fields
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.publication import RecipientPublication
 from app.conversation_gate.snapshot import protect_snapshot
-from app.conversation_gate.web_content import checked_interrupt
+from app.conversation_gate.web_content import checked_interrupt, checked_web_channel
 from app.schemas.ag_ui_snapshot import AgUiSnapshot
 
 pytestmark = pytest.mark.asyncio
@@ -154,3 +156,81 @@ async def test_only_an_id_the_server_makes_is_left_unchecked(number: str) -> Non
     item = {**_public(_CONNECTION), "subagentRunId": number}
     item["metadata"]["moldy"]["items"][0]["credential_id"] = number
     assert "1234" not in str(await checked_interrupt(policy, item))
+
+
+async def _shown(policy: GatePolicy, value: dict[str, Any]) -> dict[str, Any]:
+    """The card as the chat keeps it, which has to be the one that is sent out."""
+    [kept] = await checked_web_channel(
+        policy, INTERRUPT, [GraphInterrupt(value=value, id=_SLOT)], set()
+    )
+    assert await checked_interrupt(policy, _public(kept.value)) == _public(kept.value)
+    return kept.value
+
+
+@pytest.mark.parametrize("action", ["block", "redact"])
+@pytest.mark.parametrize(
+    ("scope", "shown"),
+    [
+        ("https://www.googleapis.com/auth/drive.readonly openid", True),
+        ("api://moldy-wiki/.default", True),
+        ("repo:status read_user", True),
+        (None, True),
+        ("mail kim@example.com", False),
+        ("https://www.googleapis.com/auth/010-1234-5678", False),
+        ("https://example.com/auth?user=kim", False),
+        ("sk-ant-api03-" + "a1B2" * 12, False),
+    ],
+)
+async def test_a_permission_is_asked_for_by_its_own_name(
+    scope: str | None, shown: bool, action: Literal["block", "redact"]
+) -> None:
+    """The rest of the card stays usable when the name cannot be shown."""
+    policy = GatePolicy(uuid4(), "enforce", action=action, surface="web_chat")
+    [item] = _CONNECTION["items"]
+    card = {**_CONNECTION, "reason": "scope_upgrade"}
+    without = {**card, "items": [{**item, "connect": {"kind": "oauth"}}]}
+    card["items"] = [{**item, "connect": {"kind": "oauth", "scope": scope}}]
+    assert await _shown(policy, card) == (card if shown else without)
+    sent = await checked_interrupt(policy, _public(card))
+    assert (str(scope) in str(sent)) is shown
+
+
+@pytest.mark.parametrize("action", ["block", "redact"])
+@pytest.mark.parametrize(
+    ("field", "value", "shown"),
+    [
+        ("destination", "https://mcp.example.com", True),
+        ("destination", "http://10.0.0.5:9000", True),
+        ("destination", "http://wiki_server:9000", True),
+        ("account_label", "김철수 계정", True),
+        ("account_label", "kim@example.com", False),
+        ("account_label", "010-1234-5678", False),
+    ],
+)
+async def test_an_approval_card_says_where_the_call_goes(
+    field: str, value: str, shown: bool, action: Literal["block", "redact"]
+) -> None:
+    policy = GatePolicy(uuid4(), "enforce", action=action, surface="web_chat")
+    [asked] = _REQUEST["action_requests"]
+    kept = await _shown(policy, {**_REQUEST, "action_requests": [{**asked, field: value}]})
+    assert kept["action_requests"] == [{**asked, field: value} if shown else asked]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"destination": "https://mcp.example.com/v1/mcp"},
+        {"destination": "https://mcp.example.com?key=1"},
+        {"args": {"destination": "https://mcp.example.com"}},
+        {"args": {"account_label": "kim@example.com"}},
+        {"args": {"scope": "https://www.googleapis.com/auth/drive.readonly"}},
+    ],
+)
+async def test_any_other_address_on_a_card_is_checked(asked: dict[str, Any]) -> None:
+    """The model writes the arguments. The server writes only where a call goes."""
+    value = {**_REQUEST, "action_requests": [{"name": "send", "args": {}, **asked}]}
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat")
+    assert "example" not in (kept := str(await _shown(policy, value)))
+    assert "googleapis" not in kept
+    with pytest.raises(GateRejected):
+        await _shown(GatePolicy(uuid4(), "enforce", action="block", surface="web_chat"), value)

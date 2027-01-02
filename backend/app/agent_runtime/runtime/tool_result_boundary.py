@@ -29,7 +29,8 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from typing import Any, Final, cast
+from functools import partial
+from typing import Any, Final
 
 from deepagents.middleware.filesystem import FilesystemPermission
 from langchain.agents.middleware import ModelRefusalMiddleware
@@ -37,6 +38,7 @@ from langchain.agents.middleware.types import ModelRequest
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 
 from app.agent_runtime.filesystem_permission_middleware import _skill_entry_path
+from app.agent_runtime.runtime.prompt_layers import asend_layers, send_layers
 from app.agent_runtime.tools import memory
 from app.agent_runtime.tools.ask_user import ask_user
 from app.agent_runtime.tools.room_question import (
@@ -202,7 +204,8 @@ def mark_tool_results(request: ModelRequest, *, text_limit: int | None = None) -
 class ToolResultBoundary(ModelRefusalMiddleware):
     """Deep Agents' refusal step, the innermost one, sending marked tool results.
 
-    It takes that slot by name, which the general-purpose subagent inherits as well.
+    It takes that slot by name, which the general-purpose subagent inherits as well. Nothing
+    changes the request after it, so what depends on the whole request is settled here too.
     """
 
     @property
@@ -210,14 +213,19 @@ class ToolResultBoundary(ModelRefusalMiddleware):
         return SLOT
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
-        return super().wrap_model_call(mark_tool_results(request), handler)
+        send = partial(super().wrap_model_call, handler=handler)
+        return send_layers(mark_tool_results(request), send)
 
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        return await super().awrap_model_call(
-            cast(ModelRequest, mark_tool_results(request)), handler
-        )
+        send = partial(super().awrap_model_call, handler=handler)
+        return await asend_layers(mark_tool_results(request), send)
+
+
+def boundary_innermost(stack: Sequence[Any]) -> list[Any]:
+    """``stack`` with the step that fills the slot, whichever it is, behind every other one."""
+    return sorted(stack, key=lambda item: getattr(item, "name", None) == SLOT)
 
 
 def with_tool_result_boundary(

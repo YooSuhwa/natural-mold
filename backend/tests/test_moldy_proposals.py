@@ -140,7 +140,8 @@ async def test_six_main_paths(
     from langchain_community.utilities.duckduckgo_search import DuckDuckGoSearchAPIWrapper
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 
-    from app.agent_runtime.moldy_proposals import PROMPT, first_choice
+    from app.agent_runtime.moldy_platform import PROMPT
+    from app.agent_runtime.moldy_proposals import first_choice
     from app.models.memory import AgentMemorySettings
     from tests.conftest import make_agent
     from tests.test_moldy_briefings import URL, command

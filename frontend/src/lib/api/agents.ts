@@ -13,10 +13,25 @@ import type {
   ToolManifestPreview,
 } from '@/lib/types'
 
+export const PROMPT_SECTIONS = [
+  'author',
+  'rules',
+  'files',
+  'skills',
+  'unchecked_skills',
+  'tools',
+  'memory',
+  'team',
+  'privacy',
+  'chat',
+  'profile',
+  'other',
+] as const
+
 export interface PromptEstimate {
   version: string | null
   estimated_tokens: number
-  blocks: { origin: 'author' | 'tools' | 'calendar'; text: string }[]
+  blocks: { origin: (typeof PROMPT_SECTIONS)[number]; text: string }[]
   tools: {
     key: string
     name?: string

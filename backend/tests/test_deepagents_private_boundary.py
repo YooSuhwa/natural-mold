@@ -78,6 +78,7 @@ SIGNATURES: dict[str, list[str]] = {
     "_merge_fs_interrupt_on": ["fs_interrupt_on", "user_interrupt_on"],
     "_passed_skills_sources": ["middleware"],
     "_rewrite_data_url_blocks": ["messages", "path_map"],
+    "_strip_html_comments": ["text"],
     "_validate_excluded_middleware_config": ["profile", "required_classes", "required_names"],
     "_verify_excluded_middleware_coverage": [
         "excluded",
@@ -88,6 +89,7 @@ SIGNATURES: dict[str, list[str]] = {
     ],
     "append_prompt_caching_middleware": ["middleware"],
     "compiled_subagents": ["graph"],
+    "offered_tools": ["graph"],
 }
 
 

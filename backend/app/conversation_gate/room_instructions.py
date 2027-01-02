@@ -1,8 +1,10 @@
 """Restore the immutable, admitted instruction version captured by a room assignment."""
 
+from collections.abc import Collection, Mapping, Sequence
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.room_execution_context import RoomExecutionContext
@@ -219,29 +221,21 @@ BUILTIN_DIRECTIONS = frozenset(
 )
 
 
-async def read_run_instructions(db: AsyncSession, context: RoomExecutionContext) -> str | None:
-    from app.authz.room_peer_sender import handoff_sender, peer_sender
-    from app.services.room_collaboration import planned_step
+async def _directions(
+    db: AsyncSession, context: RoomExecutionContext, attempts: Sequence[RoomAssignment]
+) -> dict[UUID, str | None]:
+    """How each of these attempts is told to work. An opinion that nobody here may give is
+    left out."""
+    from app.authz.room_peer_sender import handoff_senders, peer_senders
+    from app.services.room_collaboration import planned_steps
 
-    step = await planned_step(db, context.request_id, context.assignment_id)
-    instruction = None
-    if step:
-        instruction = STEP_INSTRUCTIONS[step.purpose]
-    elif await peer_sender(db, context.assignment_id, context.room_id) is not None:
-        instruction = PEER_REPLY
-    elif (
-        context.attempt_no > 1
-        and await handoff_sender(db, context.assignment_id, context.room_id) is not None
-    ):
-        instruction = HANDOFF
-    if context.instruction_version_id is None and instruction is None:
-        return None
-
-    from app.authz.room_execution_scope import recheck_room_execution
-
-    await recheck_room_execution(db, context)
-    if step and step.purpose == "opinion":
-        role = await db.scalar(
+    steps = await planned_steps(db, context.request_id, [a.id for a in attempts])
+    others = [a for a in attempts if a.id not in steps]
+    asked = await peer_senders(db, [a.id for a in others], context.room_id) if others else {}
+    handed = await handoff_senders(db, [a for a in others if a.id not in asked])
+    role_now = None
+    if any(step.purpose == "opinion" and role is None for step, role in steps.values()):
+        role_now = await db.scalar(
             select(RoomAgent.role).where(
                 RoomAgent.tenant_id == context.tenant_id,
                 RoomAgent.org_id == context.org_id,
@@ -250,12 +244,175 @@ async def read_run_instructions(db: AsyncSession, context: RoomExecutionContext)
                 RoomAgent.agent_id == context.agent_id,
             )
         )
-        if step.agent_id != context.agent_id or role not in _OPINION_BY_ROLE:
-            raise GateRejected(GateReason.INVALID_ADMISSION)
-        instruction = _OPINION_BY_ROLE[role]
+    told: dict[UUID, str | None] = {
+        a.id: PEER_REPLY if a.id in asked else HANDOFF if a.id in handed else None for a in others
+    }
+    for ident, (step, role) in steps.items():
+        if step.purpose != "opinion":
+            told[ident] = STEP_INSTRUCTIONS[step.purpose]
+        elif step.agent_id == context.agent_id and (role or role_now) in _OPINION_BY_ROLE:
+            told[ident] = _OPINION_BY_ROLE[role or role_now or ""]
+    return told
+
+
+async def read_run_instructions(db: AsyncSession, context: RoomExecutionContext) -> str | None:
+    attempt = await db.get_one(RoomAssignment, context.assignment_id)
+    directions = await _directions(db, context, [attempt])
+    told = attempt.id in directions
+    if context.instruction_version_id is None and told and directions[attempt.id] is None:
+        return None
+
+    from app.authz.room_execution_scope import recheck_room_execution
+
+    await recheck_room_execution(db, context)
+    if not told:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     if context.instruction_version_id is None:
-        return instruction
+        return directions[attempt.id]
     version = await _approved_version(
         db, context.tenant_id, context.org_id, context.room_id, context.instruction_version_id
     )
-    return "\n\n".join(filter(None, (version.body, instruction)))
+    return "\n\n".join(filter(None, (version.body, directions[attempt.id])))
+
+
+async def question_dates(
+    db: AsyncSession, context: RoomExecutionContext
+) -> tuple[tuple[str, str], ...]:
+    """When each turn of this Room chat was asked for, this one too, with the id of its question.
+
+    A turn from before the zone was kept has the default one.
+    """
+    from app.agent_runtime.temporal import DEFAULT_TIMEZONE, asked_at
+    from app.authz.execution_access import utc
+    from app.models.conversation_run import ConversationRun
+    from app.models.conversation_run_input import ConversationRunInput
+
+    clock = ConversationRun.metadata_json["basic_tools_v2"]
+    rows = await db.execute(
+        _turns(context, RoomAssignment.created_at, ConversationRunInput.input_payload, clock)
+        .outerjoin(ConversationRun, ConversationRun.id == ConversationRunInput.run_id)
+        .where(RoomAssignment.attempt_no <= context.attempt_no)
+    )
+    return tuple(
+        (_question_id(payload), asked_at(utc(asked), basis[2] if basis else DEFAULT_TIMEZONE))
+        for asked, payload, basis in rows
+    )
+
+
+async def _admitted_bodies(
+    db: AsyncSession, context: RoomExecutionContext, version_ids: Collection[UUID]
+) -> dict[UUID, str]:
+    """The text of each version that the current policy still admits."""
+    from app.models.room_instruction_file import RoomInstructionFile
+
+    if not version_ids:
+        return {}
+    row, receipt, file = RoomInstructionVersion, RoomCommandReceipt, RoomInstructionFile
+    files: dict[UUID, list[UUID]] = {}
+    for version_id, file_id in await db.execute(
+        select(file.instruction_version_id, file.file_version_id)
+        .where(
+            file.instruction_version_id.in_(version_ids),
+            file.room_id == context.room_id,
+            file.org_id == context.org_id,
+            file.tenant_id == context.tenant_id,
+        )
+        .order_by(file.file_version_id)
+    ):
+        files.setdefault(version_id, []).append(file_id)
+    pairs = await db.execute(
+        select(row, receipt)
+        .join(receipt, receipt.id == row.receipt_id)
+        .where(
+            row.id.in_(version_ids),
+            row.room_id == context.room_id,
+            row.org_id == context.org_id,
+            row.tenant_id == context.tenant_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    admitted = {}
+    try:
+        digest = room_policy_semantic_digest(
+            await read_room_publication_policy(db, context.tenant_id)
+        )
+    except GateRejected:
+        return {}
+    for version, admission in pairs.tuples():
+        try:
+            verify_room_instruction(
+                version, admission, file_version_ids=tuple(files.get(version.id, ()))
+            )
+        except GateRejected:
+            continue
+        if version.policy_semantic_digest == digest:
+            admitted[version.id] = version.body
+    return admitted
+
+
+def _turns(context: RoomExecutionContext, *read: Any) -> Select[Any]:
+    """``read`` of each turn of this Room chat, the first one first.
+
+    Nothing extra is stored: an assignment keeps what it was given and its input keeps the id
+    of the question.
+    """
+    from app.models.conversation_run_input import ConversationRunInput
+    from app.models.room_work_execution import RoomDelivery
+
+    return (
+        select(*read)
+        .select_from(RoomAssignment)
+        .join(RoomDelivery, RoomDelivery.assignment_id == RoomAssignment.id)
+        .join(ConversationRunInput, ConversationRunInput.id == RoomDelivery.input_id)
+        .where(
+            RoomAssignment.binding_id == context.binding_id,
+            RoomAssignment.room_id == context.room_id,
+            RoomAssignment.org_id == context.org_id,
+            RoomAssignment.tenant_id == context.tenant_id,
+        )
+        .order_by(RoomAssignment.attempt_no)
+    )
+
+
+def _question_id(payload: Mapping[str, Any]) -> str:
+    return str(payload["messages"][0]["id"])
+
+
+async def earlier_turns(
+    db: AsyncSession, context: RoomExecutionContext
+) -> list[tuple[RoomAssignment, str]]:
+    """Each earlier turn of this Room chat with the id of its question, the first one first."""
+    from app.models.conversation_run_input import ConversationRunInput
+
+    rows = await db.execute(
+        _turns(context, RoomAssignment, ConversationRunInput.input_payload).where(
+            RoomAssignment.attempt_no < context.attempt_no
+        )
+    )
+    return [(attempt, _question_id(payload)) for attempt, payload in rows]
+
+
+async def earlier_instructions(
+    db: AsyncSession, context: RoomExecutionContext
+) -> tuple[tuple[str, str], ...]:
+    """What each earlier turn of this Room chat was told, with the id of its question.
+
+    A version that the current policy no longer admits is left out.
+    """
+    turns = await earlier_turns(db, context)
+    if not turns:
+        return ()
+    bodies = await _admitted_bodies(
+        db, context, {a.instruction_version_id for a, _ in turns if a.instruction_version_id}
+    )
+    directions = await _directions(db, context, [attempt for attempt, _ in turns])
+    told: list[tuple[str, str]] = []
+    for attempt, question_id in turns:
+        version_id = attempt.instruction_version_id
+        if attempt.id not in directions or (version_id and version_id not in bodies):
+            continue
+        body = bodies[version_id] if version_id else None
+        text = "\n\n".join(filter(None, (body, directions[attempt.id])))
+        if text and text != (told[-1][1] if told else None):
+            told.append((question_id, text))
+    return tuple(told)

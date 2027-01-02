@@ -55,7 +55,7 @@ async def spawned_parent_public_id(
             parent = await require_private_conversation(db, parent_thread, context)
             await require_read_run(db, conversation=parent, context=context, run_id=parent_run)
         except AppError as exc:
-            if exc.status not in (403, 404):
+            if exc.status not in (403, 404, 409):
                 raise
             return None
         public_id = await load_public_run_id(db, context, parent_thread, parent_run)

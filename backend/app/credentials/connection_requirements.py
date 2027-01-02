@@ -653,7 +653,9 @@ def _refusal_key(item: Mapping[str, Any]) -> tuple[object, object, object]:
 
 
 SUBSTITUTE_KEY = "connection_substitute"
-"""Internal key of a left-out MCP server's item (3-4): ``{"mcp_server_name": ...,
+"""Internal key of a left-out item. A tool of Moldy's own keeps its config under ``tool``
+(``offer_builtin``; a stored item keeps only its id).
+A left-out MCP server's item (3-4): ``{"mcp_server_name": ...,
 "tools": [{"mcp_tool_id", "mcp_tool_name", "mcp_reviewed_fingerprint",
 "mcp_approved_definition", "mcp_risk_level"}]}``, the inputs that give a connection
 substitute the name and input schema the tool has when connected (the run's names:
@@ -667,16 +669,23 @@ _SUBAGENT_LEFT_OUT = "subagent_left_out"
 SUBSTITUTE_REASONS: frozenset[Reason] = frozenset({"missing", "expired", "scope_upgrade"})
 """The reasons a substitute's call turns into a card the runner answers (3-4)."""
 
+CARDLESS_REASONS: frozenset[Reason] = frozenset({"transient", "owner_repair"})
+"""The reasons a substitute's call answers without a card: the runner cannot fix them."""
 
-def substitutable(item: Mapping[str, Any]) -> bool:
-    """A left-out MCP server whose connection the requester fixes from the in-run card."""
+
+def substitutable(item: Mapping[str, Any], resource_type: str = "mcp_server") -> bool:
+    """A left-out resource the model keeps seeing: the runner can use it once its
+    connection works again."""
     resource = item.get("resource")
     connect = item.get("connect")
-    return (
+    if not (
         isinstance(resource, Mapping)
-        and resource.get("type") == "mcp_server"
+        and resource.get("type") == resource_type
         and bool(resource.get("id"))
-        and item.get("reason") in SUBSTITUTE_REASONS
+    ):
+        return False
+    return item.get("reason") in CARDLESS_REASONS or (
+        item.get("reason") in SUBSTITUTE_REASONS
         and item.get("fixable_by") == "me"
         and isinstance(connect, Mapping)
         and connect.get("kind") in ("oauth", "binding", "api_key")
@@ -693,6 +702,24 @@ def offer_substitutes(
     return out
 
 
+def offer_builtin(
+    item: Mapping[str, Any], configs: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any]:
+    """``item`` with the config of the left-out tool of Moldy's own; ``configs`` are by tool id."""
+    out = dict(item)
+    config = configs.get(str((item.get("resource") or {}).get("id")))
+    if config is not None and substitutable(item, "tool"):
+        out[SUBSTITUTE_KEY] = {"tool": dict(config)}
+    return out
+
+
+def builtin_substitute(item: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What ``offer_builtin`` kept in ``item``."""
+    offer = item.get(SUBSTITUTE_KEY)
+    tool = offer.get("tool") if isinstance(offer, Mapping) else None
+    return dict(tool) if isinstance(tool, Mapping) and substitutable(item, "tool") else None
+
+
 def substitute_tools(item: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The tools ``item`` offers a substitute for (none for an item stored without the
     offer, or one whose reason no longer allows it)."""
@@ -703,12 +730,21 @@ def substitute_tools(item: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [dict(tool) for tool in tools if isinstance(tool, Mapping) and tool.get("mcp_tool_name")]
 
 
+def offers_stand_in(items: Iterable[Mapping[str, Any]]) -> bool:
+    return any(builtin_substitute(item) or substitute_tools(item) for item in items)
+
+
 def substituted(item: Mapping[str, Any]) -> bool:
     """Every tool ``item`` left out got a substitute, so the notice leaves it out (3-4).
-    Never for a server a subagent left out too: the subagent answered without it."""
+    Never for a server a subagent left out too: the subagent answered without it. Nor for
+    a connection no card asks for."""
+    if item.get("reason") in CARDLESS_REASONS:
+        return False
     offer = item.get(SUBSTITUTE_KEY)
     if isinstance(offer, Mapping) and offer.get(_SUBAGENT_LEFT_OUT) is True:
         return False
+    if builtin_substitute(item) is not None:
+        return True
     names = {str(tool["mcp_tool_name"]) for tool in substitute_tools(item)}
     left_out = [str(name) for name in item.get("tool_names") or ()]
     return bool(names) and bool(left_out) and set(left_out) <= names
@@ -742,12 +778,17 @@ def merged_children(
     return out
 
 
+_OFFER_ONLY = frozenset({"mcp_approved_definition", "mcp_risk_level", "pinned", "search_text"})
+
+
 def _stored(item: Mapping[str, Any]) -> dict[str, Any]:
     offer = item.get(SUBSTITUTE_KEY)
     if not isinstance(offer, Mapping):
         return dict(item)
+    if (tool := builtin_substitute(item)) is not None:
+        return {**item, SUBSTITUTE_KEY: {**offer, "tool": {"tool_id": tool.get("tool_id")}}}
     tools = [
-        {k: v for k, v in tool.items() if k not in ("mcp_approved_definition", "mcp_risk_level")}
+        {k: v for k, v in tool.items() if k not in _OFFER_ONLY}
         for tool in offer.get("tools") or ()
         if isinstance(tool, Mapping)
     ]
@@ -978,6 +1019,7 @@ __all__ = [
     "kind_for_definition",
     "merged",
     "merged_children",
+    "offer_builtin",
     "offer_substitutes",
     "publish",
     "record_refused",

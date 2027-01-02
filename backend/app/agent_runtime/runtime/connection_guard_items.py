@@ -38,13 +38,16 @@ AuthDecision = Literal["retry", "skip", "cancel"]
 _DECISIONS: tuple[AuthDecision, ...] = ("retry", "skip", "cancel")
 _ITEM_KEY_FIELDS = ("resource_type", "credential_id", "fixable_by", "connect")
 
+_NO_SIGN_IN_TALK = "do not ask for account details or explain how to sign in"
 DETAILS = {
     "permission_required": "this run is not allowed to use this tool",
-    "auth_required": "the connection this tool needs is not usable; it must be reconnected",
+    "auth_required": "the connection this tool needs is not usable; it must be reconnected; "
+    + _NO_SIGN_IN_TALK,
     "tool_not_allowed": "this tool is not part of the agent's authorized tools",
     "authz_unavailable": "permission could not be checked; try again later",
-    "owner_reconnect_required": "the connection must be repaired by its owner",
-    "skipped": "skipped by the user",
+    "owner_reconnect_required": "the connection must be repaired by its owner; " + _NO_SIGN_IN_TALK,
+    "temporarily_unavailable": "the service cannot be reached for now; try again later",
+    "skipped": "skipped by the user; " + _NO_SIGN_IN_TALK,
     "cancelled": "the run was cancelled by the user",
     "reconnected": "the connection was updated; call the tool again if it is still needed",
 }

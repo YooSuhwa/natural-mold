@@ -26,6 +26,7 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.exceptions import ModelRefusalError
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage
 
+from app.agent_runtime.runtime.placed_context import without_placed
 from app.conversation_gate.runtime_ids import new_model_call_id
 from app.guardrails.history import (
     BLOCKED_SLOTS,
@@ -224,12 +225,13 @@ class RefusalNoticeMiddleware(AgentMiddleware):
             refusal = classify_refusal(exc)
             if refusal is None:
                 raise
-            notice, first_call = _notice(refusal, request.messages)
+            said = without_placed(request)
+            notice, first_call = _notice(refusal, said)
             if self.retry_key_missing:
                 hint = "대체 모델에 사용할 수 있는 자격증명을 연결해 주세요."
                 notice.content = f"{notice.content} {hint}"
             if first_call:
-                note_refused_input(request.messages)
+                note_refused_input(said)
             return ModelResponse(result=[notice])
 
 

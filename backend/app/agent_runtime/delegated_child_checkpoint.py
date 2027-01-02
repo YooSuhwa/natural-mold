@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 from uuid import UUID, uuid5
 
 from langchain_core.messages import AIMessage, HumanMessage
@@ -11,7 +12,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from langgraph.config import get_config
 from langgraph.constants import CONFIG_KEY_CHECKPOINTER
 
-from app.agent_runtime.checkpoint_messages import checkpoint_messages
+from app.agent_runtime.checkpoint_messages import checkpoint_messages, run_checkpoint
 from app.authz.org_context import OrgContext
 from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
@@ -122,3 +123,30 @@ def checked_child_id(
         return None
 
     return checkpoint_id
+
+
+async def saved_answers(
+    saver: BaseCheckpointSaver[Any],
+    conversation_id: UUID,
+    run_id: UUID,
+    tenant_id: UUID,
+    child: tuple[str, str] | None = None,
+) -> tuple[str, set[str | None]] | None:
+    """The newest checkpoint of a run, or of its subagent with this namespace and tool call, and
+    the ids of the answers that it keeps."""
+    if child is None:
+        saved = await run_checkpoint(conversation_id, run_id, saver=saver, tenant_id=tenant_id)
+    else:
+        place = {
+            "thread_id": str(conversation_id),
+            "checkpoint_ns": child[0],
+            "moldy_run_id": str(run_id),
+            CHECKPOINT_TENANT_KEY: str(tenant_id),
+        }
+        saved = await saver.aget_tuple({"configurable": place})
+        if saved and not checked_child_id(saved, conversation_id, run_id, tenant_id, *child):
+            return None
+    if not saved:
+        return None
+    messages = await checkpoint_messages(saver, saved)
+    return saved.checkpoint["id"], {m.id for m in messages if isinstance(m, AIMessage)}

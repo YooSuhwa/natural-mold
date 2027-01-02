@@ -17,6 +17,7 @@ from app.agent_runtime.identity import (
     derive_child_agent_run_identity,
     make_agent_runtime_name,
 )
+from app.agent_runtime.protocol_usage_normalization import InputRate
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
 from app.agent_runtime.runtime.connection_guard import hold_subagent_guard
 from app.agent_runtime.runtime_component_builder import (
@@ -246,9 +247,11 @@ async def build_subagents_config(
 
         parent_cfg.child_spend_models[child_identity.runtime_name] = SpendModel(
             child.model.id,
-            float(child.model.cost_per_input_token)
-            if child.model.cost_per_input_token is not None
-            else None,
+            InputRate.of(
+                child.model.cost_per_input_token,
+                cache_read=child.model.cost_per_cache_read_token,
+                cache_write=child.model.cost_per_cache_write_token,
+            ),
             float(child.model.cost_per_output_token)
             if child.model.cost_per_output_token is not None
             else None,

@@ -15,6 +15,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     false,
 )
@@ -90,6 +91,9 @@ class GoalAttempt(Base):
     run_id: Mapped[UUID] = mapped_column(ForeignKey("conversation_runs.id", ondelete="CASCADE"))
     requires_fresh_run: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     steer_seq: Mapped[int] = mapped_column(Integer, default=0)
+    question_message_id: Mapped[str | None] = mapped_column(String(255))
+    """The question ``goal_text`` was first sent with; later turns put it back in front of it."""
+    goal_text: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(24), default="pending")
     evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     followup_ordinal: Mapped[int | None] = mapped_column(Integer)

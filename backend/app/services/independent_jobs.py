@@ -316,7 +316,7 @@ async def list_independent_jobs(
         .order_by(IndependentChatJob.created_at.desc(), IndependentChatJob.id)
     )
     result = IndependentJobsOut(enabled=await jobs_allowed(db, context, user_started=True))
-    for view in await describe_readable_jobs(db, jobs.all(), context):
+    for view in await describe_readable_jobs(db, jobs.all(), context, screen=True):
         if view.child_conversation_id == conversation.id:
             result.parent_job = view
         else:

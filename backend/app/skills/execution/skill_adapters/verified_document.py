@@ -59,7 +59,8 @@ async def load(cmd: tuple[str, ...], tree: dict[str, bytes], ctx: SkillToolConte
             office_generation.prepare(body)
             require(office_generation.charts_enabled(body), "engine_unavailable")
     except (SkillSandboxError, ValueError, RecursionError, HTTPException) as exc:
-        raise ContractError("draft_incomplete") from exc
+        absent = isinstance(exc.__cause__, FileNotFoundError)
+        raise ContractError("input_missing" if absent else "draft_incomplete") from exc
     return Draft(kind, f"{body.title}.{kind}", text)
 
 

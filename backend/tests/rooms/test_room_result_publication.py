@@ -432,11 +432,13 @@ async def test_root_and_answer_checks_run_with_detached_command_session_on_relea
     seen: list[str] = []
     async with tenant_session(rows.actor, maker=TestSession) as session:
 
-        async def inspect_detached(policy: GatePolicy, text: str, *, direction: Direction) -> str:
+        async def inspect_detached(
+            policy: GatePolicy, text: str, *, direction: Direction, own_chat: bool
+        ) -> str:
             assert policy.mode == "enforce" and direction == "egress"
             assert not session.in_transaction()
             seen.append(text)
-            return await original(policy, text, direction=direction)
+            return await original(policy, text, direction=direction, own_chat=own_chat)
 
         monkeypatch.setattr(stream_text, "inspect_text", inspect_detached)
         await submit_room_command(session, rows.actor, case.authz, rows.room.id, wire)

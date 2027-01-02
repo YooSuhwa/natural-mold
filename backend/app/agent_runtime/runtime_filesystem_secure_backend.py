@@ -25,6 +25,7 @@ from deepagents.backends.utils import (
 
 from app.agent_runtime.deepagents_private import _get_backend_read_file_type
 from app.agent_runtime.runtime_filesystem_secure_fd import (
+    NOTHING_THERE,
     atomic_replace_private,
     open_verified_directory,
     virtual_file_parts,
@@ -97,6 +98,8 @@ class SecureRuntimeFilesystemBackend(FilesystemBackend):
             if empty:
                 return ReadResult(file_data={"content": empty, "encoding": "utf-8"})
             return slice_read_response({"content": content, "encoding": "utf-8"}, offset, limit)
+        except FileNotFoundError:
+            return ReadResult(error=NOTHING_THERE)
         except (OSError, UnicodeDecodeError, ValueError):
             return ReadResult(error="filesystem access denied")
 
@@ -115,11 +118,14 @@ class SecureRuntimeFilesystemBackend(FilesystemBackend):
         replace_all: bool = False,
     ) -> EditResult:
         try:
-            parent, name = self._open_parent(file_path, create=False)
+            try:
+                parent, name = self._open_parent(file_path, create=False)
+            except FileNotFoundError:
+                return EditResult(error=NOTHING_THERE)
             try:
                 current = _open_existing(parent, name)
                 if current is None:
-                    return EditResult(error="filesystem access denied")
+                    return EditResult(error=NOTHING_THERE)
                 descriptor, metadata = current
                 with os.fdopen(descriptor, "r", encoding="utf-8", newline="") as stream:
                     replacement = perform_string_replacement(

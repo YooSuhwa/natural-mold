@@ -14,11 +14,12 @@ it('preserves main generation and checkpoint on a send and stored retry', () => 
       { ...request, forwardedProps: { moldy: options } },
       request.threadId,
       undefined,
-      undefined,
       main,
     )
     expect(wire.forwardedProps).toEqual({ moldy: { ...options, main } })
-    expect(wire.messages).toEqual(request.messages)
+    expect(wire.messages).toEqual(
+      request.messages.map((message: object) => ({ ...message, id: request.runId })),
+    )
     expect(wire.threadId).not.toEqual(main.main_conversation_id)
   }
 })
@@ -26,7 +27,7 @@ it('preserves main generation and checkpoint on a send and stored retry', () => 
 it('never drops an invalid main context to send as an ordinary conversation', () => {
   const request = example('main')
   expect(() =>
-    moldyCommandInput({ ...request, forwardedProps: {} }, request.threadId, undefined, undefined, {
+    moldyCommandInput({ ...request, forwardedProps: {} }, request.threadId, undefined, {
       ...request.forwardedProps.moldy.main,
       context_revision: 0,
     }),
@@ -51,7 +52,6 @@ it('keeps inline order in a live turn and queue and refuses an unbound retry or 
       { ...request, messages, forwardedProps: props },
       request.threadId,
       undefined,
-      undefined,
       main,
     )
   for (const props of [
@@ -66,7 +66,7 @@ it('keeps inline order in a live turn and queue and refuses an unbound retry or 
     send({
       moldy: { composerRefs: choices, resourceContext: { resources: resources.slice(0, 7) } },
     }).messages,
-  ).toEqual(messages)
+  ).toEqual([{ ...messages[0], id: request.runId }])
   expect(() =>
     send({
       moldy: { composerRefs: choices, operation: 'retry', retryInputId: crypto.randomUUID() },
@@ -87,21 +87,14 @@ it('binds the displayed access revision only to validated main commands, never t
     if (id === 'main') delete options.operation
     const input = { ...request, forwardedProps: { moldy: options } }
     const send = (props: object, address = main, version = revision) =>
-      moldyCommandInput(
-        { ...input, ...props },
-        request.threadId,
-        undefined,
-        undefined,
-        address,
-        version,
-      )
+      moldyCommandInput({ ...input, ...props }, request.threadId, undefined, address, version)
     expect(send({}).forwardedProps).toEqual({
       moldy: { ...options, main, accessRevision: revision },
     })
     expect(send({ resume: [{ status: 'resolved' }] }).forwardedProps).toEqual({})
     expect(() => send({}, main, 'full')).toThrow()
     expect(() =>
-      moldyCommandInput(input, request.threadId, undefined, undefined, undefined, revision),
+      moldyCommandInput(input, request.threadId, undefined, undefined, revision),
     ).toThrow()
     for (const unsafe of [
       { accessRevision: revision },

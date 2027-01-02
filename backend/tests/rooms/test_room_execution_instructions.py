@@ -295,7 +295,8 @@ async def test_individual_opinion_identifies_the_assigned_room_role(
     ctx = await room_context_for_input(db, input_id, actor=actor, authz=authz)
     step = RoomPlanStep(agent_id=agent.id, purpose="opinion")
     monkeypatch.setattr(
-        "app.services.room_collaboration.planned_step", AsyncMock(return_value=step)
+        "app.services.room_collaboration.planned_steps",
+        AsyncMock(return_value={attempt.id: (step, None)}),
     )
     note = await read_run_instructions(db, ctx)
     assert note and note in BUILTIN_DIRECTIONS

@@ -10,13 +10,14 @@ re-execution of finished siblings.
 from __future__ import annotations
 
 from collections import OrderedDict
+from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolCall
 
 from app.agent_runtime.run_error_codes import denial_error_code
-from app.agent_runtime.runtime.connection_guard_items import ConnectionBlockedError
+from app.agent_runtime.runtime.connection_guard_items import ConnectionBlockedError, refusal
 from app.agent_runtime.runtime.connection_guard_policy import CredentialState
 from app.authz.dispatch_block import block_reason
 from tests.authz.f07_support import (
@@ -97,6 +98,47 @@ async def test_retry_re_reads_the_credential_and_asks_again_until_connected() ->
     assert ledger.ran == []
     await run.resume({pending.id: respond("retry")})
     assert ledger.ran == ["a"]
+
+
+async def test_a_skipped_service_is_not_asked_for_again_until_the_next_message() -> None:
+    ledger = Ledger()
+    _broken(ledger, "slack")
+    tools = {name: replace(guarded(name, "slack"), resource_id="1") for name in ("read", "send")}
+    middleware = guard(ledger, guarded=tools, resources=dict.fromkeys(tools, ("mcp_server", "1")))
+    run = run_graph(
+        [calls("read"), calls("send"), DONE, calls("read")],
+        [plain_tool(ledger, name) for name in tools],
+        [middleware],
+    )
+    assert len(interrupts(await run.start())) == 1
+
+    skipped = await run.resume(respond("skip"))
+    asked_again = await run.start()
+
+    assert not interrupts(skipped)
+    codes = [m.artifact["connection_guard"]["code"] for m in tool_messages(skipped).values()]
+    assert codes == ["skipped", "skipped"]
+    assert len(interrupts(asked_again)) == 1
+    assert ledger.ran == []
+
+
+async def test_a_service_that_was_connected_is_asked_for_when_it_fails_again() -> None:
+    ledger = Ledger()
+    tools = {name: replace(guarded(name, "slack"), resource_id="1") for name in ("read", "send")}
+    middleware = guard(ledger, guarded=tools, resources=dict.fromkeys(tools, ("mcp_server", "1")))
+    run = run_graph(
+        [calls("read"), calls("send"), DONE],
+        [auth_failing_tool(ledger, name, "slack", resource_id="1") for name in tools],
+        [middleware],
+    )
+    assert len(interrupts(await run.start())) == 1
+
+    asked_again = await run.resume(respond("retry"))
+
+    done = tool_messages(asked_again)["call-read"]
+    assert done.artifact["connection_guard"] == {"code": "reconnected"}
+    assert len(interrupts(asked_again)) == 1
+    assert ledger.ran == ["read", "send"]
 
 
 async def test_cancel_answers_every_call_and_ends_the_run() -> None:
@@ -240,6 +282,14 @@ async def test_the_last_check_refuses_unknown_tools_and_fresh_denials() -> None:
         "call-ghost": "tool_not_allowed",
     }
     assert ledger.ran == []
+
+
+@pytest.mark.parametrize("code", ["skipped", "auth_required", "owner_reconnect_required"])
+def test_a_refused_connection_keeps_the_answer_off_account_details(code: str) -> None:
+    call = ToolCall(name="post_message", args={}, id="call-a", type="tool_call")
+    assert "do not ask for account details or explain how to sign in" in str(
+        refusal(call, code).content
+    )
 
 
 async def test_auth_needed_and_unknown_states_do_not_block_before_the_call() -> None:

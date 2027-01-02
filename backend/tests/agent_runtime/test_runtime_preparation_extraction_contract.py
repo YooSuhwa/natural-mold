@@ -13,6 +13,7 @@ import pytest
 from app.agent_runtime import runtime_component_builder as builder
 from app.agent_runtime import runtime_preparation_support
 from app.agent_runtime.runtime.connection_guard import ConnectionGuardMiddleware
+from app.agent_runtime.runtime.instructions import COMMON, FILES, split_layers
 from app.agent_runtime.runtime.stream_guard import PartialStreamMiddleware
 from app.agent_runtime.runtime_config import AgentConfig
 from app.config import settings
@@ -103,11 +104,6 @@ async def test_preparation_bindings_are_resolved_at_call_time(
         return {"observed": [item.name for item in tools]}
 
     monkeypatch.setattr(builder, "_DATA_DIR", tmp_path)
-    monkeypatch.setattr(
-        builder, "_system_prompt_with_temporal_context", lambda value: value + "<t>"
-    )
-    monkeypatch.setattr(builder, "_artifact_file_instruction_prompt", lambda _thread: "<a>")
-    monkeypatch.setattr(builder, "_interactive_tool_instruction_prompt", lambda: "<i>")
     monkeypatch.setattr(builder, "_build_model_candidates", lambda _cfg: [first_model])
     monkeypatch.setattr(
         builder,
@@ -174,21 +170,21 @@ async def test_preparation_bindings_are_resolved_at_call_time(
     assert standard.model is first_model
     assert trigger.model is second_model
     assert [item.name for item in standard.tools] == [
-        "runtime",
-        "mcp",
-        "temporal",
-        "scripted-search",
-        "ui-data",
-        "memory",
         "ask_user",
+        "mcp",
+        "memory",
+        "runtime",
+        "scripted-search",
+        "temporal",
+        "ui-data",
     ]
     assert [item.name for item in trigger.tools] == [
-        "runtime",
         "mcp",
-        "temporal",
-        "scripted-search",
-        "ui-data",
         "memory",
+        "runtime",
+        "scripted-search",
+        "temporal",
+        "ui-data",
     ]
     expected = ["reliability", "configured", "provider"]
     guards = [ConnectionGuardMiddleware] if card_enabled else []
@@ -199,9 +195,11 @@ async def test_preparation_bindings_are_resolved_at_call_time(
         assert components.middleware[0].name == "RepeatedStepsGuard"
         assert components.middleware[1:4] == expected
         assert [type(item) for item in components.middleware[4:]] == added
-    assert "<t>\n\n<a>\n\n<i>" in standard.system_prompt
-    assert "<memory-context>" in standard.system_prompt
-    assert "<i>" not in trigger.system_prompt
+    for components in (standard, trigger):
+        shared, chat = split_layers(components.system_prompt)
+        assert shared.startswith(f"<base>\n\n{COMMON}\n\n{FILES}\n\n")
+        assert "- 대화 폴더: /conversations/binding-thread/" in chat
+        assert ("<memory-context>" in chat) is (components is standard)
     assert "memory-context" in calls
     assert "interrupt:True:False" in calls
     assert "interrupt:False:False" in calls
@@ -248,11 +246,9 @@ def test_operation_time_helpers_resolve_original_owning_modules(
 ) -> None:
     session = MagicMock()
     monkeypatch.setattr("app.database.async_session", lambda: session)
-    monkeypatch.setattr("app.skills.prompt.build_skills_prompt", lambda _skills: "patched")
 
     scope = SessionTenant(uuid.uuid4())
     assert runtime_preparation_support.runtime_db_session_factory(scope) is session
-    assert runtime_preparation_support.build_runtime_skills_prompt([]) == "patched"
 
 
 @pytest.mark.asyncio

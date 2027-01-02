@@ -164,7 +164,7 @@ async def load_asked_cards(
 ) -> tuple[AskedCard, ...]:
     """The cards of the approval steps the thread waits on, its child agents' included."""
     try:
-        saver = await conversation_checkpointer(thread_id, context, db=db)
+        saver = await conversation_checkpointer(thread_id, context, db=db, goes_on=True)
     except RuntimeError:
         return ()
     where = {"thread_id": thread_id, "checkpoint_ns": ""}

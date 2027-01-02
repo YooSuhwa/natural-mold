@@ -183,6 +183,24 @@ async def test_tool_phrase_respects_stricter_name_policy_and_independent_evidenc
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "도구를 찾을 수 없습니다.",
+        "이 도구의 분당 호출 한도에 도달했습니다.",
+        "도구가 여럿이면 사용자에게 새 이름을 확인합니다.",
+    ],
+)
+async def test_a_tool_is_a_person_only_to_an_explicit_name_rule(text: str) -> None:
+    policy = GatePolicy(uuid4(), "enforce")
+    for allowed in (policy, replace(policy, action="block")):
+        assert await inspect_text(allowed, text) == text
+    with pytest.raises(GateRejected):
+        await inspect_text(replace(policy, entity_actions=(("PERSON", "block"),)), text)
+    named = "담당자 도구에게 알립니다."
+    assert await inspect_text(policy, named) == named.replace("도구", "[이름]")
+
+
+@pytest.mark.parametrize(
     "suffix",
     [
         "자료만 사용해 님께 주세요.",
@@ -681,6 +699,7 @@ async def test_independent_name_detector_still_protects_web_nouns(
             "단의 흙은 촉촉하고 줄기는 곧습니다.",
         ],
         ["정원에서 잎을 ", "관찰하는 방법을 알려 주세요."],
+        ["담당자는 초", "안은 두 쪽으로 쓰고 도", "구의 호출 한", "도를 확인합니다."],
     ],
 )
 async def test_contextual_nouns_have_matching_live_and_historical_text(parts: list[str]) -> None:

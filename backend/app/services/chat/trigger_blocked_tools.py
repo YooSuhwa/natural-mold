@@ -41,8 +41,10 @@ async def trigger_blocked_tools_for_agent_tree(
     db: AsyncSession,
     context: OrgContext,
     plan: RuntimeAccessPlan | None = None,
+    read_only: bool = False,
 ) -> list[Any]:
-    """Return trigger-unsafe capabilities for parent plus one-hop children."""
+    """Return trigger-unsafe capabilities for parent plus one-hop children. ``read_only``: for a
+    preview, no token is refreshed."""
     from app.services.chat.runtime_context import build_agent_skills
 
     if plan is None:
@@ -51,7 +53,7 @@ async def trigger_blocked_tools_for_agent_tree(
     policy = await resolve_tool_risk(db, context.tenant_id, agent.runtime_profile)
     blocked = _unsafe(
         policy,
-        await _judged_tools(agent, context=context, db=db, plan=plan),
+        await _judged_tools(agent, context=context, db=db, plan=plan, read_only=read_only),
         skills=build_agent_skills(agent, context, plan),
     )
     planner = RuntimeAccessPlanner(context, None)
@@ -62,7 +64,9 @@ async def trigger_blocked_tools_for_agent_tree(
         child_plan = await planner.plan(child, root=False) if plan is not None else None
         if child_plan is not None and not child_link_required(plan, link):
             child_plan = replace(child_plan, parent_required=False)
-        child_tools_config = await _judged_tools(child, context=context, db=db, plan=child_plan)
+        child_tools_config = await _judged_tools(
+            child, context=context, db=db, plan=child_plan, read_only=read_only
+        )
         blocked.extend(
             _unsafe(
                 policy,
@@ -74,7 +78,12 @@ async def trigger_blocked_tools_for_agent_tree(
 
 
 async def _judged_tools(
-    agent: Agent, *, context: OrgContext, db: AsyncSession, plan: RuntimeAccessPlan | None
+    agent: Agent,
+    *,
+    context: OrgContext,
+    db: AsyncSession,
+    plan: RuntimeAccessPlan | None,
+    read_only: bool,
 ) -> list[Any]:
     """The tools to judge: the run's build (a required link's missing connection still
     blocks here), or, once an optional link was left out for its connection, every linked
@@ -85,7 +94,7 @@ async def _judged_tools(
     passed): it goes straight to the listing, so a refused refresh is not tried again."""
     from app.services.chat.runtime_context import build_tools_config
 
-    if plan is None or not plan.connection_skipped:
+    if not read_only and (plan is None or not plan.connection_skipped):
         skipped: list[dict[str, Any]] = []
         tools = await build_tools_config(
             agent, context=context, db=db, conversation_id=None, plan=plan, skipped=skipped

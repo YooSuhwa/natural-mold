@@ -56,7 +56,7 @@ def check(sheet: Element) -> None:
             if coord := _coord(ref):
                 targets[ref] = coord
             if len(targets) > 1024:
-                raise SourceError("조건부 서식에서 참조하는 기준 셀을 줄여 주세요.")
+                raise SourceError("조건부 서식 규칙이 참조하는 기준 셀을 줄여 주세요.")
     if not targets:
         return
     budget = 1_000_000
@@ -67,11 +67,11 @@ def check(sheet: Element) -> None:
             continue
         budget -= len(targets)
         if budget < 0:
-            raise SourceError("셀 병합 범위나 조건부 서식의 기준 셀을 줄여 주세요.")
+            raise SourceError("셀 병합 범위나 조건부 서식 규칙이 참조하는 셀을 줄여 주세요.")
         for ref, (row, col) in targets.items():
             if start[0] <= row <= stop[0] and start[1] <= col <= stop[1] and ref != anchor:
                 raise SourceError(
-                    f"조건부 서식에서 참조한 {ref} 셀은 병합 범위 안의 빈 칸입니다. "
+                    f"조건부 서식 규칙이 참조한 {ref} 셀은 병합 범위 안의 빈 칸입니다. "
                     f"왼쪽 위의 {anchor} 셀을 절대 참조하도록 "
                     "해당 규칙만 고쳐 다시 검사하세요."
                 )

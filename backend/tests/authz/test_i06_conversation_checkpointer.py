@@ -7,7 +7,11 @@ import uuid
 
 import pytest
 
-from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
+from app.agent_runtime.conversation_checkpointer import (
+    conversation_checkpointer,
+    run_answers,
+    run_branch_head,
+)
 from app.authz.org_context import OrgContext
 from app.database import SessionTenant
 from app.exceptions import NotFoundError
@@ -47,7 +51,6 @@ GATED_SITES = {
 }
 LOADED_GATED_SITES = {
     "routers/conversation_agent_protocol_state_snapshot.py",
-    "services/ag_ui_fork_branch.py",
     "services/ag_ui_historical_child_visibility.py",
     "services/ag_ui_read_branch.py",
     "services/ag_ui_snapshot_history.py",
@@ -101,6 +104,22 @@ async def test_foreign_context_is_denied_before_the_pool(
     assert calls == []
 
 
+async def test_what_a_run_ended_with_is_told_only_for_its_own_conversation(
+    conversation_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "app.agent_runtime.checkpointer.get_checkpointer", lambda: calls.append("pool")
+    )
+    ctx, run_id = SessionTenant(uuid.uuid4(), TEST_USER_ID), uuid.uuid4()
+    async with TestSession() as db:
+        with pytest.raises(NotFoundError):
+            await run_branch_head(db, ctx, conversation_id, run_id, "point")
+        with pytest.raises(NotFoundError):
+            await run_answers(db, ctx, conversation_id, run_id, None)
+    assert calls == []
+
+
 @pytest.mark.parametrize(
     "thread_id", ["not-a-uuid", "00000000-0000-0000-0000-0000000000f6"], ids=["text", "missing"]
 )
@@ -136,6 +155,8 @@ def _calls(name: str) -> dict[str, int]:
 
 def test_direct_checkpointer_reads_are_pinned() -> None:
     assert _calls("get_checkpointer") == UNGATED_CHECKPOINTER_SITES
+    assert set(_calls("committed_thread")) == {"agent_runtime/own_history.py"}
+    assert set(_calls("own_history")) == {"chat_recovery/fence.py", "services/moldy_platform.py"}
 
 
 def test_conversation_reads_pass_the_gate() -> None:

@@ -15,6 +15,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.services.child_task_read_bindings import readable_child_task_visibility
 from app.services.conversation_run_service import get_run_for_user
+from app.services.returned_turns import TeamCheck, shown_turns
 
 
 async def require_read_conversation(
@@ -29,14 +30,27 @@ async def require_read_conversation(
 
 
 async def require_read_run(
-    db: AsyncSession, *, conversation: Conversation, context: OrgContext, run_id: UUID
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    context: OrgContext,
+    run_id: UUID,
+    team: TeamCheck | None = None,
 ) -> ConversationRun:
-    """Recheck the private run and the exact resume lineage of a delegated chat."""
-    with db.no_autoflush:
-        from app.services.returned_turns import withdrawn_result_runs
+    """Recheck the private run and the exact resume lineage of a delegated chat.
 
-        if run_id in await withdrawn_result_runs(db, context, conversation.id):
+    A run that may rest on what the team of the chat said and may not be read now is no refusal
+    of the chat: the page reads the chat again and goes on without it.
+
+    ``team``: what this reader found a moment ago, so it is not asked for every frame."""
+    from app.services.ag_ui_read_target import snapshot_required
+
+    with db.no_autoflush:
+        turns = await shown_turns(db, context, conversation.id, team)
+        if run_id in turns.returned:
             raise resume_not_found()
+        if run_id in turns.denied:
+            raise snapshot_required()
         if not await can_read_conversation_run_id(db, conversation, run_id, context):
             raise resume_not_found()
         try:

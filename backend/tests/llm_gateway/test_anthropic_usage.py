@@ -9,9 +9,11 @@ from typing import Any
 
 import httpx2
 import pytest
+from langchain_core.messages import AIMessage
 from langchain_core.messages.ai import add_usage
 
 from app.llm_gateway.contracts import LLMErrorKind, Usage
+from app.llm_gateway.guard import usage_of
 from app.llm_gateway.ledger import price
 from tests import anthropic_wire
 from tests.anthropic_wire import AnthropicWire, direct_claude, text
@@ -51,7 +53,7 @@ async def test_a_claude_answer_has_the_same_cached_charge_whole_or_streamed(
 
 def _change_usage(
     monkeypatch: pytest.MonkeyPatch,
-    *totals: dict[str, int],
+    *totals: dict[str, Any],
 ) -> None:
     original = anthropic_wire._events
 
@@ -198,23 +200,55 @@ async def test_counts_do_not_survive_a_cancelled_or_retried_send(
     assert fresh.usage == Usage(14, 3, 2, 5)
 
 
+FIVE = {"cache_creation_input_tokens": 5}
+LATER = {"ephemeral_5m_input_tokens": 2, "ephemeral_1h_input_tokens": 3}
+
+
+@pytest.mark.parametrize(
+    ("five", "hour", "totals", "expected"),
+    [
+        (2, 3, [{}], (5, 3)),
+        (0, 5, [{"cache_creation_input_tokens": 5}], (5, 5)),
+        (2, 3, [{"cache_creation_input_tokens": 5}], (5, 3)),
+        (2, 3, [{"cache_creation_input_tokens": 5}, {}], (5, 3)),
+        (0, 5, [{"cache_creation_input_tokens": 9}], (9, 9)),
+        (5, 0, [{"cache_creation_input_tokens": 9}], (9, 0)),
+        (2, 3, [{"cache_creation_input_tokens": 9}], (9, 3)),
+        (2, 3, [{"cache_creation_input_tokens": 1}], (1, 1)),
+        (0, 5, [{"cache_creation_input_tokens": 0}], (0, 0)),
+        (0, 0, [{"cache_creation_input_tokens": 4}], (4, 0)),
+        (0, 5, [{"cache_creation": LATER, **FIVE}, FIVE], (5, 3)),
+        (0, 5, [{"cache_creation": LATER, **FIVE}, {}], (5, 3)),
+    ],
+)
 async def test_cache_creation_broken_down_by_ttl_is_counted_once(
     monkeypatch: pytest.MonkeyPatch,
+    five: int,
+    hour: int,
+    totals: list[dict[str, Any]],
+    expected: tuple[int, int],
 ) -> None:
+    _change_usage(monkeypatch, *(total | {"output_tokens": 3} for total in totals))
     original = anthropic_wire._events
 
     def events(*args: Any) -> list[dict[str, Any]]:
         items = original(*args)
-        items[0]["message"]["usage"]["cache_creation"] = {
-            "ephemeral_5m_input_tokens": 2,
-            "ephemeral_1h_input_tokens": 3,
+        items[0]["message"]["usage"] |= {
+            "cache_creation_input_tokens": five + hour,
+            "cache_creation": {
+                "ephemeral_5m_input_tokens": five,
+                "ephemeral_1h_input_tokens": hour,
+            },
         }
         return items
 
     monkeypatch.setattr(anthropic_wire, "_events", events)
     notes = Notes()
     with direct_claude(monkeypatch, AnthropicWire([text("응답")])):
-        async for _ in model("anthropic", notes).astream("가상 재고"):
-            pass
+        observed = None
+        async for chunk in model("anthropic", notes).astream("가상 재고"):
+            observed = add_usage(observed, chunk.usage_metadata)
     [outcome] = notes.closed
-    assert outcome.usage == Usage(14, 3, 2, 5)
+    written, kept_an_hour = expected
+    assert outcome.usage == Usage(9 + written, 3, 2, written, cache_write_hour=kept_an_hour)
+    assert usage_of(AIMessage("", usage_metadata=observed)) == outcome.usage

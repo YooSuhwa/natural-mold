@@ -622,13 +622,13 @@ FORWARDED = {
     "conversation_gate.room_model_materials.recheck_locked_materials": (
         "recheck_room_policy(db, room.tenant_id, pending.policy)",
         "RoomFileVersion.room_id == room.room_id",
-        "await _version_ids(db, room) != ids",
+        "await _version_ids(db, room) != needed",
     ),
     "conversation_gate.model_middleware._TextProvider.awrap_model_call": (
         "self._room_send(self.room, request, handler)",
     ),
     "conversation_gate.model_middleware._TextProvider._room_send": (
-        "room_materials(room, self.policy)",
+        "room_materials(room, self.policy, request)",
         "with_materials(request, documents)",
         "self._send(prompt, handler, call_id=call_id)",
     ),

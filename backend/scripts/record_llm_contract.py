@@ -80,6 +80,7 @@ RESPONSE = {
     },
     "error": {"message": ERROR_TEXT, "type": KEEP, "param": KEEP, "code": KEEP},
 }
+TOOL_CHOICE = {"type": KEEP, "function": {"name": KEEP}}
 REQUEST = {
     "model": KEEP,
     "messages": {"role": KEEP, "content": KEEP, "tool_calls": CALL, "tool_call_id": CALL_ID},
@@ -87,7 +88,7 @@ REQUEST = {
         "type": KEEP,
         "function": {"name": KEEP, "description": KEEP, "parameters": ANYTHING},
     },
-    "tool_choice": {"type": KEEP, "function": {"name": KEEP}},
+    "tool_choice": TOOL_CHOICE,
     "temperature": KEEP,
     "top_p": KEEP,
     "max_completion_tokens": KEEP,
@@ -125,6 +126,8 @@ class Cleaner:
         self._calls: dict[Any, str] = {}
 
     def clean(self, value: Any, rule: Any, path: str = "") -> Any:
+        if rule is TOOL_CHOICE and isinstance(value, str):
+            rule = KEEP
         if isinstance(rule, dict) and isinstance(value, dict):
             return {
                 key: self.clean(item, rule.get(key), f"{path}.{key}".lstrip("."))

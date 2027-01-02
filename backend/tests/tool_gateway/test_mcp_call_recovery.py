@@ -204,7 +204,7 @@ async def test_a_prepared_tool_obeys_policy_and_only_the_new_connection_can_resu
     server.url = new_url
     await allow_registered_call(db, await db.get_one(McpTool, UUID(config["mcp_tool_id"])))
     stale = await _invoke(tool, "old-target")
-    assert stale.status == "error" and "도구 정보가 바뀌었습니다" in stale.content
+    assert stale.status == "error" and "등록된 정보가 바뀌었습니다" in stale.content
     send.assert_not_awaited()
 
     refreshed = await registered_tool(await _run_config(db, linked["agent_id"]))

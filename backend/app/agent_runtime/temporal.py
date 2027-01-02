@@ -177,6 +177,15 @@ def build_temporal_context_prompt(
     )
 
 
+def asked_at(moment: datetime, timezone: str) -> str:
+    """When a request came in, for a run that has no tool to look the day up with."""
+    local = _coerce_now(moment, timezone=timezone)
+    return (
+        f"이 요청을 받은 날짜와 시각: {local:%Y-%m-%d} {_weekday_ko(local.date())} "
+        f"{local:%H:%M} ({timezone}). 오늘, 내일 같은 말은 이때를 기준으로 합니다."
+    )
+
+
 def _compact_expression(value: str) -> str:
     return "".join(value.lower().split())
 

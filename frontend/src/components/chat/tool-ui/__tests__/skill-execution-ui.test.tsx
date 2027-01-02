@@ -103,6 +103,8 @@ describe('SkillExecutionToolUI render', () => {
     ['Error: 출력 1쪽 하단이 잘립니다. 표지', 'clipped(1)'],
     ['Error: 2쪽 본문이 잘립니다. 표나 문단을 나눠 주세요.', 'clipped(2)'],
     ['Error: 3쪽 표와 문장이 겹칩니다. 저장하지 않았습니다.', 'overlapping(3)'],
+    ['Error: 4쪽 표 안의 글이 겹칩니다. 제목과 설명을 다른 열에 넣으세요.', 'overlapping(4)'],
+    ['Error: 4쪽 표 안의 문단이 겹칩니다. 제목과 설명을 다른 열에 넣으세요.', 'overlapping(4)'],
     ['Error: 격리 실행 오류 (출력은 참고 자료) Traceback private-data', 'buildError'],
     [
       JSON.stringify({ published: false, review: 'abc', structure: { rendered_pages: 12 } }),

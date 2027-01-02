@@ -18,6 +18,8 @@ import json
 import logging
 import re
 from collections.abc import Callable
+from copy import deepcopy
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -40,9 +42,11 @@ from app.chat_recovery.review_dispatch import ReviewedDispatch, before_transport
 from app.config import settings
 from app.hooks import hooks as hooks
 from app.outbound.client import outbound_http_client
+from app.tool_gateway.catalog import stand_in_metadata
 from app.tool_gateway.contracts import ToolCallContext
 from app.tool_gateway.executors.builtin import web_tool
 from app.tool_gateway.executors.http import _CALL_FIELDS, runtime_executor
+from app.tool_gateway.executors.mcp_connection import SUBSTITUTE_CONFIG
 from app.tool_gateway.gateway import Gateway
 from app.tool_gateway.langchain import GatewayTool
 from app.tool_gateway.registry import model_description, runtime_name
@@ -544,6 +548,9 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
 
     Returns ``None`` when the definition is unknown so the caller can warn
     instead of crashing the chat session.
+
+    A config with a ``SUBSTITUTE_CONFIG`` requirement gives the same definition, but the call
+    only asks for the connection.
     """
 
     definition_key = tool_config.get("definition_key", "")
@@ -597,14 +604,19 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
         else {"type": "object", "properties": {}, "additionalProperties": False},
         lambda: get_tool_http_client(),
     )
+    requirement = tool_config.get(SUBSTITUTE_CONFIG)
+    if requirement is not None:
+        executor.tool = replace(executor.tool, connection_requirement=deepcopy(requirement))
+    ref = ref_from_config(tool_config, name=safe_name)
     selected = GatewayTool(
         executor.tool,
         Gateway(executor, timeout_seconds=settings.tool_call_timeout),
         ToolCallContext.from_config(tool_config),
         args_schema=args_schema,
+        metadata=stand_in_metadata(ref) if requirement is not None else None,
     )
     selected.handle_tool_error = definition_key in RESEARCH_SEARCH_KEYS
-    return attach_tool_ref(selected, ref_from_config(tool_config, name=safe_name))
+    return selected if requirement is not None else attach_tool_ref(selected, ref)
 
 
 __all__ = [

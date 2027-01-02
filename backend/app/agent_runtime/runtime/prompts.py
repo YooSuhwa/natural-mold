@@ -41,52 +41,12 @@ def _system_prompt_with_temporal_context(system_prompt: str) -> str:
     return f"{prompt}\n\n{block}" if prompt else block
 
 
-def _memory_tool_instruction_prompt(*, user_scope: bool = True) -> str:
-    if user_scope:
-        which = (
-            "call `propose_memory`, `save_user_memory`, or `save_agent_memory` instead of "
-            "only describing what you would do.\n"
-            "- Use `propose_memory` when you are unsure whether the memory should be "
-            "user-wide or agent-specific; use `save_user_memory` for user-wide "
-            "preferences and `save_agent_memory` for this agent's operating notes.\n"
-        )
-    else:
-        which = (
-            "call `save_agent_memory` instead of only describing what you would do. This "
-            "run cannot reach the user's personal memory.\n"
-        )
-    return (
-        "## Long-term Memory Tool Rules\n"
-        "- If the user explicitly asks you to remember, save, or persist a durable "
-        "preference or fact, "
-        + which
-        + (
-            "- The server enforces the user's memory policy. In ask mode, save tools "
-            "create an approval proposal rather than directly storing the memory.\n"
-            "- Do not claim a memory was saved unless a memory tool result says "
-            "`memory_saved`. If the tool reports `memory_proposed`, tell the user it "
-            "is waiting for approval.\n"
-            "- Never store API keys, passwords, tokens, credentials, or government ID "
-            "numbers. Ordinary test labels or preference IDs are not secrets by "
-            "themselves.\n"
-            "- Do not save how far the current task has got, results you just produced, "
-            'tool or search output, or a request meant only for this time ("just this '
-            'email").\n'
-            "- Write the memory in the language the user used, keeping names and values "
-            "exactly as they wrote them; do not translate or transliterate."
-        )
-    )
-
-
 def _interactive_tool_instruction_prompt() -> str:
     return (
         "## Interactive Tool Rules\n"
         "- If the user explicitly asks you to ask the user, use ask_user, "
         "let them choose, or pick from options, call the `ask_user` tool. "
         "Do not answer with plain text that only describes asking.\n"
-        "- For a single-choice option request, call `ask_user` with "
-        '`mode="option_list"`, a concise title, the requested options, '
-        "`minSelections=1`, and `maxSelections=1`.\n"
         "- If the user explicitly asks to use an available tool or MCP tool, "
         "call the matching tool instead of simulating the tool result in text.\n"
         "- If a tool requires HITL approval, wait for the approval result before "
@@ -95,6 +55,8 @@ def _interactive_tool_instruction_prompt() -> str:
 
 
 def _artifact_file_instruction_prompt(thread_id: str) -> str:
+    """The file rules of a run prepared before the instructions were merged: it goes on with
+    them, and the privacy check still knows the chat's own folder in them."""
     return (
         "## Generated File Rules\n"
         "- For diagram-design PNG with compose_studio_draft, follow the attached design guide "

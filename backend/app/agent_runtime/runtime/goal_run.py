@@ -7,13 +7,22 @@ from inspect import unwrap
 from typing import Any
 
 from deepagents.middleware import filesystem
-from langchain.agents.middleware import AgentMiddleware, ModelRequest
-from langchain.agents.middleware.types import ToolCallRequest
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain.agents.middleware.types import ModelRequest, ModelResponse, ToolCallRequest
+from langchain_core.messages import ToolMessage
+from langchain_core.messages.tool import ToolCall
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.types import Command
 
 from app.agent_runtime.filesystem_permissions import UnsafeFilesystemPath, canonicalize_virtual_path
+from app.agent_runtime.moldy_refused_calls import (
+    GOAL_TURN,
+    GOAL_TURN_OFFLINE,
+    answer_refused,
+    beyond_reads,
+    refusal,
+    shown_reason,
+)
+from app.agent_runtime.runtime.placed_context import RootContextMiddleware
 from app.config import settings
 from app.storage.artifact_paths import ArtifactPathError, validate_artifact_relative_path
 
@@ -80,7 +89,12 @@ def _filesystem_tool(tool: BaseTool) -> bool:
     )
 
 
-class GoalRunMiddleware(AgentMiddleware):
+class GoalRunMiddleware(RootContextMiddleware):
+    """An ``automatic`` run is sent the tools of the user's runs and may use only some of them.
+    Its other calls are answered before a card asks about them, and again before a tool runs."""
+
+    message_name = "moldy_conversation_goal"
+
     def __init__(
         self,
         thread_id: str,
@@ -88,56 +102,43 @@ class GoalRunMiddleware(AgentMiddleware):
         *,
         automatic: bool,
         read_tools: Iterable[BaseTool],
+        placed: Iterable[tuple[str, str]] = (),
+        keep_question: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
-        super().__init__()
-        self.context = context
+        super().__init__(context, placed, keep_question)
         self.automatic = automatic
         self.prefix = f"/conversations/{thread_id}/"
-        self._read_tools = tuple(read_tools)
-
-    def _visible(self, tool: object) -> bool:
-        return any(tool is item for item in self._read_tools) or (
-            isinstance(tool, BaseTool) and _filesystem_tool(tool)
-        )
-
-    def _request(self, request: ModelRequest) -> ModelRequest:
-        if self.context:
-            messages = list(request.messages)
-            index = next(
-                (
-                    i
-                    for i in range(len(messages) - 1, -1, -1)
-                    if isinstance(messages[i], HumanMessage)
-                ),
-                0,
-            )
-            messages.insert(
-                index, HumanMessage(name="moldy_conversation_goal", content=self.context)
-            )
-            request = request.override(messages=messages)
-        if self.automatic:
-            request = request.override(
-                tools=[tool for tool in request.tools if self._visible(tool)]
-            )
-        return request
-
-    def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], Any]) -> Any:
-        return handler(self._request(request))
+        readers = tuple(read_tools)
+        self._read_tools = tuple(tool for tool in readers if shown_reason(tool) is None)
+        self._denied = GOAL_TURN if len(self._read_tools) == len(readers) else GOAL_TURN_OFFLINE
 
     async def awrap_model_call(
-        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
-    ) -> Any:
-        return await handler(self._request(request))
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> ModelResponse:
+        response = await super().awrap_model_call(request, handler)
+        if not self.automatic:
+            return response
+        tools = {tool.name: tool for tool in request.tools if isinstance(tool, BaseTool)}
+        limited = beyond_reads()
 
-    def _allowed(self, request: ToolCallRequest) -> bool:
+        async def refuse(call: ToolCall) -> ToolMessage | None:
+            tool = tools.get(call["name"])
+            if self._allowed(tool, call):
+                return None
+            return await limited(call, tool) or refusal(call, shown_reason(tool) or self._denied)
+
+        return await answer_refused(response, refuse)
+
+    def _allowed(self, tool: BaseTool | None, call: ToolCall) -> bool:
         if not self.automatic:
             return True
-        tool = request.tool
-        if tool is None or tool.name != request.tool_call.get("name") or not self._visible(tool):
+        if tool is None or tool.name != call["name"]:
+            return False
+        if not (any(tool is item for item in self._read_tools) or _filesystem_tool(tool)):
             return False
         if tool.name not in _FS_WRITE:
             return True
-        args = request.tool_call["args"]
+        args = call["args"]
         if tool.name == "write_file":
             content = args.get("content")
             if (
@@ -157,19 +158,16 @@ class GoalRunMiddleware(AgentMiddleware):
             return False
         return True
 
-    def _refusal(self, request: ToolCallRequest) -> ToolMessage:
-        return ToolMessage(
-            content="Tool call denied: goal_followup_tool_restricted",
-            status="error",
-            tool_call_id=request.tool_call.get("id") or "",
-        )
-
     def wrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], ToolResult]
     ) -> ToolResult:
-        return handler(request) if self._allowed(request) else self._refusal(request)
+        if self._allowed(request.tool, request.tool_call):
+            return handler(request)
+        return refusal(request.tool_call, self._denied)
 
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolResult]]
     ) -> ToolResult:
-        return await handler(request) if self._allowed(request) else self._refusal(request)
+        if self._allowed(request.tool, request.tool_call):
+            return await handler(request)
+        return refusal(request.tool_call, self._denied)

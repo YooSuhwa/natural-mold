@@ -333,9 +333,15 @@ export function ModelEditDialog({ model, models = [], open, onOpenChange }: Mode
                     type="number"
                     step="1024"
                     min="0"
+                    aria-describedby={isEmbedding ? undefined : 'e-context-hint'}
                     value={contextWindow}
                     onChange={(e) => setContextWindow(e.target.value)}
                   />
+                  {!isEmbedding && (
+                    <p id="e-context-hint" className="text-xs text-muted-foreground">
+                      {te('fields.contextWindowHint')}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="e-max-out" className="text-xs font-medium">

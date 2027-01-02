@@ -15,6 +15,7 @@ from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.conversation_gate.decisions import GateRejected
 from app.conversation_reference import ConversationReferenceTool, queries
 from app.conversation_reference.queries import ReferenceScope, ReferenceUnavailable
 from app.database import async_session, tenant_session
@@ -103,7 +104,7 @@ def build_reference_tools(
         try:
             async with tenant_session(scope.context, maker=session_factory or async_session) as db:
                 return await read(db)
-        except ReferenceUnavailable:
+        except (ReferenceUnavailable, GateRejected):
             return _NOT_FOUND
 
     async def search_conversations(query: str = "", limit: int = 10) -> str:

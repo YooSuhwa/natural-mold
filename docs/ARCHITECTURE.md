@@ -91,7 +91,11 @@ Runtime details:
 - skill-declared tool dependencies are auto-injected;
 - memory tools are added only when the effective memory write policy allows it, and
   only for the tiers the run path is connected to (a schedule gets `save_agent_memory`
-  only); the prompt's `## 이번 실행의 기억` block names those tiers (ADR-025 §7);
+  only); the last line of the prompt's `## 이번 대화` section names those tiers (ADR-025 §7);
+- the system prompt has two parts (`runtime/instructions.py`): the agent's own prompt and
+  the shared rules, the same for every chat of the agent, then `## 이번 대화` with what
+  differs per chat (display name, time zone, folders, memory tiers, profile). Only the
+  second part may hold such values, so a new chat reads the first from the prompt cache;
 - trigger mode uses non-streaming invoke and disables `ask_user`/HiTL interrupts; an
   independent job (user- or agent-started) gets no `ask_user` either, because nobody
   types into its hidden conversation;

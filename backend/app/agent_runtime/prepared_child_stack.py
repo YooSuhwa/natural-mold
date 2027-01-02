@@ -22,10 +22,7 @@ from typing import Any
 from deepagents.middleware.filesystem import FilesystemMiddleware
 from deepagents.middleware.patch_tool_calls import PatchToolCallsMiddleware
 from deepagents.middleware.skills import SkillsMiddleware
-from deepagents.profiles.harness.harness_profiles import (
-    GeneralPurposeSubagentProfile,
-    HarnessProfile,
-)
+from deepagents.profiles.harness.harness_profiles import HarnessProfile
 from langchain.agents.middleware import AgentMiddleware
 
 from app.agent_runtime.deep_agent_factory import actor_backend_impl
@@ -46,10 +43,13 @@ from app.agent_runtime.deepagents_private import (
     _verify_excluded_middleware_coverage,
     append_prompt_caching_middleware,
 )
+from app.agent_runtime.moldy_budget import is_main
+from app.agent_runtime.moldy_refused_calls import RefusedCalls
 from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY, PreparedChild
 from app.agent_runtime.private_chat_summarization import private_chat_summarizer
 from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
+from app.agent_runtime.runtime.tool_texts import told
 from app.agent_runtime.summarization_defaults import create_summarization_middleware
 
 type _Middleware = AgentMiddleware[Any, Any, Any]
@@ -83,14 +83,6 @@ def _apply_profile_middleware(
     return stack
 
 
-def _system_prompt(profile: HarnessProfile, spec: dict[str, Any], general: bool) -> str:
-    gp_profile = profile.general_purpose_subagent or GeneralPurposeSubagentProfile()
-    if general and gp_profile.system_prompt is not None:
-        suffix = profile.system_prompt_suffix
-        return gp_profile.system_prompt + ("" if suffix is None else "\n\n" + suffix)
-    return _apply_profile_prompt(profile, spec["system_prompt"])
-
-
 def prepared_child_spec(
     child: PreparedChild,
     *,
@@ -118,25 +110,31 @@ def prepared_child_spec(
         raise ValueError("child_model_requires_bound_provider")
     profile = _harness_profile_for_model(model, None)
     permissions = spec.get("permissions")
+    files = FilesystemMiddleware(
+        backend=child_backend,
+        custom_tool_descriptions=profile.tool_description_overrides,
+        permissions=permissions,
+    )
+    told(files.tools)
     stack: list[_Middleware] = [
-        FilesystemMiddleware(
-            backend=child_backend,
-            custom_tool_descriptions=profile.tool_description_overrides,
-            permissions=permissions,
-        ),
+        files,
         (private_chat_summarizer if private_summary_history else create_summarization_middleware)(
             model, child_backend
         ),
         PatchToolCallsMiddleware(),
     ]
     core_names = {m.name for m in stack}
+    if is_main(spec["tools"]):
+        stack.append(RefusedCalls(saves=False))
     stack.extend(profile.materialize_extra_middleware())
     declared_middleware = parent_middleware if general else spec.get("middleware", ())
     child_skills = skills if general else (spec.get("skills") or None)
     if child_skills is None:
         child_skills = _passed_skills_sources(declared_middleware)
     if child_skills is not None:
-        stack.append(SkillsMiddleware(backend=child_backend, sources=child_skills))
+        stack.append(
+            SkillsMiddleware(backend=child_backend, sources=child_skills, system_prompt=None)
+        )
     append_prompt_caching_middleware(stack)
     stack.append(ToolResultBoundary())
     if general:
@@ -162,7 +160,7 @@ def prepared_child_spec(
         "model": model,
         "tools": tools or [],
         "middleware": stack,
-        "system_prompt": _system_prompt(profile, spec, general),
+        "system_prompt": _apply_profile_prompt(profile, spec["system_prompt"]),
     }
     if merged is not None:
         processed["interrupt_on"] = merged

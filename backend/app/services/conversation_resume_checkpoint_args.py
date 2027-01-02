@@ -74,7 +74,9 @@ async def _raw_pending_actions_by_interrupt(
     )
 
     thread = str(conversation.id)
-    open_saver = await conversation_checkpointer(thread, context, db=db, saver=deferred_saver)
+    open_saver = await conversation_checkpointer(
+        thread, context, db=db, saver=deferred_saver, goes_on=True
+    )
     shown = {item["id"]: _action_requests(item["value"]) for item in pending_interrupts}
     try:
         saver = open_saver()

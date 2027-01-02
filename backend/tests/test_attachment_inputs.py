@@ -226,7 +226,7 @@ def test_middleware_sends_only_the_latest_images(tmp_path: Path) -> None:
     sent = _call(middleware, messages)
 
     kinds = [message.content[1]["type"] for message in sent]
-    assert kinds == ["text"] + ["image"] * MAX_IMAGES_PER_CALL
+    assert kinds == ["text"] * 4 + ["image"] * (MAX_IMAGES_PER_CALL - 3)
 
 
 def test_middleware_downscales_large_images_and_caps_text(tmp_path: Path) -> None:
@@ -550,14 +550,18 @@ async def test_deep_agent_graph_sends_the_image_but_checkpoints_the_reference(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("protected", [False, True])
 @pytest.mark.parametrize("with_inputs", [True, False])
 async def test_prepare_agent_installs_the_middleware_only_with_inputs(
-    monkeypatch: pytest.MonkeyPatch, with_inputs: bool
+    monkeypatch: pytest.MonkeyPatch, with_inputs: bool, protected: bool
 ) -> None:
     from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
     from app.agent_runtime import runtime_component_builder as builder
+    from app.agent_runtime.document_tools import TEXT_ONLY_VIEW
     from app.agent_runtime.runtime_config import AgentConfig
+    from app.conversation_gate.policy import GatePolicy
 
     components = SimpleNamespace(
         model=object(),
@@ -584,7 +588,9 @@ async def test_prepare_agent_installs_the_middleware_only_with_inputs(
     monkeypatch.setattr(builder, "_prepare_runtime_components", fake_components)
     monkeypatch.setattr(builder, "build_agent", fake_build_agent)
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: None)
-    inputs = AttachmentInputs({}, True) if with_inputs else None
+    inputs = AttachmentInputs(
+        {}, True, load=AsyncMock(return_value={}), receipt=AsyncMock(), render=AsyncMock()
+    )
     cfg = AgentConfig(
         org_context=unit_context(TEST_USER_ID),
         provider="openai",
@@ -594,7 +600,10 @@ async def test_prepare_agent_installs_the_middleware_only_with_inputs(
         system_prompt="p",
         tools_config=[],
         thread_id=str(uuid.uuid4()),
-        attachment_inputs=inputs,
+        attachment_inputs=inputs if with_inputs else None,
+        conversation_gate=GatePolicy(
+            TEST_USER_ID, "enforce" if protected else "off", surface="web_chat"
+        ),
     )
 
     await builder._prepare_agent(cfg, messages_history=[], run_id="run-1")
@@ -604,6 +613,9 @@ async def test_prepare_agent_installs_the_middleware_only_with_inputs(
     assert components.middleware == ["existing"]
     if with_inputs:
         assert isinstance(middleware[-1], AttachmentInputMiddleware)
+        render_page = next(tool for tool in middleware[-1].tools if tool.name == "render_page")
+        shown = await render_page.ainvoke({"alias": "doc1", "page": 1})
+        assert (shown == TEXT_ONLY_VIEW) is protected
     else:
         assert not any(isinstance(item, AttachmentInputMiddleware) for item in middleware)
 
@@ -746,12 +758,12 @@ async def test_description_expansion_bounds_old_history_and_total_extra_text(
         return sent.messages
 
     expanded = await AttachmentInputMiddleware(inputs).awrap_model_call(request, capture)
-    assert describe.await_count == MAX_IMAGES_PER_CALL
-    assert [c.args[1] for c in describe.await_args_list] == [
-        f"turn {i}" for i in range(35 - MAX_IMAGES_PER_CALL, 35)
-    ]
+    assert describe.await_count == 7 <= MAX_IMAGES_PER_CALL
+    assert [c.args[1] for c in describe.await_args_list] == [f"turn {i}" for i in range(28, 35)]
     assert "생략" in expanded[0].content[-1]["text"]
-    assert sum(m.content[-1]["text"].count("■") for m in expanded) <= MAX_DESCRIPTION_INPUT_CHARS
+    sent = [m.content[-1]["text"].count("■") for m in expanded]
+    assert sent[:28] == [0] * 28
+    assert all(8000 < length <= MAX_DESCRIPTION_INPUT_CHARS for length in sent[28:])
 
 
 @pytest.mark.asyncio

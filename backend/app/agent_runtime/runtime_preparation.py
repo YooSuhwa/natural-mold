@@ -17,20 +17,31 @@ from langchain_core.tools import BaseTool
 from sqlalchemy import select
 
 from app.agent_runtime.mcp_tool_loader import (
+    built_substitutes,
+    builtin_substitute_configs,
     connection_requirement,
     free_substitutes,
     substitute_configs,
 )
 from app.agent_runtime.memory_paths import memory_access
+from app.agent_runtime.moldy_refused_calls import (
+    NO_SCRIPT,
+    reason_without_contracts,
+    shown_only,
+)
 from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
-from app.agent_runtime.runtime import memory_context
+from app.agent_runtime.runtime import instructions, memory_context
 from app.agent_runtime.runtime.connection_guard import (
     pinned_guard,
     place_subagent_guards,
     with_connection_guard,
 )
 from app.agent_runtime.runtime.gateway_chat import limits_for
-from app.agent_runtime.runtime.goal_run import GoalRunMiddleware, readable_goal_tool_configs
+from app.agent_runtime.runtime.goal_run import (
+    GOAL_READ_BUILTINS,
+    GoalRunMiddleware,
+    readable_goal_tool_configs,
+)
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_catalog import middleware_catalog
 from app.agent_runtime.runtime.model_refusal import (
@@ -39,14 +50,17 @@ from app.agent_runtime.runtime.model_refusal import (
     retry_from_settings,
 )
 from app.agent_runtime.runtime.repeated_steps import RepeatedStepsGuard
+from app.agent_runtime.runtime.root_context import RegenerationNoteMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
+from app.agent_runtime.runtime.shared_memo_middleware import SharedMemoMiddleware
 from app.agent_runtime.runtime.stream_guard import PartialStreamMiddleware
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
-from app.agent_runtime.tool_manifest import build_tool_manifest_prompt, pinned_tool_manifest
+from app.agent_runtime.structured_output import OUTPUT_TOOL
+from app.agent_runtime.tool_manifest import build_services_prompt, pinned_tool_manifest
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.cancel_deferred import finish_then_cancel
 from app.config import settings
@@ -61,15 +75,6 @@ from app.tools.risk import unattended_interrupt_policy
 
 logger = logging.getLogger(__name__)
 
-_SHARED_MEMO_READ_ONLY = (
-    "## 공유 메모\n"
-    "AGENTS.md는 이 에이전트를 쓰는 모든 사람이 함께 보는 메모이며 읽기 전용입니다. "
-    "write_file이나 edit_file로 고치려 하지 마세요."
-)
-_SHARED_MEMO_PROPOSE = (
-    " 메모에 남길 내용이 있으면 propose_agent_memo로 제안하세요. "
-    "에이전트 소유자가 승인하면 반영됩니다."
-)
 _STORED_SHELL_INTERRUPT_NAMES = frozenset({"delete", "execute", "execute_in_skill", "shell"})
 
 
@@ -115,16 +120,18 @@ async def prepare_runtime_components_impl(
 ) -> RuntimeComponents:
     """Build standard or trigger components before Deep Agents graph creation."""
     assert_pre_marker("prepare_runtime_components_impl")
-    cfg.agent_skills = [] if cfg.goal_followup else skills_on(cfg.tool_risk, cfg.agent_skills)
+    cfg.agent_skills = skills_on(cfg.tool_risk, cfg.agent_skills)
     from app.skills.intake.evidence import guard_runtime
 
     if cfg.agent_skills:
         async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
             await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills)
 
-    from app.chat_recovery.fence import current_run_fence
+    from app.chat_recovery.fence import current_main_view, current_run_fence
+    from app.marketplace.skill_execution_profiles import SkillReader
 
     fence = current_run_fence()
+    viewer = current_main_view()
     planned = bool(
         fence
         and fence.contract_version == 1
@@ -133,12 +140,15 @@ async def prepare_runtime_components_impl(
         and cfg.room_execution is None
         and not cfg.usage_root_agent_id
     )
+    skill_reader = (
+        SkillReader(cfg.org_context) if cfg.unplanned_skills else fence if planned else None
+    )
     withheld_skills = False
-    if planned and fence and cfg.agent_skills:
+    if skill_reader and cfg.agent_skills:
         from app.marketplace.skill_execution_profiles import checked_mounts
 
         async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-            checked = await checked_mounts(cfg, fence, runtime_db)
+            checked = await checked_mounts(cfg, skill_reader, runtime_db)
             withheld_skills = len(checked) < len(cfg.agent_skills)
             cfg.agent_skills = checked
     last_mark = bindings.perf_counter()
@@ -151,18 +161,9 @@ async def prepare_runtime_components_impl(
         timings[name] = int((now - last_mark) * 1000)
         last_mark = now
 
-    system_prompt = bindings.system_prompt_with_temporal_context(cfg.model_system_prompt)
-    if withheld_skills:
-        system_prompt += (
-            "\n일부 스킬의 설치 여부와 검사 결과를 확인할 수 없습니다. "
-            "해당 스킬이 필요한 경우 사용자에게 설치와 검사 상태를 확인하도록 안내하세요."
-        )
     stored_policy = cfg.runtime_policy.source == "stored"
     filesystem_mode = cfg.runtime_policy.effective.filesystem.mode
-    if not cfg.room_text_only and (not stored_policy or filesystem_mode == "artifact_write"):
-        system_prompt += "\n\n" + bindings.artifact_file_instruction_prompt(cfg.thread_id)
-    if include_ask_user and not is_trigger_mode and not cfg.room_text_only:
-        system_prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
+    guides: list[str] = []
     bind_model_run(parse_uuid(cfg.conversation_run_id or run_id))
     if cfg.staged_models is not None:
         cfg.staged_models.claim()
@@ -190,8 +191,6 @@ async def prepare_runtime_components_impl(
         tenant_id=str(cfg.org_context.tenant_id),
         evaluation=cfg.provider == "evaluation",
     )
-    if cfg.goal_followup:
-        runtime_tool_configs = readable_goal_tool_configs(runtime_tool_configs)
     for tool_config in runtime_tool_configs:
         if tool_config.get("mcp_server_url"):
             mcp_configs.append(tool_config)
@@ -199,7 +198,7 @@ async def prepare_runtime_components_impl(
         tool = bindings.create_tool_for_runtime(tool_config)
         if tool is not None:
             langchain_tools.append(tool)
-            if cfg.goal_followup:
+            if readable_goal_tool_configs([tool_config]):
                 goal_read_tools.append(tool)
 
     mode = (
@@ -211,53 +210,61 @@ async def prepare_runtime_components_impl(
         if mode == "interrupt"
         else []
     )
-    if substitutes:
+    own_substitutes = (
+        builtin_substitute_configs(cfg.connection_skipped, company=cfg.tool_risk)
+        if mode == "interrupt"
+        else []
+    )
+    held: list[BaseTool] = []
+    if substitutes or own_substitutes:
         installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
         if installed:
             mcp_configs.extend(substitutes)
-    held: list[BaseTool] = []
+            held.extend(built_substitutes(own_substitutes, bindings.create_tool_for_runtime))
     for tool in await bindings.build_mcp_tools(mcp_configs):
         (held if connection_requirement(tool) is not None else langchain_tools).append(tool)
     before_builtin_helpers = len(langchain_tools)
     if (
-        fence
-        and fence.main_tool_owner is not None
-        and fence.contract_version == 1
+        viewer
+        and (main_agent := viewer.main_tool_owner or viewer.main_view) is not None
         and include_agent_memory_file
         and not is_trigger_mode
         and cfg.run_path == "chat"
         and not cfg.independent_job
-        and not cfg.goal_followup
         and not cfg.room_execution
         and not cfg.usage_root_agent_id
-        and cfg.agent_id == str(fence.main_tool_owner)
-        and cfg.user_id == str(fence.tenant.user_id)
-        and fence.matches_thread(cfg, run_id)
+        and cfg.agent_id == str(main_agent)
+        and cfg.user_id == str(viewer.tenant.user_id)
+        and viewer.matches_thread(cfg, run_id)
     ):
-        from app.agent_runtime import moldy_draft_tool, moldy_proposals
         from app.agent_runtime.moldy_platform import NAME, PROMPT, bound_reader
         from app.agent_runtime.prepared_run_tool_inputs import append_main_tools
 
-        if reader := bound_reader(fence):
+        if reader := bound_reader(viewer):
+            usable, reason = viewer.contract_version == 1 and not cfg.goal_followup, None
+            if not usable:
+                async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+                    reason = await reason_without_contracts(runtime_db, cfg.org_context)
             available = append_main_tools(
                 langchain_tools,
                 reader,
                 True,
                 cfg.tool_risk,
-                main_proposals=fence.main_proposals,
-                main_draft=fence.main_draft is not None,
+                main_proposals=True,
+                main_draft=True,
+                usable=usable,
+                reason=reason,
             )
             if any(origin.name == NAME for origin in available):
-                system_prompt += "\n\n" + PROMPT
-            if any(origin.name == moldy_draft_tool.DRAFT for origin in available):
-                system_prompt += "\n\n" + moldy_draft_tool.PROMPT
-            if any(origin.name == moldy_proposals.NAME for origin in available):
-                system_prompt += "\n\n" + moldy_proposals.PROMPT
+                guides.append(PROMPT)
     bindings.append_temporal_tools(langchain_tools)
     bindings.append_e2e_scripted_search_tool(langchain_tools)
     bindings.append_e2e_ui_data_demo_tool(langchain_tools)
-    if cfg.goal_followup:
-        goal_read_tools.extend(langchain_tools[before_builtin_helpers:])
+    goal_read_tools += [
+        tool
+        for tool in langchain_tools[before_builtin_helpers:]
+        if f"builtin:{tool.name}" in GOAL_READ_BUILTINS
+    ]
 
     memory_write_policy = await bindings.memory_write_policy_for_run(
         cfg,
@@ -379,30 +386,31 @@ async def prepare_runtime_components_impl(
     )
 
     skills_sources: list[str] | None = None
+    execute_skills = False
     document_executor: BaseTool | None = None
     if cfg.agent_skills:
         from app.agent_runtime.runtime_policy import resolve_runtime_policy
         from app.authz.moldy_documents import documents_allowed
 
-        managed = False
+        documents = False
         if (
-            planned
-            and fence
-            and fence.matches_thread(cfg, run_id)
+            viewer
+            and (planned or viewer.main_view is not None and cfg.unplanned_skills)
+            and viewer.matches_thread(cfg, run_id)
             and cfg.runtime_policy == resolve_runtime_policy({"version": 1})
             and cfg.runtime_profile == "standard"
             and not is_trigger_mode
-            and not cfg.goal_followup
-            and not cfg.goal_context
             and cfg.agent_id
-            and cfg.user_id == str(fence.tenant.user_id)
+            and cfg.user_id == str(viewer.tenant.user_id)
         ):
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-                managed = await documents_allowed(
-                    runtime_db, fence.tenant, UUID(cfg.agent_id), cfg.agent_skills
+                documents = await documents_allowed(
+                    runtime_db, viewer.tenant, UUID(cfg.agent_id), cfg.agent_skills
                 )
+        managed = documents and planned and not cfg.goal_followup and not cfg.goal_context
+        scripts_run = not stored_policy or managed
 
-        execute_skills = (not stored_policy or managed) and (
+        execute_skills = (scripts_run or documents) and (
             cfg.room_execution is None or settings.skill_sandbox_enabled
         )
         skill_ctx = await finish_then_cancel(
@@ -414,7 +422,7 @@ async def prepare_runtime_components_impl(
             )
         )
         if (
-            (not stored_policy or managed)
+            scripts_run
             and cfg.room_execution is None
             and not is_trigger_mode
             and cfg.run_path == "chat"
@@ -425,10 +433,10 @@ async def prepare_runtime_components_impl(
         async def check_mounted():
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills, skill_ctx)
-                if planned:
+                if skill_reader:
                     from app.marketplace.skill_execution_profiles import check_mounted_access
 
-                    await check_mounted_access(runtime_db, cfg, fence, skill_ctx)
+                    await check_mounted_access(runtime_db, cfg, skill_reader, skill_ctx)
                     if managed and (
                         not skill_ctx.agent_id
                         or not cfg.agent_skills
@@ -444,7 +452,7 @@ async def prepare_runtime_components_impl(
         evidence_guard = SkillEvidenceGuard(check_mounted)
         middleware.insert(0, evidence_guard)
         skill_ctx.recheck = check_mounted
-        if cfg.user_id and execute_skills and not planned:
+        if cfg.user_id and execute_skills and scripts_run and not planned:
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await bindings.resolve_runtime_credentials(skill_ctx, db=runtime_db, cfg=cfg)
             bindings.add_skill_secrets_to_run(skill_ctx, cfg)
@@ -454,24 +462,18 @@ async def prepare_runtime_components_impl(
             else f"/runtime/{cfg.thread_id}/skills/"
         )
         skills_sources = [skills_virtual_prefix]
-        if not execute_skills:
-            system_prompt += (
-                "\n\n## 스킬 사용 규칙\n"
-                "스킬을 사용할 때는 반드시 read_file 도구로 SKILL.md를 먼저 읽고 "
-                "그 안의 지시를 직접 따르세요. "
-                "task의 subagent_type에 스킬 이름을 넣지 마세요. "
-                "subagent_type은 task 설명에 표시된 "
-                "available subagent types 목록에서 고르세요."
-            )
-        else:
+        if execute_skills:
             executor = bindings.create_skill_execute_tool(skill_ctx)
             if managed:
                 evidence_guard.executor = executor
                 evidence_guard.owner = fence
+            if not scripts_run:
+                executor = shown_only(executor, NO_SCRIPT)
+            if documents:
                 document_executor = executor
             langchain_tools.append(executor)
             if (
-                planned
+                skill_reader
                 and settings.skill_image_consent
                 and "image-generation" in skill_ctx.descriptors
                 and any(
@@ -482,50 +484,26 @@ async def prepare_runtime_components_impl(
                 from app.skills.execution.skill_images import batch_tool, provider_available
 
                 async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-                    if await provider_available(runtime_db, fence, skill_ctx.agent_id):
+                    if await provider_available(runtime_db, skill_reader, skill_ctx.agent_id):
                         langchain_tools.append(batch_tool(skill_ctx))
-            system_prompt += (
-                "\n\n## 스킬 사용 규칙\n"
-                "스킬을 사용할 때는 반드시 read_file 도구로 SKILL.md를 먼저 읽고 "
-                "그 안의 지시를 직접 따르세요. "
-                "스크립트 실행이 필요하면 execute_in_skill을 사용하세요. "
-                "task의 subagent_type에 스킬 이름을 넣지 마세요. "
-                "subagent_type은 task 설명에 표시된 "
-                "available subagent types 목록에서 고르세요.\n"
-                "스크립트 실행 후 OUTPUT_FILES에 이미지가 있으면 "
-                "![image](/api/conversations/"
-                + cfg.thread_id
-                + "/files/<파일명>) 형식으로 표시하세요."
-            )
-        skills_block = bindings.build_skills_prompt(cfg.agent_skills)
-        if skills_block:
-            skills_block = skills_block.replace("/skills/", skills_virtual_prefix)
-            system_prompt += "\n" + skills_block
-    manifest_at = len(system_prompt)
 
     memory_sources: list[str] | None = None
     memo_mounted = not governed and memory_access(cfg.run_path).memo_mount
     if include_agent_memory_file and cfg.agent_id and memo_mounted:
         (bindings.data_dir / "agents" / cfg.agent_id).mkdir(parents=True, exist_ok=True)
         memory_sources = [f"/agents/{cfg.agent_id}/AGENTS.md"]
-        system_prompt += (
-            "\n\n" + _SHARED_MEMO_READ_ONLY + (_SHARED_MEMO_PROPOSE if memo_proposals else "")
-        )
 
-    if memory_tools_enabled:
-        system_prompt += "\n\n" + bindings.memory_tool_instruction_prompt(
-            user_scope=memory_access("trigger" if is_trigger_mode else cfg.run_path).user_scope
-        )
-
+    facts: list[str] = []
+    reads = saves = memo = None
     if include_agent_memory_file:
         cfg.memory_run_id = run_id
-        memory_prompt, recalled_memories = await bindings.load_memory_context(cfg)
-        if memory_prompt:
-            system_prompt += "\n\n" + memory_prompt
+        profile, recalled_memories = await bindings.load_memory_context(cfg)
+        facts += [profile] if profile else []
+        reads = cfg.memory_search_scopes
+        memo = memory_context.shared_memo_access(cfg, proposals=memo_proposals)
         if recalled_memories:
             cfg.recalled_memories = recalled_memories
         if cfg.memory_search_scopes is not None:
-            system_prompt += "\n\n" + memory_context.MEMORY_SEARCH_RULES
             langchain_tools.append(
                 build_memory_search_tool(
                     context=cfg.org_context,
@@ -534,28 +512,16 @@ async def prepare_runtime_components_impl(
                     run_id=run_id,
                 )
             )
-        if cfg.memory_recall_block:
-            middleware.append(MemoryRecallMiddleware(cfg.memory_recall_block))
-        tiers = memory_context.memory_tiers_prompt(
-            read_scopes=cfg.memory_search_scopes,
-            write_scopes=(
-                memory_context.write_scopes(
-                    "trigger" if is_trigger_mode else cfg.run_path, cfg.memory_search_scopes
-                )
-                if memory_tools_enabled
-                else None
-            ),
-            recall=cfg.memory_recall_block is not None,
-            shared_memo=(
-                "propose"
-                if memo_proposals
-                else "read"
-                if memo_mounted or "<shared_agent_notes>" in memory_prompt
-                else None
-            ),
+        if cfg.memory_recalls_placed:
+            middleware.append(MemoryRecallMiddleware(cfg.memory_recalls_placed))
+        if cfg.shared_memo:
+            middleware.append(SharedMemoMiddleware(cfg.shared_memo))
+    if memory_tools_enabled:
+        saves = memory_context.write_scopes(
+            "trigger" if is_trigger_mode else cfg.run_path, reads or "both"
         )
-        if tiers:
-            system_prompt += "\n\n" + tiers
+    if cfg.regeneration_note:
+        middleware.append(RegenerationNoteMiddleware(cfg.regeneration_note))
 
     if stored_policy:
         permissions = bindings.build_stored_filesystem_permissions(
@@ -606,7 +572,7 @@ async def prepare_runtime_components_impl(
         from app.agent_runtime import schedule_stop
 
         langchain_tools.append(schedule_stop.tool(cfg.schedule_stop, cfg.org_context))
-        system_prompt = f"{system_prompt}\n\n{schedule_stop.prompt(cfg.schedule_stop)}"
+        facts.append(schedule_stop.prompt(cfg.schedule_stop))
     langchain_tools.extend(free_substitutes(held, langchain_tools))
     if not is_trigger_mode and not cfg.room_execution:
         from app.team.offers import background_replies, offer_tools
@@ -615,22 +581,36 @@ async def prepare_runtime_components_impl(
             from app.team.live import TeamModelMiddleware
 
             middleware.append(TeamModelMiddleware())
+    langchain_tools.sort(key=lambda tool: tool.name)
+    system_prompt = instructions.run_instructions(
+        cfg.model_system_prompt,
+        thread_id=cfg.thread_id,
+        files=not cfg.room_text_only and (not stored_policy or filesystem_mode == "artifact_write"),
+        skills=cfg.agent_skills or (),
+        skills_folder=skills_sources[0] if skills_sources else None,
+        execute=execute_skills,
+        withheld=withheld_skills,
+        guides=guides,
+        reads=reads,
+        search=reads is not None,
+        saves=saves,
+        memo=memo,
+        answers_with=OUTPUT_TOOL if cfg.output_schema else None,
+        profile="\n\n".join(facts),
+    )
     if include_agent_memory_file:
-        manifest = await pinned_tool_manifest(
+        services = await pinned_tool_manifest(
             cfg,
             run_id,
             partial(
-                build_tool_manifest_prompt,
+                build_services_prompt,
                 runtime_tool_configs,
                 langchain_tools,
                 tool_risk=cfg.tool_risk,
                 model=model,
             ),
         )
-        if manifest:
-            system_prompt = (
-                f"{system_prompt[:manifest_at]}\n\n{manifest}{system_prompt[manifest_at:]}"
-            )
+        system_prompt = instructions.with_services(system_prompt, services)
 
     interrupt_on = bindings.build_interrupt_on_policy(
         cfg.middleware_configs,
@@ -658,13 +638,15 @@ async def prepare_runtime_components_impl(
 
         room_guard.policy = room_actor_policy(cfg)
         middleware.append(room_guard)
-    if include_agent_memory_file and (cfg.goal_context or cfg.goal_followup):
+    if include_agent_memory_file and (cfg.goal_context or cfg.goal_placed or cfg.goal_followup):
         middleware.append(
             GoalRunMiddleware(
                 cfg.thread_id,
                 cfg.goal_context,
                 automatic=cfg.goal_followup,
                 read_tools=goal_read_tools,
+                placed=cfg.goal_placed,
+                keep_question=cfg.goal_keep_question,
             )
         )
     if include_agent_memory_file and not is_trigger_mode:

@@ -46,6 +46,8 @@ from app.services.chat_resource_context_integration import (
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_continuation_gate import protected_fork_producers
+from app.team.context import can_read_thread
+from app.team.withdrawn import marks
 
 
 def _input_kwargs(message: dict[str, JsonValue]) -> dict[str, bool]:
@@ -116,7 +118,7 @@ async def accept_fork(
     if operation == "regenerate" and (attachment_ids or "resource_context" in input_payload):
         raise HTTPException(status_code=422, detail="Regeneration accepts no new input")
     await authorize_start_attachments(db, context, conversation.id, attachment_ids)
-    saver = await conversation_checkpointer(str(conversation.id), context, db=db)
+    saver = await conversation_checkpointer(str(conversation.id), context, db=db, goes_on=True)
     origin = ForkOrigin() if main else None
     head, _ = await load_fork_checkpoint(
         saver,
@@ -143,18 +145,25 @@ async def accept_fork(
     if origin is not None and main:
         from app.services.moldy_context import stale_context
         from app.services.moldy_forks import inherited_choice, producer_run
+        from app.services.returned_turns import withdrawn_result_runs
 
         choice = await inherited_choice(db, context, conversation, main, origin.producer, preview)
         if access is None or not origin.producer:
             raise stale_context()
         source = await producer_run(db, context, conversation, uuid.UUID(origin.producer))
+        if operation == "regenerate" and source.id in await withdrawn_result_runs(
+            db, context, conversation.id
+        ):
+            raise stale_context()
         metadata[moldy_access_run.KEY] = access.branch(
             source, attachments=bool(attachment_ids)
         ).model_dump(mode="json")
+        metadata["moldy_fork_main"] = main.model_dump(mode="json")
         if choice:
             metadata["moldy_fork_input"] = str(choice.input_id)
-            metadata["moldy_fork_main"] = main.model_dump(mode="json")
             metadata["moldy_fork_origin"] = choice.origin.model_dump(mode="json")
+            if question := _asked_message(input_payload, source):
+                metadata["moldy_fork_question"] = question
     accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
@@ -204,6 +213,14 @@ async def accept_fork(
         source="ag_ui",
     )
     return binding
+
+
+def _asked_message(input_payload: dict[str, JsonValue], producer: ConversationRun) -> JsonValue:
+    """The message that asks the inherited choice: an edit sends it under a new id."""
+    messages = input_payload.get("messages")
+    if isinstance(messages, list) and messages and isinstance(messages[0], dict):
+        return messages[0].get("id")
+    return (producer.metadata_json or {}).get("moldy_fork_question")
 
 
 async def prepare_fork_delivery(
@@ -274,7 +291,7 @@ async def prepare_fork_delivery(
         append.append(
             HumanMessage(content=content, id=mid, additional_kwargs=_input_kwargs(message))
         )
-    saver = await conversation_checkpointer(str(conversation.id), context, db=db)
+    saver = await conversation_checkpointer(str(conversation.id), context, db=db, goes_on=True)
     choice = (run.metadata_json or {}).get("moldy_fork_input")
     origin = ForkOrigin() if choice else None
     head, history = await load_fork_checkpoint(
@@ -303,30 +320,35 @@ async def prepare_fork_delivery(
             or choice != (run.metadata_json or {}).get("moldy_selection_input")
         ):
             raise stale_context()
-    previous_answer = (
-        await regeneration_reference(
-            saver,
-            thread_id=str(conversation.id),
-            tenant_id=context.tenant_id,
-            verified_head=head,
-            history=history,
-        )
-        if operation == "regenerate"
-        else None
-    )
+    previous_answer = None
+    if operation == "regenerate":
+        withdrawn = await marks(db, context, conversation.id)
+        items = frozenset(uuid.UUID(item) for mark in withdrawn for item in mark.items)
+        if await can_read_thread(db, context, conversation.id, without=items):
+            previous_answer = await regeneration_reference(
+                saver,
+                thread_id=str(conversation.id),
+                tenant_id=context.tenant_id,
+                verified_head=head,
+                history=history,
+                withdrawn=withdrawn,
+            )
     policy = admission_policy_for_run(run.metadata_json, context.tenant_id)
     if policy is not None:
         from app.conversation_gate.history_ids import saved_history_scope
-        from app.conversation_gate.history_messages import safe_history_message
+        from app.conversation_gate.history_messages import keep_steer_position, safe_history_message
         from app.conversation_gate.policy import saved_content_policy
 
         saved = saved_content_policy(policy)
 
         with saved_history_scope():
-            history = [
+            checked_history = [
                 await safe_history_message(saved, message, direction="ingress")
                 for message in history
             ]
+            for message, checked in zip(history, checked_history, strict=True):
+                await keep_steer_position(saved, message, checked)
+            history = checked_history
         if previous_answer is not None:
             checked_answer = await safe_history_message(saved, previous_answer, direction="ingress")
             previous_answer = checked_answer if isinstance(checked_answer, AIMessage) else None

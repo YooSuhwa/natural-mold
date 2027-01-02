@@ -321,7 +321,12 @@ async def checkpoint_target(
     except (GateRejected, ConflictError):
         return None
     pending = await read_pending_checkpoint(
-        db, conversation=conversation, context=context, parent_run=run, raise_on_unavailable=True
+        db,
+        conversation=conversation,
+        context=context,
+        parent_run=run,
+        raise_on_unavailable=True,
+        goes_on=True,
     )
     if pending is None or not slots_pending(pending, slots):
         return None

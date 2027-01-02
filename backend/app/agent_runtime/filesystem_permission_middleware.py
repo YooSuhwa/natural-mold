@@ -20,7 +20,9 @@ from app.agent_runtime.filesystem_permissions import (
     validate_search_pattern,
 )
 from app.agent_runtime.offload_protocol_string_projection import supplied_result_path
-from app.chat_recovery.review_dispatch import refused_before_dispatch
+from app.agent_runtime.runtime.tool_texts import told
+from app.agent_runtime.runtime_filesystem_secure_fd import NOTHING_THERE
+from app.chat_recovery.review_dispatch import refused_before_dispatch, settled_failure
 
 _PATH_ARGUMENTS: Final = {
     "ls": "path",
@@ -30,6 +32,14 @@ _PATH_ARGUMENTS: Final = {
     "glob": "path",
     "grep": "path",
 }
+_READS: Final = frozenset({"ls", "read_file", "glob", "grep"})
+_MODEL_MISTAKES: Final = (
+    NOTHING_THERE,
+    "Line offset ",
+    "String ",
+    "old_string ",
+)
+"""How errors begin that name nothing of the server and say that no file was changed."""
 
 
 def _denial(tool_name: str, runtime: Any) -> ToolMessage:
@@ -39,6 +49,12 @@ def _denial(tool_name: str, runtime: Any) -> ToolMessage:
         tool_call_id=getattr(runtime, "tool_call_id", "filesystem-denied"),
         status="error",
     )
+
+
+def _failure(tool_name: str, runtime: Any) -> ToolMessage:
+    """What a tool that did run says. Only a read is sure to have changed nothing."""
+    failed = _denial(tool_name, runtime)
+    return settled_failure(failed) if tool_name in _READS else failed
 
 
 def _backend_and_key(backend: BackendProtocol, path: str) -> tuple[BackendProtocol, str]:
@@ -189,13 +205,13 @@ def _safe_result(
         return result
     path_argument = _PATH_ARGUMENTS.get(tool_name)
     guarded_path = guarded.get(path_argument) if path_argument else None
-    if (
-        result.status == "error"
-        or not isinstance(guarded_path, str)
-        or _has_symlink_component(backend, guarded_path)
-    ):
-        return _denial(tool_name, runtime)
-    return result
+    if not isinstance(guarded_path, str) or _has_symlink_component(backend, guarded_path):
+        return _failure(tool_name, runtime)
+    if result.status != "error":
+        return result
+    if result.text.removeprefix("Error: ").startswith(_MODEL_MISTAKES):
+        return settled_failure(result)
+    return _failure(tool_name, runtime)
 
 
 def _guard_tool(
@@ -219,7 +235,7 @@ def _guard_tool(
         try:
             result = original(*args, **guarded)
         except (OSError, RuntimeError, ValueError):
-            return _denial(tool.name, runtime)
+            return _failure(tool.name, runtime)
         return _safe_result(result, tool.name, runtime, backend, guarded)
 
     @wraps(original_async)
@@ -231,7 +247,7 @@ def _guard_tool(
         try:
             result = await original_async(*args, **guarded)
         except (OSError, RuntimeError, ValueError):
-            return _denial(tool.name, runtime)
+            return _failure(tool.name, runtime)
         return _safe_result(result, tool.name, runtime, backend, guarded)
 
     if tool.name == "grep":
@@ -278,7 +294,7 @@ class MoldyFilesystemMiddleware(FilesystemMiddleware):
         Deep Agents 0.7.30+ copies the filesystem middleware with the agent's rules
         and rebuilds its tools; guarding only in ``__init__`` lost the guard there.
         """
-        tools = super()._create_tools()
+        tools = told(super()._create_tools())
         permissions = self._moldy_permissions
         if permissions is None:
             return tools

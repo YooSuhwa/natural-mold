@@ -73,12 +73,14 @@ from app.agent_runtime.prepared_run_support import (
 )
 from app.agent_runtime.prepared_subagent_catalog import ROOT_PATH, build_prepared_child_catalog
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
+from app.agent_runtime.runtime.instructions import with_services
 from app.agent_runtime.runtime.repeated_steps import RepeatedStepsGuard
+from app.agent_runtime.runtime.tool_texts import rules_for_helper
 from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware, configured_guard
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_effective_capabilities import tool_node_names
 from app.agent_runtime.tool_access_policy import ToolOrigin
-from app.agent_runtime.tool_manifest import build_tool_manifest_prompt, lease_tool_configs
+from app.agent_runtime.tool_manifest import build_services_prompt
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
 from app.guardrails.run import guard_for
 from app.tenancy.checkpoint_audit import run_configurable
@@ -167,17 +169,16 @@ async def materialize_prepared_lease(
             *inputs.tool_origins,
             *(ToolOrigin(item.tool_name, "mcp", item.descriptor_id) for item in mcp.tools),
         ]
+        listed = sorted(tools, key=lambda tool: tool.name)
         root_model = models[ROOT_PATH][0]
         if pin_tool_manifest:
-            tool_manifest = build_tool_manifest_prompt(
-                lease_tool_configs(inputs.mcp_configs, inputs.tool_origins),
-                tools,
+            tool_manifest = build_services_prompt(
+                inputs.mcp_configs,
+                listed,
                 model=root_model,
                 tool_risk=inputs.guardrails.tool_risk if inputs.guardrails is not None else None,
             )
-        system_prompt = inputs.system_prompt
-        if tool_manifest:
-            system_prompt += "\n\n" + tool_manifest
+        system_prompt = with_services(inputs.system_prompt, tool_manifest or "")
         reliability = model_middleware(specs, models)
         if ROOT_PATH in reliability:
             inputs = replace(
@@ -189,6 +190,7 @@ async def materialize_prepared_lease(
             tools=tools,
             permissions=None,
             stored_policy=child_policy(inputs, models),
+            helper_rules=rules_for_helper(system_prompt),
         )
         common: dict[str, Any] = {
             "backend": backend,
@@ -200,7 +202,7 @@ async def materialize_prepared_lease(
         root_common = {
             **common,
             "model": root_model,
-            "tools": tools,
+            "tools": listed,
             "system_prompt": system_prompt,
             "catalog": catalog,
             "memory": inputs.memory,

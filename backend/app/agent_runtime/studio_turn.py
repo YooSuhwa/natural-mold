@@ -46,9 +46,9 @@ def draft_failure(message: AIMessage, history=()) -> str | None:
                     str(call["args"].get("skill_directory"))
                 ).name == "diagram-design" and any(arg in {"&&", "||", ";", "|"} for arg in args):
                     return (
-                        "도식 스크립트는 한 번에 하나씩 실행하세요. PNG 제작은 "
-                        "compose_studio_draft(kind='diagram', title=제목, code=HTML)의 "
-                        "반환 명령 한 번으로 검사와 내보내기를 함께 진행합니다."
+                        "도식 스크립트는 한 번에 하나씩 실행하세요. PNG는 "
+                        "compose_studio_draft(kind='diagram', title=제목, code=HTML)가 "
+                        "돌려준 명령 하나로 검사하고 저장합니다."
                     )
                 if args and (
                     PurePosixPath(args[0]).name == "grep"

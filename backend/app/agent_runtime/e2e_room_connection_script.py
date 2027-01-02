@@ -4,6 +4,8 @@ from collections.abc import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
+from app.agent_runtime.runtime.connection_guard_items import DETAILS
+
 ROOM_CONNECTION_MARKER = "E2E_ROOM_CONNECTION_WAIT"
 ROOM_CONNECTION_QUERY = "Room reports"
 ROOM_CONNECTION_HELD_MARKER = "rooms_s15_held_connection_note"
@@ -13,7 +15,7 @@ ROOM_CONNECTION_SKIPPED_FINAL = "E2E room news was skipped."
 ROOM_CONNECTION_SKIPPED_HELD_FINAL = "E2E room news was skipped with the held note."
 
 _NEWS_TOOL = "naver_search_news"
-_SKIPPED = "[Connection Guard] naver_search_news: skipped: skipped by the user"
+_SKIPPED = f"[Connection Guard] naver_search_news: skipped: {DETAILS['skipped']}"
 _UNAVAILABLE = "E2E room connection result unavailable."
 
 

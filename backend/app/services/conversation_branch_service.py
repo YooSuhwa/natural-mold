@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, NamedTuple
 
+from langchain_core.messages import BaseMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime.placed_context import has_answer, latest_question
 from app.agent_runtime.runtime_config import AgentConfig
 from app.database import TenantScoped
 
@@ -17,8 +20,18 @@ class BranchCheckpointResolution(NamedTuple):
     checkpoint_id: str | None
 
 
-def with_regeneration_guidance(cfg: AgentConfig, target_msg: Any) -> AgentConfig:
-    """Make retry visibly useful without polluting persisted thread messages."""
+def with_regeneration_guidance(
+    cfg: AgentConfig,
+    target_msg: Any,
+    history: Sequence[BaseMessage] = (),
+    *,
+    added: bool = False,
+) -> AgentConfig:
+    """Make retry visibly useful without polluting persisted thread messages.
+
+    ``history``: the chat up to what is answered again. ``added``: that was said after the
+    question had its answer, which ``history`` shows too.
+    """
 
     from app.agent_runtime.message_utils import content_to_text
 
@@ -26,15 +39,27 @@ def with_regeneration_guidance(cfg: AgentConfig, target_msg: Any) -> AgentConfig
     if len(previous_answer) > REGENERATE_PREVIOUS_ANSWER_LIMIT:
         previous_answer = previous_answer[:REGENERATE_PREVIOUS_ANSWER_LIMIT].rstrip() + "\n..."
 
-    guidance = (
-        "\n\n## 재생성 요청\n"
-        "사용자가 방금 assistant 답변 재생성을 요청했습니다. 같은 사용자 메시지에 대해 "
-        "정확성은 유지하되, 이전 답변과 다른 표현, 구조, 관점의 대안 답변을 작성하세요. "
-        "이전 답변을 그대로 반복하거나 문장 구조를 거의 복사하지 마세요."
-    )
+    if added or has_answer(history):
+        asked = "추가한 말"
+        guidance = (
+            "## 재생성 요청\n"
+            "사용자가 아래 질문의 답을 받은 뒤 추가한 말의 답을 다시 써 달라고 했습니다. "
+            "추가한 말에만 답하고, 그 위에 있는 답변은 다시 쓰지 마세요."
+        )
+    else:
+        asked = "아래 질문"
+        guidance = (
+            "## 재생성 요청\n"
+            "사용자가 바로 아래 질문의 답을 다시 써 달라고 했습니다. 아래 질문에만 답하고, "
+            "이 안내보다 위에 있는 답변은 다시 쓰지 마세요."
+        )
     if previous_answer:
-        guidance += f"\n\n### 이전 assistant 답변\n{previous_answer}"
-    return replace(cfg, system_prompt=f"{cfg.system_prompt}{guidance}")
+        guidance += (
+            " 정확성은 유지하되, 이전 답변과 다른 표현, 구조, 관점으로 쓰세요. 이전 답변을 그대로 "
+            "반복하거나 문장 구조를 거의 복사하지 마세요.\n\n"
+            f"### {asked}에 했던 이전 답변\n{previous_answer}"
+        )
+    return replace(cfg, regeneration_note=guidance, regenerated_question=latest_question(history))
 
 
 async def resolve_branch_checkpoint(

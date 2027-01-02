@@ -572,7 +572,7 @@ async def exercise_slot(
     elif peer:
         with monkeypatch.context() as sibling:
             kit.meter_scripted_team(sibling, 8, 1)
-            await answer_in_sibling(db, second, name, tmp_path, q, registry, seen)
+            await answer_in_sibling(db, sibling, second, name, tmp_path, q, registry, seen)
     else:
         await answer_in_active_graph(owner, q.id)
     reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
@@ -837,11 +837,25 @@ async def exercise_slot(
         await registry.terminalize(resumed)
 
 
-async def answer_in_sibling(db, job, name, tmp_path, q, registry, seen):
+def record_requests(monkeypatch):
+    """What every later model call is sent, as (role, text) pairs."""
+    requests = []
+    generate = kit.GuardedScriptedModel._generate
+
+    def record(self, messages, *args, **kwargs):
+        requests.append([(one.type, str(one.content)) for one in messages])
+        return generate(self, messages, *args, **kwargs)
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", record)
+    return requests
+
+
+async def answer_in_sibling(db, monkeypatch, job, name, tmp_path, q, registry, seen):
     from app.agent_runtime.run_metrics import RunMetricsAccumulator
     from app.services.conversation_run_transitions import _transition
 
     kit.SENDS.clear()
+    requests = record_requests(monkeypatch)
     second = seed(job, job.child_run_id, name)
     resolver = adapter.resolver(second, tmp_path)
     await db.commit()
@@ -865,6 +879,8 @@ async def answer_in_sibling(db, job, name, tmp_path, q, registry, seen):
                 {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
             )
         assert len(seen) == 5 and str(q.id) in seen[3] and "조사 기준은?" in seen[3]
+        first, after_answering = requests
+        assert after_answering[: len(first)] == first
         await db.refresh(q)
         assert q.consuming_run_id == job.child_run_id and q.read_at and q.model_event_id
         from datetime import UTC, datetime

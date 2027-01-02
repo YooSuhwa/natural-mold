@@ -174,6 +174,37 @@ describe('Moldy main draft recovery', () => {
   })
 })
 
+describe('A refused branch', () => {
+  it.each([
+    ['regenerate', 'MOLDY_CONTEXT_CHANGED', 409, 1],
+    ['edit', 'MOLDY_CONTEXT_CHANGED', 409, 1],
+    ['regenerate', 'HTTP_409', 409, 1],
+    ['retry', 'MOLDY_CONTEXT_CHANGED', 409, 0],
+    [undefined, 'MOLDY_CONTEXT_CHANGED', 409, 0],
+    ['regenerate', 'credential_binding_required', 409, 0],
+    ['regenerate', 'MOLDY_MODEL_REQUIRED', 409, 0],
+    ['regenerate', 'agent_not_ready', 409, 0],
+    ['regenerate', 'HTTP_404', 404, 0],
+  ])('tells %s with %s and %s apart', async (operation, code, status, count) => {
+    intercept(() => Response.json({ error: { code, message: 'Unavailable' } }, { status }))
+    const onBranchConflict = vi.fn()
+    const agent = new MoldyAgUiAgent({ conversationId: threadId, onBranchConflict })
+    try {
+      const moldy = {
+        ...(operation && { operation, checkpointId: 'cp-a', expectedHead: 'cp-b' }),
+        ...(operation === 'retry' && { retryInputId: inputId }),
+      }
+      agent.messages = [{ role: 'user', id: inputId, content: question }]
+      await expect(agent.runAgent({ runId, forwardedProps: { moldy } })).rejects.toMatchObject({
+        status,
+      })
+      expect(onBranchConflict).toHaveBeenCalledTimes(count)
+    } finally {
+      agent.dispose()
+    }
+  })
+})
+
 describe('MoldyAgUiAgent connection-required signal', () => {
   it('announces a composer send refused for a connection, and keeps the error details (1-A2)', async () => {
     intercept(() => refuse(withConnection))

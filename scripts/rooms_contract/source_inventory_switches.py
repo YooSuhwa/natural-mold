@@ -396,7 +396,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("agent_runtime/runtime/memory_context.py", "load_memory_context_in"): {
-        "render_shared_memo_prompt(await load_shared_memo(cfg, db))": (
+        "cfg.shared_memo = (await load_shared_memo(cfg, db)).content.strip()": (
             "Allow the enabled agent-owned shared memo as read-only reference under governance."
         ),
     },
@@ -416,7 +416,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         "cfg.memory_search_scopes is not None": (
             "Room model calls must have no private search_memory tool."
         ),
-        "MemoryRecallMiddleware(cfg.memory_recall_block)": (
+        "MemoryRecallMiddleware(cfg.memory_recalls_placed)": (
             "Install no personal recall middleware on room model calls."
         ),
         "not governed and memory_access(cfg.run_path).memo_mount": (
@@ -436,11 +436,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
             "Withhold interactive-tool instructions when a protected room assignment uses "
             "the text-only runtime. Direct interactive rooms still require their own tool checks."
         ),
-        "allow_children = not (cfg.goal_followup or cfg.independent_job)": (
-            "A prepared room run needs checked parent, child, tool, output and budget "
-            "before launching children."
-        ),
-        "MemoryRecallMiddleware(cfg.memory_recall_block)": (
+        "MemoryRecallMiddleware(cfg.memory_recalls_placed)": (
             "A prepared room lease must carry no personal recall into the root model call."
         ),
     },

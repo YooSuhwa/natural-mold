@@ -26,7 +26,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import cached_property
 from types import ModuleType
-from typing import Any
+from typing import Any, ClassVar
 
 import anthropic
 import httpx
@@ -35,7 +35,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessageChunk
 from langchain_core.messages.ai import UsageMetadata, subtract_usage
 from langchain_core.outputs import ChatGenerationChunk
-from pydantic import PrivateAttr
+from pydantic import BaseModel, PrivateAttr
 
 from app.agent_runtime.lease_bound_model import (
     LeaseBoundChatModelMixin,
@@ -44,6 +44,7 @@ from app.agent_runtime.lease_bound_model import (
 )
 from app.agent_runtime.model_client_cache import _ssl_ctx
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI
+from app.agent_runtime.tool_choice import OptionalToolChoice
 
 _public_route: ContextVar[bool] = ContextVar("public_model_route", default=False)
 
@@ -139,10 +140,27 @@ class OwnedHttpClients:
 class LeaseChatOpenAI(LeaseBoundChatModelMixin, ConversationCacheChatOpenAI):
     """``ChatOpenAI`` bound to one lease guard and its own HTTP clients."""
 
+    _resends: ClassVar[bool] = False
     _lease_guard: LeaseSendGuard | None = PrivateAttr(default=None)
 
 
-class _AnthropicUsage(ChatAnthropic):
+def _cache_write_lengths(split: Any, total: int | None) -> Any:
+    """Carry the five-minute and one-hour split over to a later total that comes without one.
+
+    Claude takes one-hour blocks before five-minute ones, so writes that were added since belong
+    to five minutes unless every earlier write was kept for an hour.
+    """
+    if not split or total is None:
+        return split
+    counts = split.model_dump() if isinstance(split, BaseModel) else split
+    hour = counts.get("ephemeral_1h_input_tokens") or 0
+    five = counts.get("ephemeral_5m_input_tokens") or 0
+    if hour + five != total:
+        hour = total if hour and not five else min(hour, total)
+    return {"ephemeral_1h_input_tokens": hour, "ephemeral_5m_input_tokens": total - hour}
+
+
+class _AnthropicUsage(OptionalToolChoice, ChatAnthropic):
     """Carry forward optional inputs, then emit only the increase in cumulative usage."""
 
     _previous: Any = PrivateAttr(default=None)
@@ -169,10 +187,11 @@ class _AnthropicUsage(ChatAnthropic):
                 )
                 if getattr(event.usage, key, None) is None
             }
-            if "cache_creation_input_tokens" in missing and not getattr(
-                event.usage, "cache_creation", None
-            ):
-                missing["cache_creation"] = getattr(self._previous, "cache_creation", None)
+            if not getattr(event.usage, "cache_creation", None):
+                missing["cache_creation"] = _cache_write_lengths(
+                    getattr(self._previous, "cache_creation", None),
+                    getattr(event.usage, "cache_creation_input_tokens", None),
+                )
             self._previous = event.usage.model_copy(update=missing)
             event = event.model_copy(update={"usage": self._previous})
 

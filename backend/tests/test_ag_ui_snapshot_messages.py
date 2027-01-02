@@ -4,6 +4,8 @@ from typing import Any
 from uuid import UUID, uuid5
 
 import pytest
+from langchain.agents.middleware import ModelRequest
+from langchain_core.language_models import FakeListChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
 from app.agent_runtime.attachment_inputs import (
@@ -108,7 +110,8 @@ def test_attachment_model_call_caption_is_absent_from_live_and_retained_history(
         },
     )
     middleware = AttachmentInputMiddleware(AttachmentInputs(files={}, supports_vision=False))
-    model_input = middleware._expand([original], {(0, 0): "private machine-written caption"})
+    request = ModelRequest(model=FakeListChatModel(responses=[]), messages=[original])
+    model_input = middleware._expand(request, {(0, 0): "private machine-written caption"})
     assert model_input and "private machine-written caption" in str(model_input[0].content)
     expected = {"id": "user-image-turn", "role": "user", "content": original.content}
     assert _message(original) == expected

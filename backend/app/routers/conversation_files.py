@@ -17,10 +17,14 @@ from app.dependencies import (
     get_org_context,
     owned_conversation,
 )
+from app.exceptions import NotFoundError
 from app.schemas.conversation import FileItem
 from app.security.protected_responses import NO_STORE
 from app.services import chat_service
-from app.services.conversation_file_service import resolve_conversation_file
+from app.services.conversation_file_service import (
+    resolve_conversation_file,
+    resolve_script_file,
+)
 from app.services.goal_sandbox_file_reads import ConversationFileResponse
 
 router = APIRouter(tags=["conversations"])
@@ -61,17 +65,23 @@ async def get_conversation_file(
     file_path: str,
     variant: Literal["original", "preview"] = Query("original"),
     context: OrgContext = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
 ) -> ConversationFileResponse:
-    resolved = await resolve_conversation_file(
-        Path(settings.conversation_output_dir),
-        conversation_id,
-        file_path,
-        variant,
-    )
+    folder = Path(settings.conversation_output_dir)
+    try:
+        resolved = await resolve_conversation_file(folder, conversation_id, file_path, variant)
+    except NotFoundError:
+        resolved = await resolve_script_file(
+            db, context, folder, conversation_id, file_path, variant
+        )
+    headers = {"Cache-Control": NO_STORE}
+    if resolved.download_name:
+        headers["X-Content-Type-Options"] = "nosniff"
     return ConversationFileResponse(
         resolved.path,
         context=context,
         conversation_id=conversation_id,
         media_type=resolved.media_type,
-        headers={"Cache-Control": NO_STORE},
+        filename=resolved.download_name,
+        headers=headers,
     )

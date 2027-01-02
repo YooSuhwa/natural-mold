@@ -207,7 +207,11 @@ class _Reader:
                 and await current_web_content_policy(db, source.context.tenant_id) is None
             ):
                 await require_read_run(
-                    db, conversation=conversation, context=source.context, run_id=self.target.run.id
+                    db,
+                    conversation=conversation,
+                    context=source.context,
+                    run_id=self.target.run.id,
+                    team=self.continuation_cache.team,
                 )
                 return
             current = await resolve_read_target(

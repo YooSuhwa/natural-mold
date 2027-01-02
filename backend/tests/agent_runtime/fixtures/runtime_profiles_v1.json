@@ -106,9 +106,9 @@
     "memory_sources": ["/agents/profile-agent/AGENTS.md"],
     "middleware": ["RepeatedStepsGuard", "retry", "provider", "PartialStreamMiddleware", "HumanInTheLoopMiddleware"],
     "permissions": {"conversation_write": "allow", "runtime_read": "deny"},
-    "prompt": {"has_artifact_conversation_path": true, "has_ask_user_tool_marker": true},
+    "prompt": {"has_artifact_conversation_path": true, "has_ask_user_tool_marker": false},
     "skills_sources": [],
-    "tools": ["current_datetime", "resolve_relative_date", "memory_search", "ask_user"]
+    "tools": ["ask_user", "current_datetime", "memory_search", "resolve_relative_date"]
   },
   "standard_without_connection_card": {
     "compiled_nodes": [
@@ -125,9 +125,9 @@
     "memory_sources": ["/agents/profile-agent/AGENTS.md"],
     "middleware": ["RepeatedStepsGuard", "retry", "provider", "PartialStreamMiddleware"],
     "permissions": {"conversation_write": "allow", "runtime_read": "deny"},
-    "prompt": {"has_artifact_conversation_path": true, "has_ask_user_tool_marker": true},
+    "prompt": {"has_artifact_conversation_path": true, "has_ask_user_tool_marker": false},
     "skills_sources": [],
-    "tools": ["current_datetime", "resolve_relative_date", "memory_search", "ask_user"]
+    "tools": ["ask_user", "current_datetime", "memory_search", "resolve_relative_date"]
   },
   "trigger": {
     "compiled_nodes": [
@@ -146,6 +146,6 @@
     "permissions": {"conversation_write": "allow", "runtime_read": "deny"},
     "prompt": {"has_artifact_conversation_path": true, "has_ask_user_tool_marker": false},
     "skills_sources": [],
-    "tools": ["current_datetime", "resolve_relative_date", "memory_search"]
+    "tools": ["current_datetime", "memory_search", "resolve_relative_date"]
   }
 }

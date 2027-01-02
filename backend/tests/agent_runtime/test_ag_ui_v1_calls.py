@@ -18,6 +18,7 @@ from app.agent_runtime.filesystem_permissions import FILESYSTEM_PERMISSION_DENIE
 from app.agent_runtime.langgraph_protocol_adapter import adapt_v3_protocol_event
 from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.protocol_redaction import MEMORY_RESULT_TOOL_NAMES, REDACTED_MEMORY_FIELD
+from app.agent_runtime.runtime_filesystem_secure_fd import NOTHING_THERE
 from app.agent_runtime.tools.agent_memo import _payload as agent_memo_result
 from app.agent_runtime.tools.memory import _base_payload as memory_result
 from app.tools.keys import DELEGATION_TOOL
@@ -293,10 +294,18 @@ def test_error_is_owned_by_the_tool_and_marked_in_namespaced_metadata() -> None:
             PUBLIC_TOOL_FAILURE,
         ),
         ("search", "/doc", FILESYSTEM_PERMISSION_DENIED, PUBLIC_TOOL_FAILURE),
+        (
+            "edit_file",
+            "/conversations/test/report.md",
+            "Error: String not found in file: 'profit'",
+            PUBLIC_TOOL_FAILURE,
+        ),
+        ("ls", "/conversations/test", NOTHING_THERE, PUBLIC_TOOL_FAILURE),
     ],
 )
-def test_project_only_the_fixed_filesystem_denial(
-    tool: str, path: str, content: str, expected: str
+@pytest.mark.parametrize("event", ["tool-finished", "tool-error"])
+def test_a_failed_file_tool_is_shown_as_failed(
+    tool: str, path: str, content: str, expected: str, event: str
 ) -> None:
     calls = PublicToolCalls("root", _allow)
     proposal = _proposal(name=tool)
@@ -307,9 +316,7 @@ def test_project_only_the_fixed_filesystem_denial(
             "method": "tools",
             "params": {
                 "data": {
-                    "event": "tool-finished"
-                    if content == FILESYSTEM_PERMISSION_DENIED
-                    else "tool-error",
+                    "event": event,
                     "tool_call_id": "call",
                     "output": ToolMessage(
                         name=tool, tool_call_id="call", content=content, status="error"

@@ -1,4 +1,5 @@
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -18,7 +19,7 @@ from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.chat_recovery.fence import RunFence, lock_run_fence
 from app.config import settings
 from app.conversation_gate.ingress import Admitted, admit_input, inspect_text
-from app.conversation_gate.policy import GateScope, current_web_ingress_policy
+from app.conversation_gate.policy import GatePolicy, GateScope, current_web_ingress_policy
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_child_task import ConversationChildTask
@@ -41,8 +42,9 @@ def owner(ctx: OrgContext) -> dict[str, UUID]:
     return {"tenant_id": ctx.tenant_id, "org_id": ctx.org_id, "user_id": ctx.user_id}
 
 
-def deny() -> ContractError:
-    return ContractError("team_unavailable")
+def deny(*, held: bool = False) -> ContractError:
+    """``held``: whether it is allowed cannot be told now."""
+    return ContractError("team_unavailable", retryable=held)
 
 
 async def clock(db: AsyncSession) -> datetime:
@@ -129,8 +131,14 @@ def snapshot(run: ConversationRun, pins: Pins) -> str:
 
 
 async def authorize_child(
-    db: AsyncSession, ctx: OrgContext, run: ConversationRun, actor: Participant
+    db: AsyncSession,
+    ctx: OrgContext,
+    run: ConversationRun,
+    actor: Participant,
+    *,
+    again: bool = False,
 ) -> None:
+    from app.exceptions import AppError
     from app.models.organization import Organization
 
     if not actor.actor_agent_id:
@@ -138,10 +146,23 @@ async def authorize_child(
     epoch = await db.scalar(select(Organization.authz_epoch).filter_by(id=ctx.org_id))
     if epoch is None:
         raise deny()
-    target = await child_history_target(
-        db, ctx, run.id, actor.actor_agent_id, conversation_id=run.conversation_id, epoch=epoch
-    )
-    if not target or not await child_history_target_is_current(db, ctx, target, (run.id,)):
+    try:
+        target = await child_history_target(
+            db,
+            ctx,
+            run.id,
+            actor.actor_agent_id,
+            conversation_id=run.conversation_id,
+            epoch=epoch,
+            propagate_outage=again,
+        )
+    except AppError as exc:
+        if not again:
+            raise
+        raise deny(held=True) from exc
+    if not target or not await child_history_target_is_current(
+        db, ctx, target, (run.id,), stopped=again
+    ):
         raise deny()
 
 
@@ -171,6 +192,8 @@ async def join(
     pins: Pins,
     budget: Decimal | None = None,
 ) -> Task:
+    """Once the chat read something of other chats or was given a file, a helper only gets its
+    task, as where team messages are off. One of a split was checked when the split began."""
     ctx = fence.tenant
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     if (
@@ -254,8 +277,14 @@ async def join(
     number = 0
     if delegation:
         from app.feature_settings import child_instructions_allowed
+        from app.team.sources import authorized
+        from app.team.split import child_scope
 
         if not await child_instructions_allowed(db, ctx):
+            raise deny()
+        if not child_scope.get() and not await authorized(
+            db, ctx, conv.id, private=False, inputs=True
+        ):
             raise deny()
         await authorize_child(db, ctx, run, actor)
         await _child(db, actor, delegation)
@@ -304,7 +333,13 @@ async def resolve(
     accepted: bool = False,
     posted_reply: bool = False,
     owner_decision: bool = False,
+    without: Collection[UUID] = (),
+    again: bool = False,
 ) -> Bound:
+    """``publish`` proves what was already read, so the chat may have gone on in another branch.
+
+    ``without``: what the reader leaves out (``withdrawn``). ``again``: whether the member's keys,
+    tools and skills may have changed since (``check_access``)."""
     ctx = pins.context
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     task = await db.scalar(
@@ -324,33 +359,32 @@ async def resolve(
         not actor.run_id
         or not actor.actor_agent_id
         or (task.mode != "independent" and actor.request_id != team.request_id)
-        or not (
-            await check_access(
-                db,
-                actor.participant_id,
-                "publish" if passive else action,
-                pins,
-            )
-        ).allowed
     ):
         raise deny()
+    access = await check_access(
+        db, actor.participant_id, "publish" if passive else action, pins, again=again
+    )
+    if not access.allowed:
+        raise deny(held=access.code == "held")
     run = await db.get_one(ConversationRun, actor.run_id, populate_existing=True)
     conv = await db.get_one(Conversation, task.conversation_id, populate_existing=True)
     if (
         run.conversation_id != conv.id
         or (task.mode != "independent" and conv.source != "ui")
         or run.execution_contract_version != 1
-        or (conv.active_branch_checkpoint_id or "default") != task.branch
+        or (action != "publish" and (conv.active_branch_checkpoint_id or "default") != task.branch)
         or (task.mode != "independent" and task.branch != team.branch)
         or (task.mode != "independent" and snapshot(run, pins) != task.runtime_digest)
     ):
         raise deny()
     from app.team.sources import authorized
 
-    if not await authorized(db, ctx, task.conversation_id, private=True, inputs=True):
+    if not await authorized(
+        db, ctx, task.conversation_id, private=True, inputs=True, without=without
+    ):
         raise deny()
     if task.mode == "delegated":
-        await authorize_child(db, ctx, run, actor)
+        await authorize_child(db, ctx, run, actor, again=again)
     elif task.mode == "independent":
         from app.team.independent import original, queued_digest, registered
 
@@ -461,17 +495,20 @@ def pair(source: Bound, target: Bound, *, answer: bool = False) -> None:
         raise deny()
 
 
-async def screen(db: AsyncSession, source: Bound, target: Bound, body: str) -> tuple[str, str, str]:
-    text, outgoing, incoming, _ = await screen_message(db, source, target, body)
+async def screen(
+    db: AsyncSession, source: Bound, target: Bound, body: str, rules: GatePolicy | None = None
+) -> tuple[str, str, str]:
+    """``rules``: what the team's company checks now, when the caller has read it."""
+    text, outgoing, incoming, _ = await screen_message(db, source, target, body, rules)
     return text, outgoing, incoming
 
 
 async def screen_message(
-    db: AsyncSession, source: Bound, target: Bound, body: str
+    db: AsyncSession, source: Bound, target: Bound, body: str, rules: GatePolicy | None = None
 ) -> tuple[str, str, str, Admitted]:
-    outgoing = await current_web_ingress_policy(db, source.task.tenant_id)
+    outgoing = rules or await current_web_ingress_policy(db, source.task.tenant_id)
     safe = await inspect_text(outgoing, body, direction="egress")
-    incoming = await current_web_ingress_policy(db, target.task.tenant_id)
+    incoming = rules or await current_web_ingress_policy(db, target.task.tenant_id)
     checked, proof = await admit_input(
         incoming,
         GateScope.from_context(

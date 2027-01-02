@@ -15,6 +15,7 @@ from app.models.model import Model
 from app.models.spend_event import SpendEvent
 from app.models.token_usage import TokenUsage
 from app.services import followup_service as service
+from app.services.followup_usage import system_model_usage
 from app.services.system_credential_resolver import ResolvedSystemModel
 from tests.authz.unit_scope_fixture import ensure_unit_scope
 from tests.conftest import TEST_USER_ID, TestSession, override_get_current_user
@@ -128,6 +129,28 @@ async def test_suggestion_is_billed_once_to_the_system_model(
     ) == (12, 4, 1, Decimal("0.0002"))
     await db.refresh(case.run)
     assert case.run.metadata_json["basic_tools_v2"] is True
+
+
+async def test_a_suggestion_with_cached_input_is_billed_at_the_cache_price(
+    db: AsyncSession, followup
+):
+    details = {"cache_read": 9_000, "cache_creation": 500}
+    answer = SimpleNamespace(
+        content="정리해줘",
+        usage_metadata={
+            "input_tokens": 10_000,
+            "output_tokens": 0,
+            "input_token_details": details,
+        },
+    )
+    followup.invoke.return_value = answer
+    followup.model.cost_per_cache_read_token = Decimal("0.000001")
+    followup.model.cost_per_cache_write_token = Decimal("0.0000125")
+    await db.commit()
+    assert await followup.send() == "정리해줘"
+    [event] = (await db.scalars(select(SpendEvent))).all()
+    measured = system_model_usage(answer, followup.model)
+    assert measured and measured["estimated_cost"] == float(event.cost_usd or 0) == 0.02025
 
 
 async def test_empty_suggestion_still_costs_tokens(db: AsyncSession, followup):

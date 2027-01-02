@@ -8,11 +8,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.model import Model
 
+type Rates = tuple[Decimal | None, Decimal | None]
+
 
 async def system_model_rates(
     db: AsyncSession, tenant_id: UUID, model_name: str, *, provider: str | None = None
-) -> tuple[Decimal | None, Decimal | None]:
-    query = select(Model.tenant_id, Model.cost_per_input_token, Model.cost_per_output_token).where(
+) -> tuple[Rates, Rates]:
+    """The input and output rates, and the rates of cache reads and writes."""
+    query = select(
+        Model.tenant_id,
+        Model.cost_per_input_token,
+        Model.cost_per_output_token,
+        Model.cost_per_cache_read_token,
+        Model.cost_per_cache_write_token,
+    ).where(
         Model.kind == "chat",
         Model.model_name == model_name,
         or_(Model.tenant_id == tenant_id, Model.tenant_id.is_(None)),
@@ -22,4 +31,8 @@ async def system_model_rates(
     rows = (await db.execute(query)).all()
     preferred = [row for row in rows if row.tenant_id is not None] or rows
     prices = {(row.cost_per_input_token, row.cost_per_output_token) for row in preferred}
-    return prices.pop() if len(prices) == 1 else (None, None)
+    cached = {(row.cost_per_cache_read_token, row.cost_per_cache_write_token) for row in preferred}
+    return (
+        prices.pop() if len(prices) == 1 else (None, None),
+        cached.pop() if len(cached) == 1 else (None, None),
+    )

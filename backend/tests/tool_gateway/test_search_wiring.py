@@ -118,17 +118,13 @@ async def test_400_tools_show_a_small_first_request_and_approve_the_real_name(de
         Command(resume={"decisions": [{"type": decision}]}), config, durability="sync"
     )
     assert ran == ([NAME] if decision == "approve" else [])
+    assert len(offered) == 3 and all(set(names) == first for names in offered)
 
 
-async def test_recent_tools_are_visible_and_disabled_search_keeps_every_tool(monkeypatch):
+async def test_disabled_search_keeps_every_tool(monkeypatch):
     from app.agent_runtime.middleware_registry import with_tool_search
-    from app.tool_gateway.catalog import ToolCatalog
 
     tools = [_entry(f"entry_{i}", []) for i in range(10)]
-    messages = [
-        ToolMessage("완료", name=tool.name, tool_call_id=str(i)) for i, tool in enumerate(tools)
-    ]
-    assert ToolCatalog(tools).hidden({"messages": messages}) == {t.name for t in tools[:-5]}
     large = SimpleNamespace(profile={"max_input_tokens": 200_000})
     small = SimpleNamespace(profile={"max_input_tokens": 1_000})
     assert not with_tool_search(large, tools, [])
@@ -154,8 +150,7 @@ async def test_exact_limit_and_provider_metadata_keep_the_registered_tools_separ
     assert catalog is not None
     assert provider.metadata and provider.metadata["server_name"] == "calendar"
     assert provider.metadata["search_text"] == "일정에 초대합니다."
-    failed = ToolMessage("실패", tool_call_id="1", name=provider.name, status="error")
-    assert catalog.hidden({"messages": [failed]}) == {"calendar_invite"}
+    assert catalog.unpinned == {"calendar_invite"}
 
 
 @pytest.mark.parametrize("profile", [{"max_input_tokens": 200_000}, None], ids=["large", "unknown"])
@@ -172,7 +167,7 @@ async def test_search_starts_above_ten_thousand_tokens_for_a_large_or_unknown_co
     estimate.return_value = 10_001
     selected = catalog.selected_catalog(model, tools)
     assert selected is not None
-    assert selected.hidden({"messages": []}) == {"lookup"}
+    assert selected.unpinned == {"lookup"}
 
 
 async def test_runtime_builder_preserves_dispatch_until_an_explicit_approval(monkeypatch):
@@ -332,25 +327,28 @@ async def test_lease_search_keeps_the_real_external_permit_and_local_catalog_sep
 
 
 def test_manifest_lists_pins_without_repeating_the_searchable_catalog(monkeypatch):
-    from app.agent_runtime.tool_manifest import build_tool_manifest_prompt
+    from app.agent_runtime.tool_manifest import build_services_prompt
+    from app.tools.keys import ref_of
 
     names = ["show_me", *(f"searchable_{n}" for n in range(399))]
     tools = [_entry(name, [], pinned=name == "show_me") for name in names]
     configs = [
         {
-            "name": name,
-            "call_name": name,
-            "definition_key": "http_request",
-            "tool_id": str(uuid4()),
+            "mcp_server_url": "https://github.example.test/mcp",
+            "mcp_server_id": str(ref_of(tool).server).removeprefix("mcp_server:"),
+            "mcp_server_name": "github",
         }
-        for name in names
+        for tool in tools
     ]
-    manifest = build_tool_manifest_prompt(configs, tools)
-    assert "show_me" in manifest and "searchable_0" not in manifest
-    assert "tool_search" in manifest
+    assert build_services_prompt(configs, tools) == (
+        "## 연결한 서비스\n"
+        "- show_me: github\n"
+        "- 목록에 없는 기능은 tool_search에 영문으로 검색하고, 찾은 뒤 call_tool로 실행합니다."
+    )
     monkeypatch.setattr(settings, "tool_search_enabled", False)
-    full = build_tool_manifest_prompt(configs, tools)
-    assert "searchable_0" in full and "show_me" in full and "tool_search" not in full
+    full = build_services_prompt(configs, tools)
+    assert "- searchable_0: github" in full and "- show_me: github" in full
+    assert "tool_search" not in full
 
 
 async def test_scripted_reply_reads_the_dispatch_result_and_the_first_request_budget():
@@ -381,6 +379,33 @@ async def test_scripted_reply_reads_the_dispatch_result_and_the_first_request_bu
         durability="sync",
     )
     assert "BOOK-731" in result["messages"][-1].text
+
+
+@pytest.mark.parametrize("heading", ["## 사용할 수 있는 도구", "## 연결한 서비스"])
+@pytest.mark.parametrize("told", [True, False])
+async def test_scripted_reply_reads_the_tool_list_of_the_first_instructions(heading, told):
+    from langchain_core.messages import SystemMessage
+
+    from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
+
+    tools = [_entry(name, []) for name in ("library_catalog_001", "tool_search", "call_tool")]
+    model = E2EScriptedChatModel(slow_stream_delay_seconds=0).bind_tools(tools)
+    line = "- lookup_library_book: 도서관" if told else "- library_catalog_001: 도서관"
+    question = HumanMessage("도서관의 대출 가능 도서를 검색해서 알려줘")
+
+    async def reply(instructions):
+        return await model.ainvoke([SystemMessage(instructions), question])
+
+    alone = await reply("도서를 찾습니다.\n\n## 기억\n- lookup_library_book")
+    listed = await reply(f"도서를 찾습니다.\n\n{heading}\n{line}\n\n## 기억\n- 기억 규칙")
+
+    assert alone.tool_calls[0]["name"] == "tool_search"
+    if told:
+        assert listed.text == "검색할 도구가 첫 요청의 지침에 표시됐습니다."
+    else:
+        [before, after] = [reply.tool_calls[0] for reply in (alone, listed)]
+        assert after["name"] == "tool_search"
+        assert int(str(after["id"]).split("-")[2]) > int(str(before["id"]).split("-")[2])
 
 
 async def test_existing_stdio_link_is_identified_without_revealing_or_offering_the_command(

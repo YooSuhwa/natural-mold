@@ -19,7 +19,7 @@ from langchain_core.messages import (
 )
 
 from app.agent_runtime.message_utils import langchain_messages_to_response
-from app.agent_runtime.tool_manifest import HEADING, INTRO
+from app.agent_runtime.runtime.instructions import COMMON
 from app.guardrails.history import BLOCKED_RESULT, model_copy, viewer_copy
 from app.guardrails.middleware import Guard, GuardrailMiddleware
 from app.guardrails.rules import BUILTIN_TEMPLATES
@@ -77,10 +77,7 @@ async def sample(name: str, i: int):
     )
     stream = await StreamRedactor(guard).message(tool)
     messages = [
-        SystemMessage(
-            content=f"자료를 정확하게 확인합니다.\n{HEADING}\n{INTRO}\n"
-            f"- {name}: 자료 조회\n- send_notice: 알림 전송"
-        ),
+        SystemMessage(content=f"자료를 정확하게 확인합니다.\n\n{COMMON}"),
         HumanMessage(content=f"{label} 제{i + 1}호의 확인 번호만 숫자로 답해주세요."),
         AIMessage(content="", tool_calls=[call]),
         tool,

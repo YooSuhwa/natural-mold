@@ -199,6 +199,22 @@ def is_block_notice(message: BaseMessage) -> bool:
     )
 
 
+def refused_answers(messages: Sequence[BaseMessage]) -> set[str | None]:
+    """The answers of the turns that the model provider refused in the end."""
+    refused: set[str | None] = set()
+    turn: list[str | None] = []
+    for message in messages:
+        if isinstance(message.response_metadata.get(REFUSED_INPUTS), list):
+            refused.update(turn)
+        elif isinstance(message, AIMessage):
+            turn.append(message.id)
+        elif isinstance(message, HumanMessage) and not message.response_metadata.get(
+            STEER_INPUT_MARKER
+        ):
+            turn = []
+    return refused
+
+
 def has_refusal_record(message: BaseMessage) -> bool:
     if isinstance(message, ToolMessage):
         return message.response_metadata.get(BLOCKED_RESULT) is True or isinstance(

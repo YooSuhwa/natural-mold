@@ -21,7 +21,7 @@ type ToolUiRender = {
         label?: string
         question?: string
         type: 'single_select' | 'multi_select' | 'text'
-        options?: Array<{ id?: string; label: string }>
+        options?: Array<{ id?: string; label: string; description?: string }>
       }>
       hitl_action_index?: number
       hitl_total_actions?: number
@@ -239,6 +239,51 @@ describe('UserInputUI', () => {
         expect.objectContaining({ type: 'respond' }),
         'Format: Both formats | Priority: Quality',
         'interrupt-question-flow',
+      )
+    })
+  })
+
+  it('shows everything of a single question that was sent without a mode', async () => {
+    const registerDecision = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+    function UserInputUnderTest() {
+      return renderUserInput({
+        args: {
+          title: 'Report',
+          questions: [
+            {
+              question: 'Which quarter?',
+              type: 'single_select',
+              options: [{ label: 'Q3', description: 'From July' }, { label: 'Q4' }],
+            },
+          ],
+          hitl_action_index: 0,
+          hitl_total_actions: 1,
+          hitl_interrupt_id: 'interrupt-single-question',
+        },
+        status: { type: 'requires-action' },
+      })
+    }
+
+    render(
+      <HiTLContext.Provider value={{ onResumeDecisions: vi.fn(), registerDecision }}>
+        <UserInputUnderTest />
+      </HiTLContext.Provider>,
+    )
+
+    expect(screen.getByText('Report')).toBeVisible()
+    expect(screen.getByText('Which quarter?')).toBeVisible()
+    expect(screen.getByText('From July')).toBeVisible()
+    expect(screen.getByRole('option', { name: /customAnswer/ })).toBeVisible()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    fireEvent.click(screen.getByRole('option', { name: /Q3/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'complete' }))
+
+    await waitFor(() => {
+      expect(registerDecision).toHaveBeenCalledWith(
+        0,
+        expect.objectContaining({ type: 'respond', message: expect.stringContaining('Q3') }),
+        'Which quarter?: Q3',
+        'interrupt-single-question',
       )
     })
   })

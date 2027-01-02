@@ -49,7 +49,7 @@ from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 from app.outbound.destination import destination_config
-from app.tool_gateway.registry import link_fields, stored_name
+from app.tool_gateway.registry import link_fields, runtime_name, stored_name
 from app.tools.keys import default_config, ref_from_config
 from app.tools.risk import risk_from_tool_config
 
@@ -142,10 +142,10 @@ def build_agent_skills(
 ) -> list[dict[str, Any]]:
     """Forward the agent's skill links (``plan``: the ones it allows) to the runtime."""
 
-    if plan is not None:
-        return agent_skills(agent, plan.skill_links)
-    require_agent_capabilities(agent, context)
-    return agent_skills(agent, agent.skill_links)
+    if plan is None:
+        require_agent_capabilities(agent, context)
+    links = agent.skill_links if plan is None else plan.skill_links
+    return sorted(agent_skills(agent, links), key=lambda skill: str(skill["slug"]))
 
 
 async def build_tools_config(
@@ -176,7 +176,8 @@ async def build_tools_config(
     out and its requirement appended to ``skipped``; with the runtime flag a left-out MCP
     server's item also offers a connection substitute for each of its tools with an
     approved input schema the model sees, unless the company's tool policy switches the
-    tool off or blocks it (3-4, ``connection_requirements.SUBSTITUTE_KEY``). Only a chat
+    tool off or blocks it (3-4, ``connection_requirements.SUBSTITUTE_KEY``). A left-out tool
+    of Moldy's own is offered the same way, by its config without a connection. Only a chat
     run offers one: a person in the conversation answers its card, while an Agent API
     call, a channel, a schedule, a workflow step or a subagent has nobody to answer it,
     so their notice stays as 1-1 made it. ``preview`` (with ``read_only``, the settings
@@ -228,13 +229,12 @@ async def build_tools_config(
             return bool(declared)
         return plan.required_of(kind, target, declared)
 
+    left_out: dict[str, dict[str, Any]] = {}
     for link in tool_links:
         tool = link.tool
         if tool is None or not tool.enabled or not registered(tool):
             continue
         resolved = await resolver.tool(tool, required=required("tool", link.tool_id, link.required))
-        if resolver.skipped_resource("tool", tool.id):
-            continue
         connection = execution_fields(resolved)
         if (
             tool.definition_key == "http_request"
@@ -243,39 +243,41 @@ async def build_tools_config(
             and resolved.definition_key != (tool.parameters or {}).get("_credential_definition_key")
         ):
             connection["credential_definition_key"] = resolved.definition_key
-        configs.append(
-            {
-                **(
-                    DefinitionPin.function(context.tenant_id, tool, link.required).fields()
-                    if pin_tools
-                    else {}
-                ),
-                **link_fields(link),
-                "tool_id": str(tool.id),
-                **({"pinned": True} if link.pinned else {}),
-                **({"search_text": tool.search_text} if tool.search_text else {}),
-                "definition_key": tool.definition_key,
-                "name": tool.name,
-                "description": tool.description,
-                "parameters": dict(tool.parameters or {}),
-                "org_id": str(context.org_id),
-                "scope_user_id": str(context.user_id),
-                "credentials": resolved.values.reveal() if resolved else None,
-                "credential_id": str(resolved.credential_id) if resolved else None,
-                "credential_destination": destination_config(resolved, identity, agent.user_id),
-                **(
-                    {CONNECTION_REVISION: resolved.connection_revision}
-                    if resolved and resolved.connection_revision
-                    else {}
-                ),
-                **connection,
-                **room_connection_fields(context, tool, resolved),
-                **default_config(tool.approval_default),
-                **tool_tier(tool).config(),
-                **asks_first(agent, link, tool),
-                **actor,
-            }
-        )
+        config = {
+            **(
+                DefinitionPin.function(context.tenant_id, tool, link.required).fields()
+                if pin_tools
+                else {}
+            ),
+            **link_fields(link),
+            "tool_id": str(tool.id),
+            **({"pinned": True} if link.pinned else {}),
+            **({"search_text": tool.search_text} if tool.search_text else {}),
+            "definition_key": tool.definition_key,
+            "name": tool.name,
+            "description": tool.description,
+            "parameters": dict(tool.parameters or {}),
+            "org_id": str(context.org_id),
+            "scope_user_id": str(context.user_id),
+            "credentials": resolved.values.reveal() if resolved else None,
+            "credential_id": str(resolved.credential_id) if resolved else None,
+            "credential_destination": destination_config(resolved, identity, agent.user_id),
+            **(
+                {CONNECTION_REVISION: resolved.connection_revision}
+                if resolved and resolved.connection_revision
+                else {}
+            ),
+            **connection,
+            **room_connection_fields(context, tool, resolved),
+            **default_config(tool.approval_default),
+            **tool_tier(tool).config(),
+            **asks_first(agent, link, tool),
+            **actor,
+        }
+        if resolver.skipped_resource("tool", tool.id):
+            left_out[str(tool.id)] = config
+        else:
+            configs.append(config)
 
     blocked = (
         await tool_blocks.blocked_tool_ids(
@@ -384,14 +386,25 @@ async def build_tools_config(
             and requirements.runtime_enabled()
             and identity is not None
             and identity.source == AgentRunSource.CHAT
-            and any(requirements.substitutable(item) for item in items)
+            and any(
+                requirements.substitutable(item) or requirements.substitutable(item, "tool")
+                for item in items
+            )
         ):
-            from app.agent_runtime.mcp_tool_loader import substitute_taken_names
+            from app.agent_runtime.mcp_tool_loader import hidden_builtin, substitute_taken_names
 
             company = await resolve_tool_risk(db, context.tenant_id, agent.runtime_profile)
-            items = _with_substitutes(
-                items, usable, company, substitute_taken_names(configs), mcp_link_of
-            )
+            taken = substitute_taken_names(configs)
+            offered = {
+                tool_id: config
+                for tool_id, config in left_out.items()
+                if not isinstance(context, RoomExecutionContext)
+                and runtime_name(config) not in taken
+                and not hidden_builtin(config, company)
+            }
+            taken |= {runtime_name(config) for config in offered.values()}
+            items = _with_substitutes(items, usable, company, taken, mcp_link_of)
+            items = [requirements.offer_builtin(item, offered) for item in items]
         skipped.extend(items)
     return configs
 
@@ -460,6 +473,8 @@ def _with_substitutes(
             "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,
             "mcp_approved_definition": definition,
             "mcp_risk_level": level.value,
+            **({"pinned": True} if links and links[mcp_tool.id].pinned else {}),
+            **({"search_text": mcp_tool.search_text} if mcp_tool.search_text else {}),
         }
     out: list[dict[str, Any]] = []
     for item in items:

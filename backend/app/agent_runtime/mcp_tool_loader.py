@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from langchain_core.tools import BaseTool
@@ -10,7 +10,7 @@ from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.tool_gateway.executors.mcp_connection import SUBSTITUTE_CONFIG
 from app.tool_gateway.registry import runtime_name
 from app.tools.keys import ref_from_config
-from app.tools.risk import ToolRiskLevel
+from app.tools.risk import ToolRiskLevel, risk_from_tool_config
 
 if TYPE_CHECKING:
     from app.guardrails.tool_risk import ToolRiskPolicy
@@ -55,6 +55,7 @@ def substitute_configs(
                 **({k: tool[k] for k in ("call_name", "call_aliases") if k in tool}),
                 "mcp_tool_name": str(tool["mcp_tool_name"]),
                 "mcp_approved_definition": approved,
+                **({k: tool[k] for k in ("pinned", "search_text") if k in tool}),
                 SUBSTITUTE_CONFIG: requirement,
             }
             if company is not None and hides_stand_in(
@@ -68,6 +69,40 @@ def substitute_configs(
                 continue
             configs.append(config)
     return configs
+
+
+def builtin_substitute_configs(
+    items: Iterable[Mapping[str, Any]], *, company: ToolRiskPolicy | None = None
+) -> list[dict[str, Any]]:
+    """The configs of the substitutes ``items`` offer for tools of Moldy's own, less those the
+    run's ``company`` policy hides, as ``substitute_configs`` does for MCP tools."""
+    from app.credentials.connection_requirements import builtin_substitute, without_substitute
+
+    configs: list[dict[str, Any]] = []
+    for item in items:
+        config = builtin_substitute(item)
+        if config is None or hidden_builtin(config, company):
+            continue
+        [requirement] = without_substitute([item])
+        configs.append({**config, SUBSTITUTE_CONFIG: requirement})
+    return configs
+
+
+def built_substitutes(
+    configs: Iterable[dict[str, Any]], create: Callable[[dict[str, Any]], BaseTool | None]
+) -> list[BaseTool]:
+    """The tools of ``builtin_substitute_configs`` that only ask for a connection."""
+    tools = [tool for config in configs if (tool := create(config)) is not None]
+    return [tool for tool in tools if connection_requirement(tool) is not None]
+
+
+def hidden_builtin(config: dict[str, Any], company: ToolRiskPolicy | None) -> bool:
+    from app.guardrails.tool_risk import hides_stand_in
+
+    ref = ref_from_config(config, name=runtime_name(config))
+    return company is not None and hides_stand_in(
+        company, ref, risk_from_tool_config(config).risk_level
+    )
 
 
 def substitute_taken_names(tools_config: Iterable[Mapping[str, Any]]) -> frozenset[str]:

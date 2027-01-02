@@ -48,7 +48,7 @@ from app.services.chat.document_inputs import (
 )
 from app.services.chat.image_descriptions import DescriptionRun, pin_description
 from app.services.chat_resource_context_errors import ResourceContextNotFoundError
-from app.services.document_jobs import DocumentJobs, render_document_figure, render_pdf_page
+from app.services.document_jobs import DocumentJobs
 from app.storage.paths import ForeignTenantPathError, upload_file_path
 
 RUN_METADATA_KEY = "attachment_inputs"
@@ -149,6 +149,25 @@ async def _record_on_run(
     if run is not None:
         run.metadata_json = {**(run.metadata_json or {}), RUN_METADATA_KEY: record}
         await db.commit()
+
+
+async def named_working_document(
+    db: AsyncSession, *, conversation_id: uuid.UUID, context: OrgContext
+) -> bool:
+    """Whether a question of this chat, in any branch, named a document to work on."""
+    manifests = await db.scalars(
+        select(ConversationRun.metadata_json[RUN_METADATA_KEY]).where(
+            ConversationRun.conversation_id == conversation_id,
+            private_run_predicate(context),
+            ConversationRun.metadata_json[RUN_METADATA_KEY].as_string().is_not(None),
+        )
+    )
+    return any(
+        isinstance(item, dict) and bool(item.get("working_generation"))
+        for manifest in manifests
+        if isinstance(manifest, dict)
+        for item in manifest.get("items", [])
+    )
 
 
 async def prepare_attachment_inputs(
@@ -255,6 +274,8 @@ async def prepare_attachment_inputs(
         allow_edit=len(docs) == 1
         and not attachment_ids
         and bool(docs[0].get("working_generation")),
+        worked=bool(prior)
+        and await named_working_document(db, conversation_id=conversation_id, context=context),
         required=frozenset(required),
         skipped=frozenset(failed),
     )
@@ -271,12 +292,14 @@ def scoped_attachment_loader(
     required: frozenset[str] = frozenset(),
     skipped: frozenset[str] = frozenset(),
     allow_edit: bool = False,
+    worked: bool = False,
 ) -> AttachmentInputs:
-    """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
+    """Rebuild the scoped reader without treating later uploads as the initial snapshot.
+    ``worked`` tells that a question of this chat named a document to work on."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
     from pathlib import Path
 
-    from app.services.artifacts.agent_edits import converter, editor
+    from app.services.artifacts.agent_edits import converter, editor, tool_names
     from app.services.artifacts.conversions import targets
     from app.services.artifacts.edit_sessions import TEXT_FORMATS
 
@@ -296,6 +319,7 @@ def scoped_attachment_loader(
         skipped=skipped,
         hold=jobs.hold,
         receipt=jobs.receipt,
+        working_tools=tool_names() if allow_edit or worked else frozenset(),
         conversion_format=output,
         propose_pdf=converter(context, conversation_id, run_id, "pdf")
         if "pdf" in formats
@@ -314,8 +338,9 @@ def scoped_attachment_loader(
         propose_edit=editor(context, conversation_id, run_id)
         if allow_edit and ext in TEXT_FORMATS
         else None,
-        render=render_pdf_page,
-        figure=render_document_figure,
+        render=jobs.render,
+        figure=jobs.figure,
+        sheet=jobs.sheet,
         recognize=jobs.recognize,
         image_text=jobs.image_text,
         parse=jobs.read,
