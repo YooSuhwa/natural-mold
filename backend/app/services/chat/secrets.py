@@ -25,6 +25,7 @@ from app.agent_runtime.credential_resolution import (
 from app.agent_runtime.identity import (
     AgentRunIdentity,
     AgentRunSource,
+    derive_child_agent_run_identity,
     resolve_agent_run_identity,
 )
 from app.agent_runtime.protocol_redaction import redact_protocol_data
@@ -32,12 +33,22 @@ from app.agent_runtime.run_secrets import collect_secret_values, collect_url_use
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.run_agent_scope import masking_scope
-from app.authz.runtime_capability_scope import require_runtime_capability_tree
+from app.authz.runtime_access_planner import (
+    require_legacy_runtime_tree,
+    runtime_access_enforced,
+)
 from app.authz.scoping import org_scoped
+from app.credentials.boundary import ResolvedCredential
+from app.credentials.run_resolution import RunCredentialResolver
+from app.credentials.run_subject import subject_for_agent
+from app.error_codes import conversation_keys_unavailable
 from app.models.agent import Agent
 from app.models.conversation import Conversation
+from app.models.mcp_server import McpServer
+from app.models.tool import Tool
 from app.schemas.conversation import MessageResponse
-from app.services.chat.runtime_context import _agent_runtime_load_options, build_tools_config
+from app.services.chat.runtime_context import _agent_runtime_load_options
+from app.tool_gateway.borrowed_keys import login_pair, settings_keys
 
 logger = logging.getLogger(__name__)
 
@@ -56,17 +67,14 @@ async def collect_conversation_secret_values(
     ``credentials`` + MCP transport headers + base_url/url userinfo) and pass it
     explicitly to ``redact_protocol_data``.
 
-    Deliberately does NOT use ``resolve_agent_context``: that additionally
-    assembles every sub-agent config + resolves run identities, which is full
-    run-prep cost on a polling endpoint (ADR-021 review #1). One ``select(Agent)``
-    with the runtime eager-load chain + ``build_tools_config`` is the correct
-    weight here. Best-effort: a missing agent / model / credential degrades to
-    heuristics-only rather than failing the read.
+    Deliberately does NOT use ``resolve_agent_context``: that is full run-prep
+    cost on a polling endpoint (ADR-021 review #1). One ``select(Agent)`` with the
+    runtime eager-load chain + ``RunCredentialResolver`` is the correct weight
+    here. Subagents count: their tool results are in the same conversation.
+    Best-effort for the reader's own keys: a missing agent / model / credential
+    degrades to heuristics-only. A tool key of someone else that cannot be read
+    refuses the read (``CONVERSATION_KEYS_UNAVAILABLE``).
     """
-
-    from app.agent_runtime.fallback_credentials import bind_fallback_credentials
-    from app.llm_gateway.registry import registered_bindings
-    from app.services.conversation_stream_service import resolve_fallback_chain
 
     conversation = await require_private_conversation(db, conversation.id, context)
     secrets: set[str] = set()
@@ -75,15 +83,104 @@ async def collect_conversation_secret_values(
         return secrets
     try:
         agent = await _load_masked_agent(db, agent_id, context)
-    except Exception:
+    except Exception as error:
+        if runtime_access_enforced():
+            raise conversation_keys_unavailable() from error
         logger.debug("secret-collect agent load failed for %s", conversation.id, exc_info=True)
         return secrets
     if agent is None:
         return secrets
     identity = _chat_identity(agent, context)
-    scope = await _masked_scope(agent, context, identity)
-    if scope is None:
+    if await _masked_scope(agent, context, identity) is None:
         return secrets
+    for node, account in _run_tree(agent, context, identity):
+        secrets |= await _tool_secrets(db, node, context, account)
+        secrets |= await _model_secrets(db, node, context, account)
+    return secrets
+
+
+def _run_tree(
+    agent: Agent, context: OrgContext, identity: AgentRunIdentity
+) -> list[tuple[Agent, AgentRunIdentity]]:
+    """The agent and its subagents, each with the identity its run resolves keys for."""
+    children = [link.sub_agent for link in agent.sub_agent_links if link.sub_agent is not None]
+    if any((c.org_id, c.tenant_id) != (context.org_id, context.tenant_id) for c in children):
+        raise conversation_keys_unavailable()
+    return [
+        (agent, identity),
+        *((child, derive_child_agent_run_identity(identity, child)) for child in children),
+    ]
+
+
+async def _tool_secrets(
+    db: AsyncSession, agent: Agent, context: OrgContext, identity: AgentRunIdentity
+) -> set[str]:
+    """What the agent's tools and MCP servers are called with. Links the run leaves out
+    (revoked, switched off) count: earlier answers may hold their keys. The reader's own key
+    that cannot be opened is skipped; anyone else's refuses the read where permissions are
+    enforced."""
+    resolver = RunCredentialResolver(
+        db, subject_for_agent(agent, context, identity, read_only=True)
+    )
+    servers = {
+        link.mcp_tool.server.id: link.mcp_tool.server
+        for link in agent.mcp_tool_links
+        if link.mcp_tool is not None and link.mcp_tool.server is not None
+    }
+    tools = [link.tool for link in agent.tool_links if link.tool is not None]
+    secrets: set[str] = set()
+    for row in [*tools, *servers.values()]:
+        resolved: ResolvedCredential | None = None
+        lent = not row.is_system and row.user_id != context.user_id
+        try:
+            if lent:
+                typed = row.url if isinstance(row, McpServer) else row.parameters
+                secrets |= settings_keys(typed)
+            if isinstance(row, McpServer):
+                collect_url_userinfo(row.url, secrets)
+                server = await resolver.mcp(row)
+                if server is not None:
+                    resolved = server.resolved
+                    secrets |= collect_secret_values(server.headers)
+            else:
+                resolved = await resolver.tool(row)
+            if resolved is None:
+                continue
+            values = resolved.values.reveal()
+            if values is None:
+                raise ValueError("credential could not be opened")
+            secrets |= collect_secret_values(values) | login_pair(values)
+        except Exception as error:
+            if runtime_access_enforced() and not _readers_own(row, resolved, context, identity):
+                raise conversation_keys_unavailable() from error
+            logger.debug("secret-collect skipped %s", row.id, exc_info=True)
+    return secrets
+
+
+def _readers_own(
+    row: Tool | McpServer,
+    resolved: ResolvedCredential | None,
+    context: OrgContext,
+    identity: AgentRunIdentity,
+) -> bool:
+    """Whether the key that could not be read can only be the reader's."""
+    if resolved is not None:
+        return resolved.credential_subject_id == context.user_id
+    reader = (context.user_id, context.org_id, context.tenant_id)
+    owned = [found for found in (None if row.is_system else row, row.credential) if found]
+    return identity.credential_subject_user_id == context.user_id and all(
+        (found.user_id, found.org_id, found.tenant_id) == reader for found in owned
+    )
+
+
+async def _model_secrets(
+    db: AsyncSession, agent: Agent, context: OrgContext, identity: AgentRunIdentity
+) -> set[str]:
+    from app.agent_runtime.fallback_credentials import bind_fallback_credentials
+    from app.llm_gateway.registry import registered_bindings
+    from app.services.conversation_stream_service import resolve_fallback_chain
+
+    secrets: set[str] = set()
     try:
         api_key = await resolve_llm_api_key_for_agent(
             db, agent, AgentCredentialAccess(context, identity), redaction=True
@@ -97,7 +194,7 @@ async def collect_conversation_secret_values(
                 await usable_chat_key(connected, agent.model, redaction=True)
             )
     except Exception:
-        logger.debug("secret-collect api_key skipped for %s", conversation.id, exc_info=True)
+        logger.debug("secret-collect api_key skipped for %s", agent.id, exc_info=True)
 
     model = getattr(agent, "model", None)
     if model is not None:
@@ -109,7 +206,7 @@ async def collect_conversation_secret_values(
             for binding in routes or []:
                 secrets.update(collect_secret_values(binding.key))
         except Exception:
-            logger.debug("secret-collect model routes skipped for %s", conversation.id)
+            logger.debug("secret-collect model routes skipped for %s", agent.id)
 
     try:
         fallback_chain = await resolve_fallback_chain(db, agent.model_fallback_list)
@@ -121,36 +218,24 @@ async def collect_conversation_secret_values(
                 collect_url_userinfo(entry.get("base_url"), secrets)
                 secrets.update(collect_secret_values(entry.get("api_key")))
     except Exception:
-        logger.debug("secret-collect fallback chain skipped for %s", conversation.id, exc_info=True)
-
-    try:
-        tools_config = await build_tools_config(
-            agent,
-            context=context,
-            identity=identity,
-            db=db,
-            read_only=True,
-            conversation_id=str(conversation.id),
-        )
-        for tool_config in tools_config or []:
-            if not isinstance(tool_config, dict):
-                continue
-            secrets |= collect_secret_values(tool_config.get("credentials"))
-            secrets |= collect_secret_values(tool_config.get("mcp_transport_headers"))
-            collect_url_userinfo(tool_config.get("url"), secrets)
-    except Exception:
-        logger.debug("secret-collect tools_config skipped for %s", conversation.id, exc_info=True)
+        logger.debug("secret-collect fallback chain skipped for %s", agent.id, exc_info=True)
 
     return secrets
 
 
 async def require_masked_read(db: AsyncSession, agent_id: uuid.UUID, context: OrgContext) -> None:
     """Refuse as :func:`collect_conversation_secret_values` refuses the conversation's
-    readers (the caller's own agent with a subagent, tool or key that is not theirs), so a
-    start whose answer could not be read is refused before anything is saved."""
+    readers (someone else's tool key that cannot be read; while nothing is enforced, any
+    subagent, tool or key that is not the caller's), so a start whose answer could not be
+    read is refused before anything is saved."""
     agent = await _load_masked_agent(db, agent_id, context)
-    if agent is not None:
-        await _masked_scope(agent, context, _chat_identity(agent, context))
+    if agent is None:
+        return
+    identity = _chat_identity(agent, context)
+    if await _masked_scope(agent, context, identity) is None or not runtime_access_enforced():
+        return
+    for node, account in _run_tree(agent, context, identity):
+        await _tool_secrets(db, node, context, account)
 
 
 async def _load_masked_agent(
@@ -181,7 +266,7 @@ async def _masked_scope(
 ) -> Literal["own", "shared"] | None:
     scope = await masking_scope(agent, context, identity)
     if scope == "own":
-        require_runtime_capability_tree(agent, context)
+        require_legacy_runtime_tree(agent, context)
     return scope
 
 

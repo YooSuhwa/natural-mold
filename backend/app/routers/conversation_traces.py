@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
-from app.authz.conversation_agent_checks import require_agent_permission
+from app.authz.conversation_agent_checks import lent_subagent_ids, require_agent_permission
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.authz.run_decisions import fresh_run_decision_scope
@@ -54,16 +54,22 @@ router = APIRouter(tags=["conversations"])
 
 
 async def _require_trace_config(
-    conversation: Conversation, context: OrgContext, authz: AuthzService
+    db: AsyncSession, conversation: Conversation, context: OrgContext, authz: AuthzService
 ) -> None:
-    """Debug traces expose tool args and prompts: ``agent#can_view_config`` (9.3).
+    """Debug traces expose tool args and prompts: ``agent#can_view_config`` (9.3), also of the
+    subagents other people lend to the reader's own agent.
 
     Legacy keeps owner-only access, so the legacy answer is the owned conversation.
     """
-    if conversation.agent_id is not None:
+    if conversation.agent_id is None:
+        return
+    shown = [conversation.agent_id]
+    if authz.enforces("agent"):
+        shown += await lent_subagent_ids(db, context, conversation.id, conversation.agent_id)
+    for agent_id in shown:
         await require_agent_permission(
             context,
-            conversation.agent_id,
+            agent_id,
             "can_view_config",
             authz=authz,
             resource_org_id=conversation.org_id,
@@ -74,12 +80,12 @@ async def _require_trace_config(
 async def _debug_history(
     db: AsyncSession, conversation: Conversation, context: OrgContext, authz: AuthzService
 ) -> AsyncIterator[bool]:
-    await _require_trace_config(conversation, context, authz)
+    await _require_trace_config(db, conversation, context, authz)
     async with allow_unprojected_history(db, conversation, context) as allowed:
         yield allowed
         if allowed and conversation.source in {"ui", "draft"} and authz.enforces("agent"):
             with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY"):
-                await _require_trace_config(conversation, context, authz)
+                await _require_trace_config(db, conversation, context, authz)
 
 
 @router.get(

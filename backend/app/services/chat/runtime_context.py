@@ -49,6 +49,7 @@ from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 from app.outbound.destination import destination_config
+from app.tool_gateway.borrowed_keys import borrowed_key
 from app.tool_gateway.registry import link_fields, runtime_name, stored_name
 from app.tools.keys import default_config, ref_from_config
 from app.tools.risk import risk_from_tool_config
@@ -268,6 +269,7 @@ async def build_tools_config(
                 else {}
             ),
             **connection,
+            **borrowed_key(context.user_id, resolved, tool.user_id or context.user_id),
             **room_connection_fields(context, tool, resolved),
             **default_config(tool.approval_default),
             **tool_tier(tool).config(),
@@ -355,6 +357,7 @@ async def build_tools_config(
                     else {}
                 ),
                 **execution_fields(resolution.resolved),
+                **borrowed_key(context.user_id, resolution.resolved, server.user_id),
                 **room_connection_fields(context, server, resolution.resolved),
                 "credential_destination": destination_config(
                     resolution.resolved, identity, agent.user_id

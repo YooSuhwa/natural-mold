@@ -48,6 +48,7 @@ class ToolCallContext:
     server_key: str | None = None
     execution_definition: tuple[Any, ...] | None = field(default=None, repr=False)
     config: RunnableConfig | None = field(default=None, repr=False, compare=False)
+    borrowed_values: tuple[str, ...] = field(default=(), repr=False, compare=False)
 
     @classmethod
     def from_config(
@@ -57,6 +58,8 @@ class ToolCallContext:
         explicit_invocation: bool = False,
         app_invocation: bool = False,
     ) -> ToolCallContext:
+        from app.tool_gateway.borrowed_keys import borrowed_values
+
         def identity(key: str) -> str | None:
             return str(config[key]) if config.get(key) else None
 
@@ -79,6 +82,7 @@ class ToolCallContext:
             if isinstance(config.get("execution_definition"), list | tuple)
             else None,
             server_key=f"mcp_server:{server}" if (server := identity("mcp_server_id")) else None,
+            borrowed_values=borrowed_values(config),
         )
 
 

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.tool_gateway.argument_check import arguments_fit
 from app.tool_gateway.availability import call_context, execution_refusal
+from app.tool_gateway.borrowed_keys import without_borrowed
 from app.tool_gateway.contracts import (
     Allow,
     Deny,
@@ -158,5 +159,6 @@ class Gateway:
             if self.executor.kind == "workflow":
                 await finish_dispatch(ctx, dispatch, call, ToolResult("success", ""))
             raise
+        result = without_borrowed(result, ctx.borrowed_values)
         await finish_dispatch(ctx, dispatch, call, result)
         return result

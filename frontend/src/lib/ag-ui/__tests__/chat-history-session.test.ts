@@ -547,6 +547,25 @@ describe('AG-UI history session', () => {
     },
   )
 
+  it('names an unchecked tool key as the reason until the conversation can be read', async () => {
+    let failure: ApiError | null = new ApiError(503, 'CONVERSATION_KEYS_UNAVAILABLE', 'closed')
+    const session = sessionFor(async () => {
+      if (failure) throw failure
+      return snapshot()
+    })
+    await session.history.load()
+    expect(session.getSnapshot()).toMatchObject({ readPaused: true, keysUnavailable: true })
+
+    failure = new ApiError(503, 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE', 'closed')
+    await expect(session.refreshRepository()).rejects.toBe(failure)
+    expect(session.getSnapshot()).toMatchObject({ readPaused: true, keysUnavailable: false })
+
+    failure = null
+    await session.refreshRepository()
+    expect(session.getSnapshot()).toMatchObject({ readPaused: false, keysUnavailable: false })
+    session.dispose()
+  })
+
   it('allows one snapshot reconciliation per run and stops reattaching after a second reset', async () => {
     const session = sessionFor(async () =>
       snapshot({ activeRunId: 'active', physicalRunId: physical }),
@@ -659,9 +678,13 @@ describe('AG-UI history session', () => {
     session.dispose()
   })
 
-  it.each([true, false])(
-    'keeps a failed worker distinct from an interrupted reader (%s)',
-    async (reader) => {
+  it.each([
+    [true, 'CONVERSATION_GATE_TIMEOUT', false],
+    [false, 'CONVERSATION_GATE_TIMEOUT', false],
+    [true, 'CONVERSATION_KEYS_UNAVAILABLE', true],
+  ])(
+    'keeps a failed worker distinct from an interrupted reader (%s, %s)',
+    async (reader, code, keysUnavailable) => {
       const session = sessionFor(async () =>
         snapshot({ activeRunId: 'active', physicalRunId: physical }),
       )
@@ -669,13 +692,14 @@ describe('AG-UI history session', () => {
       session.onPublicEvent(
         {
           type: EventType.RUN_ERROR,
-          code: 'CONVERSATION_GATE_TIMEOUT',
+          code,
           ...(reader && { metadata: { moldy: { readInterrupted: true } } }),
         },
         { source: 'attach', runId: 'active' },
       )
       expect(session.getSnapshot()).toMatchObject({
         readPaused: reader,
+        keysUnavailable,
         readDenied: false,
         failedPhysicalRunId: reader ? null : physical,
         terminalSequence: reader ? 0 : 1,

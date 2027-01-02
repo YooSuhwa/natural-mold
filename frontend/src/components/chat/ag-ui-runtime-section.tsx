@@ -381,7 +381,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   if (state.readPaused) {
     return (
       <p role="status" className="p-4 text-sm text-muted-foreground">
-        {t('historyReadPaused')}
+        {t(state.keysUnavailable ? 'historyKeysUnavailable' : 'historyReadPaused')}
       </p>
     )
   }

@@ -137,7 +137,11 @@ async def begin(
             not actor
             or not (
                 await check_access(
-                    db, actor.participant_id, "child", Pins(fence.tenant, fence.pins_for(aid))
+                    db,
+                    actor.participant_id,
+                    "child",
+                    Pins(fence.tenant, fence.pins_for(aid)),
+                    ask_lenders=False,
                 )
             ).allowed
         ):

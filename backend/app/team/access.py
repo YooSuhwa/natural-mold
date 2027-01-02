@@ -200,7 +200,7 @@ async def join(
         pins.context != ctx
         or not settings.team_messaging_enabled
         or not settings.inbox_agent_sources_enabled
-        or not (await check_access(db, participant_id, "child", pins)).allowed
+        or not (await check_access(db, participant_id, "child", pins, ask_lenders=False)).allowed
     ):
         raise deny()
     with claimed_locks(db):
@@ -362,7 +362,12 @@ async def resolve(
     ):
         raise deny()
     access = await check_access(
-        db, actor.participant_id, "publish" if passive else action, pins, again=again
+        db,
+        actor.participant_id,
+        "publish" if passive else action,
+        pins,
+        again=again,
+        ask_lenders=False,
     )
     if not access.allowed:
         raise deny(held=access.code == "held")

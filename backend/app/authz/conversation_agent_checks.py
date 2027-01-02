@@ -24,6 +24,8 @@ from app.authz.service import AuthzService, Verdict
 from app.error_codes import agent_not_found
 from app.exceptions import AppError
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
+from app.models.agent_lifecycle import ConversationRunAgent
+from app.models.conversation_run import ConversationRun
 
 AGENT_MIN_VISIBLE = "can_run"
 _request_authz: ContextVar[AuthzService | None] = ContextVar("conversation_authz", default=None)
@@ -83,6 +85,29 @@ async def require_agent_permission(
         resource_org_id=resource_org_id or context.org_id,
         legacy=legacy,
         not_found=agent_not_found(),
+    )
+
+
+async def lent_subagent_ids(
+    db: AsyncSession, context: OrgContext, conversation_id: UUID, agent_id: UUID
+) -> list[UUID]:
+    """Other people's subagents that ran in a conversation with the caller's own agent,
+    still linked to it or not."""
+    member = ConversationRunAgent
+    return list(
+        await db.scalars(
+            select(member.agent_id_snapshot)
+            .join(ConversationRun, ConversationRun.id == member.run_id)
+            .join(Agent, Agent.id == agent_id)
+            .where(
+                ConversationRun.conversation_id == conversation_id,
+                Agent.user_id == context.user_id,
+                member.role == "subagent",
+                member.invoker_type.is_not(None),
+                member.resource_owner_user_id.is_distinct_from(context.user_id),
+            )
+            .distinct()
+        )
     )
 
 

@@ -6,10 +6,10 @@ name and reason of that agent's owner item. A parent and its subagent have their
 id, tool names or auth definition. Checked on the shared publishing step (web start
 refusal, external Agent API), the wait receipt, the wait API and the snapshot.
 
-A start whose answer the masked reader would refuse (own parent, someone else's subagent:
-``collect_conversation_secret_values``) is refused before any input or wait is saved; a
-start that is accepted leaves one input and one wait, also when sent again with the same
-run id.
+A start whose answer the masked reader would refuse (a subagent's tool key that is not the
+reader's and cannot be checked: ``collect_conversation_secret_values``) is refused before any
+input or wait is saved; a start that is accepted leaves one input and one wait, also when
+sent again with the same run id and for the caller's own parent.
 """
 
 from __future__ import annotations
@@ -39,8 +39,8 @@ from app.schemas.ag_ui_snapshot import AgUiSnapshotMessageLink
 from app.services import ag_ui_snapshot, connection_publish, readiness_cache
 from tests import test_connection_requirements_agent_api_p1 as agent_api
 from tests import test_tool_connection_wait_start_p11 as web
-from tests.authz.e01_support import add_agent, seed
-from tests.authz.f05_support import CALLER, OWNER, per_user_tool
+from tests.authz.e01_support import add_agent, add_credential, seed
+from tests.authz.f05_support import CALLER, OWNER, bind, per_user_tool
 from tests.authz.g01_support import enforce, runnable
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -357,23 +357,28 @@ async def _kept(db: AsyncSession, conversation_id: UUID) -> tuple[int, int, int]
     )
 
 
+@pytest.mark.parametrize("own_root", [True, False])
 @pytest.mark.parametrize("waits", [True, False])
 @pytest.mark.parametrize("child_tool_required", [True, False])
 async def test_a_start_the_answer_reader_refuses_keeps_nothing(
     client: AsyncClient,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
+    own_root: bool,
     waits: bool,
     child_tool_required: bool,
 ) -> None:
-    """The caller's own parent with someone else's subagent: its conversation cannot be read
-    (the snapshot answers 404), so a start is refused with the same 404 before an input, a
-    wait, a receipt or a run is saved; sending again, with the same run id or a new one,
-    keeps nothing either. Also when nothing waits for a connection."""
-    tree = await _tree(db, monkeypatch, own_root=True, child_tool_required=child_tool_required)
+    """Someone else's subagent uses its owner's key and that key cannot be checked: the
+    conversation cannot be read (the snapshot says why), so a start is refused with the same
+    answer before an input, a wait, a receipt or a run is saved; sending again, with the
+    same run id or a new one, keeps nothing either."""
+    tree = await _tree(db, monkeypatch, own_root=own_root, child_tool_required=child_tool_required)
+    unreadable = await add_credential(db, owner=OWNER)
+    await bind(db, OWNER, "tool", tree.child_tool.id, unreadable)
     client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     snapshot = await client.get(f"/api/conversations/{tree.conversation_id}/ag-ui/snapshot")
-    assert snapshot.status_code == 404
+    assert snapshot.status_code == 503
+    assert snapshot.json()["error"]["code"] == "CONVERSATION_KEYS_UNAVAILABLE"
 
     for run_id in ("sdkwaitone", "sdkwaitone", "sdkwaittwo"):
         response = await web._post(
@@ -383,17 +388,18 @@ async def test_a_start_the_answer_reader_refuses_keeps_nothing(
             waits=waits,
             accept=web.RECEIPT,
         )
-        assert response.status_code == 404, (run_id, response.text)
-        assert response.json()["error"]["code"] == snapshot.json()["error"]["code"]
+        assert response.status_code == 503, (run_id, response.text)
+        assert response.json()["error"] == snapshot.json()["error"]
         await web._nothing_kept(db, tree.conversation_id)
 
 
+@pytest.mark.parametrize("own_root", [True, False])
 async def test_an_accepted_wait_is_one_input_and_one_wait_also_when_sent_again(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, own_root: bool
 ) -> None:
-    """A shared parent's send that waits for its subagent owner: one input and one wait the
+    """A send that waits for its subagent's owner: one input and one wait the
     receipt names; the same run id again answers the same receipt and saves nothing new."""
-    tree = await _tree(db, monkeypatch, own_root=False, views=("parent",))
+    tree = await _tree(db, monkeypatch, own_root=own_root, views=("parent",))
 
     answers = [
         await web._post(

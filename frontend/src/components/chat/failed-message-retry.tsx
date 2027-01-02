@@ -62,6 +62,12 @@ export function BlockedMainEdit({
   )
 }
 
+const SEND_ISSUES = {
+  credential: 'missingKey',
+  connection: 'unconfirmedSend',
+  keys: 'keysUnavailableSend',
+} as const
+
 export function LocalSendIssue({
   agentId,
   failure,
@@ -95,10 +101,13 @@ export function LocalSendIssue({
         dismiss()
         toast.error(gate ? t(`recovery.${gate.notice}`) : t('runFailed'))
       } else {
+        const code = error instanceof ApiError ? error.code : undefined
         setReason(
-          error instanceof ApiError && error.code === 'llm_credential_required'
+          code === 'llm_credential_required'
             ? 'credential'
-            : 'connection',
+            : code === KEYS_UNAVAILABLE
+              ? 'keys'
+              : 'connection',
         )
         lock.current = false
       }
@@ -116,7 +125,7 @@ export function LocalSendIssue({
       {showText && failure.text && (
         <p className="max-h-24 overflow-auto whitespace-pre-wrap wrap-anywhere">{failure.text}</p>
       )}
-      <p role="status">{t(reason === 'credential' ? 'missingKey' : 'unconfirmedSend')}</p>
+      <p role="status">{t(SEND_ISSUES[reason])}</p>
       <div className="flex flex-wrap items-center gap-2">
         {reason === 'credential' && <ModelReconnect agentId={agentId} disabled={disabled} />}
         {reason === 'credential' && (
@@ -141,7 +150,10 @@ export function LocalSendIssue({
 }
 import { canRetryPartialOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
-import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
+import {
+  conversationGateFailureFromError,
+  KEYS_UNAVAILABLE,
+} from '@/lib/chat-runs/conversation-gate-error'
 import { connectionRequirementsOf } from '@/lib/chat/connection-requirement'
 
 type RetryAction = ChatCommandActions['retryLastFailedInput']

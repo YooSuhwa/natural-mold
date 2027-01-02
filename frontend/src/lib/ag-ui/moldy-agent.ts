@@ -16,6 +16,7 @@ import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
 import { ApiError, readApiErrorBody } from '@/lib/api/errors'
 import {
   conversationGateFailure,
+  KEYS_UNAVAILABLE,
   type ConversationGateNotice,
 } from '@/lib/chat-runs/conversation-gate-error'
 import { announceIfAgentNotReady } from '@/lib/chat/agent-not-ready-signal'
@@ -69,7 +70,7 @@ function messageText(message: RunAgentInput['messages'][number]): string {
 
 export interface LocalSendFailure {
   readonly id: string
-  readonly reason: 'credential' | 'connection'
+  readonly reason: 'credential' | 'connection' | 'keys'
   readonly text: string
   readonly retry: () => Promise<void>
 }
@@ -470,6 +471,7 @@ export class MoldyAgUiAgent extends HttpAgent {
       if (localInputId && error instanceof ApiError && conversationGateFailure(error.code))
         display?.replace(localInputId, '')
       const credential = error instanceof ApiError && error.code === 'llm_credential_required'
+      const keys = error instanceof ApiError && error.code === KEYS_UNAVAILABLE
       const disconnected =
         error instanceof TypeError ||
         (error instanceof ApiError && error.status >= 500 && !conversationGateFailure(error.code))
@@ -487,7 +489,7 @@ export class MoldyAgUiAgent extends HttpAgent {
           let busy = false
           session.options.onSendFailure({
             id: command.runId,
-            reason: credential ? 'credential' : 'connection',
+            reason: credential ? 'credential' : keys ? 'keys' : 'connection',
             text,
             retry: async () => {
               if (busy || this.isRunning || session.localInput !== display)
@@ -508,7 +510,7 @@ export class MoldyAgUiAgent extends HttpAgent {
           })
           throw new ApiError(
             error instanceof ApiError ? error.status : 503,
-            credential ? 'llm_credential_required' : 'submission_failed',
+            credential ? 'llm_credential_required' : keys ? KEYS_UNAVAILABLE : 'submission_failed',
             'Message was not confirmed',
           )
         }

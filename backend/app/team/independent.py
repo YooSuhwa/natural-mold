@@ -262,7 +262,9 @@ async def join_job(db: AsyncSession, fence: RunFence, *, create: bool) -> tuple[
     prior = await db.scalar(select(Task).filter_by(team_id=team.id, delegation_id=job.id))
     if (not prior or prior.state == "queued") and create and run.source == "start":
         team = await lock_team(db, ctx, team.id, fence, joining=job.child_conversation_id)
-        if not (await check_access(db, actor.participant_id, "child", pins)).allowed:
+        if not (
+            await check_access(db, actor.participant_id, "child", pins, ask_lenders=False)
+        ).allowed:
             raise deny()
         await registered(db, ctx, run)
         prior = await db.scalar(select(Task).filter_by(team_id=team.id, delegation_id=job.id))

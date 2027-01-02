@@ -12,6 +12,8 @@ const notices = {
   CONVERSATION_GATE_WORKER_INCOMPATIBLE: 'gate_unavailable',
 } as const
 
+export const KEYS_UNAVAILABLE = 'CONVERSATION_KEYS_UNAVAILABLE'
+
 export type ConversationGateNotice = (typeof notices)[keyof typeof notices]
 
 export function conversationGateFailure(code: unknown) {

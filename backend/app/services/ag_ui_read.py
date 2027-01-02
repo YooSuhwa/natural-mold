@@ -418,7 +418,8 @@ async def _stream(reader: _Reader, batch: FrameBatch) -> AsyncIterator[bytes]:
         except (HTTPException, AppError) as exc:
             code = "AG_UI_READ_DENIED"
             if isinstance(exc, GateRejected) or (
-                isinstance(exc, AppError) and exc.code == "AG_UI_SNAPSHOT_REQUIRED"
+                isinstance(exc, AppError)
+                and exc.code in {"AG_UI_SNAPSHOT_REQUIRED", "CONVERSATION_KEYS_UNAVAILABLE"}
             ):
                 code = exc.code
             yield _end_read(code)
