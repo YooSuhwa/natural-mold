@@ -16,9 +16,16 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it.each(['same', 'changed'] as const)(
-  'restores protected history under the %s output policy',
-  async (policy) => {
+const unchecked = /대화를 안전하게 표시할 수 있는지/
+const lentKey = /가려야 할 연결 키를 확인하지 못해.*공유받은 도구의 소유자에게/
+
+it.each([
+  ['same', 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE', unchecked],
+  ['changed', 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE', unchecked],
+  ['same', 'CONVERSATION_KEYS_UNAVAILABLE', lentKey],
+] as const)(
+  'restores protected history under the %s output policy after %s',
+  async (policy, code, reason) => {
     installChatApi({ textOnly: true })
     const client = createTestQueryClient()
     const listKey = conversationKeys.list('synthetic-agent')
@@ -60,10 +67,7 @@ it.each(['same', 'changed'] as const)(
       expect(init?.method).toBe('GET')
       if (stage === 'outage') {
         reads.push(503)
-        return Response.json(
-          { error: { code: 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE' } },
-          { status: 503 },
-        )
+        return Response.json({ error: { code } }, { status: 503 })
       }
       reads.push(200)
       const messages = [
@@ -112,7 +116,7 @@ it.each(['same', 'changed'] as const)(
     act(() => {
       window.dispatchEvent(new Event('online'))
     })
-    expect(await screen.findByText(/대화를 안전하게 표시할 수 있는지/)).toBeVisible()
+    expect(await screen.findByText(reason)).toBeVisible()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(document.body).not.toHaveTextContent(raw)
 

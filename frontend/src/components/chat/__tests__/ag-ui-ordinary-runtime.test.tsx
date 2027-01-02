@@ -178,9 +178,13 @@ it.each([
   },
 )
 
-it.each(['llm_credential_required', 'SERVICE_UNAVAILABLE'])(
+it.each([
+  ['llm_credential_required', /API 키/],
+  ['SERVICE_UNAVAILABLE', /서버가 메시지를 받았는지 확인할 수 없어요/],
+  ['CONVERSATION_KEYS_UNAVAILABLE', /연결 키를 확인하지 못해 메시지를 보내지 않았어요/],
+])(
   'keeps an unaccepted message local on %s and retries that command only',
-  async (code) => {
+  async (code, reason) => {
     csrfStore.set('synthetic-csrf')
     installChatApi({ textOnly: true })
     const fetchFixture = globalThis.fetch
@@ -205,6 +209,7 @@ it.each(['llm_credential_required', 'SERVICE_UNAVAILABLE'])(
     const retry = await screen.findByRole('button', { name: '이 메시지 다시 보내기' })
     const problem = retry.closest('section')
     expect(problem).toHaveTextContent(question)
+    expect(problem).toHaveTextContent(reason)
     expect(document.body).not.toHaveTextContent('synthetic-private-marker')
     const key = screen.queryByRole('link', { name: 'API 키 등록' })
     if (code === 'llm_credential_required') {

@@ -4,7 +4,7 @@ import type { RunActivity } from '@/lib/chat/activity-types'
 import { selectDeepAgentsState, type DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
 import { parsePartialModelOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import { recoveryErrorCode, type RecoveryErrorCode } from '@/lib/chat-runs/recovery-error'
-import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
+import { conversationGateFailure, KEYS_UNAVAILABLE } from '@/lib/chat-runs/conversation-gate-error'
 import type { Message as MoldyMessage } from '@/lib/types'
 import { anySignal, withOrgScopeSignal } from '@/lib/org-scope/org-scope-signal'
 import { restoreAgUiNativeActivities } from './activity-native-restore'
@@ -39,6 +39,7 @@ export interface AgUiChatSessionState {
   readonly physicalRunId: string | null
   readonly readDenied: boolean
   readonly readPaused: boolean
+  readonly keysUnavailable: boolean
   readonly reconcileSequence: number
   readonly attachBlockedRunId: string | null
   readonly terminalSequence: number
@@ -87,6 +88,7 @@ const initialState = (): AgUiChatSessionState => ({
   physicalRunId: null,
   readDenied: false,
   readPaused: false,
+  keysUnavailable: false,
   reconcileSequence: 0,
   attachBlockedRunId: null,
   terminalSequence: 0,
@@ -125,6 +127,7 @@ const CHECKPOINT_RETRY_DELAYS = [200, 400, 800] as const
 function historyFailure(error: unknown) {
   if (!(error instanceof ApiError)) return
   if (error.status === 401 || error.status === 403 || error.status === 404) return 'denied'
+  if (error.code === KEYS_UNAVAILABLE) return 'keys_unavailable'
   const gate = conversationGateFailure(error.code)
   if (gate) return error.status === 503 && gate.notice === 'gate_unavailable' ? 'paused' : 'denied'
 }
@@ -198,14 +201,15 @@ export function createAgUiChatSession({
     readAccess = new AbortController()
   }
 
-  function withholdHistory(reason: 'paused' | 'denied') {
+  function withholdHistory(reason: 'paused' | 'denied' | 'keys_unavailable') {
     locallyAcceptedId = null
     resetEventOwners()
     publish({
       ...initialState(),
       readDenied: reason === 'denied',
-      readPaused: reason === 'paused',
-      attachBlockedRunId: reason === 'paused' ? state.attachBlockedRunId : null,
+      readPaused: reason !== 'denied',
+      keysUnavailable: reason === 'keys_unavailable',
+      attachBlockedRunId: reason !== 'denied' ? state.attachBlockedRunId : null,
       terminalSequence: state.terminalSequence,
       reconcileSequence: state.reconcileSequence,
     })
@@ -362,6 +366,7 @@ export function createAgUiChatSession({
             : null,
         readDenied: false,
         readPaused: false,
+        keysUnavailable: false,
         attachBlockedRunId:
           !policyChanged && snapshot.activeRunId === state.attachBlockedRunId
             ? state.attachBlockedRunId
@@ -631,12 +636,16 @@ export function createAgUiChatSession({
         withholdHistory('denied')
         return
       }
-      if (
+      const interrupted =
         record(event.metadata) &&
         record(event.metadata.moldy) &&
-        event.metadata.moldy.readInterrupted === true &&
-        conversationGateFailure(event.code)
-      ) {
+        event.metadata.moldy.readInterrupted === true
+      if (interrupted && event.code === KEYS_UNAVAILABLE) {
+        cancelHistoryReads()
+        withholdHistory('keys_unavailable')
+        return
+      }
+      if (interrupted && conversationGateFailure(event.code)) {
         cancelHistoryReads()
         withholdHistory(
           conversationGateFailure(event.code)?.notice === 'gate_unavailable' ? 'paused' : 'denied',
