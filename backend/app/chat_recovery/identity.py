@@ -38,6 +38,7 @@ from app.guardrails.events import parse_uuid
 from app.guardrails.pinning import _snapshot
 from app.llm_gateway.key_reference import gateway_address
 from app.security import key_provider
+from app.tool_gateway.borrowed_keys import BORROWED_KEY
 
 if TYPE_CHECKING:
     from app.models.conversation_run import ConversationRun
@@ -153,6 +154,7 @@ def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
             "execution_definition",
             "execution_credential_mode",
             "profile_id",
+            BORROWED_KEY,
         )
     }
     revision = entry.get(CONNECTION_REVISION)
@@ -258,6 +260,7 @@ def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
                                     "execution_definition",
                                     "execution_credential_mode",
                                     "profile_id",
+                                    BORROWED_KEY,
                                 )
                             }
                             for t in cfg.tools_config

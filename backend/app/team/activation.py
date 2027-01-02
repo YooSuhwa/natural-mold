@@ -149,7 +149,9 @@ async def bound_turn(db: AsyncSession, session: TeamSession, target: Bound) -> B
         or target.task.state != "idle"
         or target.run.status != "completed"
         or snapshot(run, target.pins) != target.task.runtime_digest
-        or not (await check_access(db, actor.participant_id, "send", target.pins)).allowed
+        or not (
+            await check_access(db, actor.participant_id, "send", target.pins, ask_lenders=False)
+        ).allowed
         or not await db.scalar(
             select(Delivery.id)
             .filter_by(

@@ -112,7 +112,6 @@ ALLOWED: dict[tuple[str, str], str] = {
         "F-13 private evaluation, metered turns and isolated command approval"
     ),
     ("routers/e2e_mcp_apps_helpers.py", "_build_mcp_tools"): "E2E fixed path",
-    ("services/chat/secrets.py", "build_tools_config"): "read-only response masking",
     ("services/chat/trigger_blocked_tools.py", "build_tools_config"): "trigger probe (plan)",
     ("services/chat/trigger_blocked_tools.py", "build_agent_skills"): "trigger probe (plan)",
     ("approvals/tool_grants.py", "build_tools_config"): (

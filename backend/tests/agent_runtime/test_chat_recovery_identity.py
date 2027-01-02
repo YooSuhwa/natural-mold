@@ -355,6 +355,24 @@ def test_profiles_preserve_existing_connection_digest(version: int) -> None:
     )
 
 
+@pytest.mark.parametrize("version", [1, 2, None])
+def test_the_lent_key_mark_preserves_existing_recovery_pins(version: int | None) -> None:
+    """A run or a subagent pinned before tool configs named a key someone else lent is still
+    taken over."""
+
+    def pin(cfg: AgentConfig) -> str | None:
+        if version is not None:
+            return recovery_runtime_digest(cfg, version=version)
+        child = replace(cfg, run_path="subagent")
+        return identity.child_runtime_pin(child, {"tools": [], "system_prompt": "요약"})
+
+    cfg = _config()
+    stored = pin(cfg)
+    marked = {**cfg.tools_config[0], identity.BORROWED_KEY: "http_bearer"}
+    assert stored is not None
+    assert pin(replace(cfg, tools_config=[marked])) == stored
+
+
 @pytest.mark.parametrize("managed_child", [False, True])
 def test_authorized_gateway_recovery_requires_the_same_credential_revision(
     managed_child: bool, monkeypatch: pytest.MonkeyPatch

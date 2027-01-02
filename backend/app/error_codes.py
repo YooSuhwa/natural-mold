@@ -20,6 +20,15 @@ def conversation_not_found() -> NotFoundError:
     return NotFoundError("CONVERSATION_NOT_FOUND", "대화를 찾을 수 없습니다")
 
 
+def conversation_keys_unavailable() -> AppError:
+    return AppError(
+        "CONVERSATION_KEYS_UNAVAILABLE",
+        "대화에서 가려야 할 연결 키를 확인하지 못해 대화를 열 수 없어요. 잠시 후 다시 시도하고, "
+        "계속 열리지 않으면 공유받은 도구의 소유자에게 연결 상태를 확인해 달라고 요청해 주세요.",
+        503,
+    )
+
+
 def provider_not_found() -> NotFoundError:
     return NotFoundError("PROVIDER_NOT_FOUND", "프로바이더를 찾을 수 없습니다")
 

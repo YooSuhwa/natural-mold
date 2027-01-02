@@ -28,6 +28,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import event_names
@@ -617,18 +618,43 @@ async def test_poll_collector_handles_every_tool_secret_in_read_only_mode(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from unittest.mock import AsyncMock
+    """Every field of a tool's and a server's credential is hidden, and reading never
+    refreshes a connection with its provider."""
+    from app.credentials import run_resolution, tenant_encryption
+    from app.models.credential import Credential
+    from app.services.chat.secrets import collect_conversation_secret_values
 
-    from app.services.chat import secrets as read_path
+    async def refresh(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("reading a conversation must not refresh a connection")
 
+    monkeypatch.setattr(run_resolution, "resolve_mcp_auth", refresh)
+    monkeypatch.setattr(run_resolution.RunCredentialResolver, "_refreshed", refresh)
     seeded = await _seed_conversation_with_secret_sources(db)
     values = {f"opaque-fixture-{index:04d}" for index in range(512)}
-    tools = AsyncMock(return_value=[{"credentials": {"key": value}} for value in values])
-    monkeypatch.setattr(read_path, "build_tools_config", tools)
-    collected = await read_path.collect_conversation_secret_values(
+    tool = await db.scalar(
+        select(Tool)
+        .join(AgentToolLink)
+        .where(AgentToolLink.agent_id == seeded.conversation.agent_id)
+    )
+    server = await db.scalar(
+        select(McpServer).where(
+            McpServer.headers["X-Api-Token"].as_string() == seeded.mcp_header_token
+        )
+    )
+    assert tool is not None and server is not None
+    tool_key = await db.get_one(Credential, tool.credential_id)
+    server_key = await create_test_credential(
+        db,
+        CredentialCreation(definition_key="http_bearer", name="server", data={"token": "x"}),
+        unit_context(TEST_USER_ID),
+    )
+    server.credential_id = server_key.id
+    for row, share in ((tool_key, sorted(values)[::2]), (server_key, sorted(values)[1::2])):
+        await tenant_encryption.seal(row, {f"field_{v}": v for v in share}, db=db)
+    await db.commit()
+
+    collected = await collect_conversation_secret_values(
         db, seeded.conversation, unit_context(TEST_USER_ID)
     )
+
     assert values <= collected
-    tools.assert_awaited_once()
-    assert tools.await_args is not None
-    assert tools.await_args.kwargs["read_only"] is True

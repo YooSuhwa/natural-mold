@@ -17,6 +17,7 @@ from app.authz.execution_pins import (
     bindings_current,
     definition_pins,
 )
+from app.authz.lent_tools import key_owner, permitted_lenders
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.reread_rights import still_usable
@@ -63,10 +64,19 @@ def utc(value: datetime) -> datetime:
 
 
 async def check_access(
-    db: AsyncSession, participant_id: UUID, action: str, pinned_refs: Pins, *, again: bool = False
+    db: AsyncSession,
+    participant_id: UUID,
+    action: str,
+    pinned_refs: Pins,
+    *,
+    again: bool = False,
+    ask_lenders: bool = True,
 ) -> Decision:
     """``again``: for one who reads again what was written with these pins. The keys, tools and
-    skills may have changed since, so only the rights to them are asked for."""
+    skills may have changed since, so only the rights to them are asked for.
+
+    ``ask_lenders=False`` is for a caller that already holds locks: whether a lent tool is
+    still permitted is then left to the run's next model or tool call, which asks."""
     pins = pinned_refs
     ctx = pins.context
     if action not in {"read", "send", "prepare", "publish", "resume", "connect", "model", "child"}:
@@ -102,6 +112,8 @@ async def check_access(
     try:
         with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY") as memo:
             await authorize_shared_tree(await read_agent_tree(db, run.agent_id), ctx)
+            lent = [] if again else definition_pins(pins.credentials)
+            lenders = await permitted_lenders(db, ctx, actor, lent, ask=ask_lenders)
             memo.seal()
             proof = await acquire_execution_proof(
                 db, ctx, root_agent_id=run.agent_id, conversation_ids=(run.conversation_id,)
@@ -137,11 +149,11 @@ async def check_access(
         return Decision("stale")
     agent, subject = actor.actor_agent_id, actor.credential_subject_user_id
     if not again:
-        refused = await _refused(db, ctx, agent, subject, pins)
+        refused = await _refused(db, ctx, agent, subject, pins, lenders)
         return refused or Decision("allow", epoch)
     try:
         with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY"):
-            refused = await _refused(db, ctx, agent, subject, pins, again=True)
+            refused = await _refused(db, ctx, agent, subject, pins, lenders, again=True)
     except AppError as exc:
         return Decision("held" if exc.status >= 500 else "denied")
     return refused or Decision("allow", epoch)
@@ -153,6 +165,7 @@ async def _refused(
     agent: UUID,
     subject: UUID,
     pins: Pins,
+    lenders: dict[UUID, UUID],
     *,
     again: bool = False,
 ) -> Decision | None:
@@ -166,12 +179,15 @@ async def _refused(
     resources = [p for p in pins.credentials if isinstance(p, ResourcePin)]
     if not await bindings_current(db, ctx, subject, resources, again=again):
         return Decision("denied")
-    credentials = {(resource.credential_id, resource.revision) for resource in resources}
-    credentials.update(p for p in pins.credentials if isinstance(p, tuple))
+    credentials: set[tuple[UUID, str, UUID | None]] = {
+        (p.credential_id, p.revision, key_owner(p, lenders, subject, again=again))
+        for p in resources
+    }
+    credentials.update((*p, subject) for p in pins.credentials if isinstance(p, tuple))
     if again:
-        credentials.update((key, "") for pin in definitions for key in pin.keys or ())
+        credentials.update((key, "", subject) for pin in definitions for key in pin.keys or ())
     statuses = CONNECTED if again else ("active",)
-    for key, revision in sorted(credentials):
+    for key, revision, owner in sorted(credentials, key=lambda used: used[:2]):
         row = await db.scalar(
             select(Credential)
             .where(Credential.id == key, Credential.tenant_id == ctx.tenant_id)
@@ -192,7 +208,11 @@ async def _refused(
                 statuses=statuses,
             ):
                 return Decision("denied")
-        elif row.scope != "personal" or row.user_id != subject or row.org_id != ctx.org_id:
+        elif (
+            row.scope != "personal"
+            or (owner is not None and row.user_id != owner)
+            or row.org_id != ctx.org_id
+        ):
             return Decision("denied")
     return None
 
