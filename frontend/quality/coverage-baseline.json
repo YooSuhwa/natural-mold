@@ -1,28 +1,28 @@
 {
   "schema_version": 2,
-  "source_commit": "fc4bf64b1296d1bee2645117870d5fe26840a529",
+  "source_commit": "2a3484ef86f5f03e95fc1b9cb579e58ef59b5d40",
   "measurement_command": "bun run vitest --coverage --run",
   "allowed_drop_points": 0.5,
   "metrics": {
     "statements": {
-      "covered": 34461,
-      "total": 46153,
-      "minimum_percent": 74.66686889259637
+      "covered": 37516,
+      "total": 48538,
+      "minimum_percent": 77.2920186245828
     },
     "branches": {
-      "covered": 31434,
-      "total": 44443,
-      "minimum_percent": 70.72879868595729
+      "covered": 35334,
+      "total": 47815,
+      "minimum_percent": 73.89731255882046
     },
     "functions": {
-      "covered": 9535,
-      "total": 13983,
-      "minimum_percent": 68.18994493313309
+      "covered": 10589,
+      "total": 14716,
+      "minimum_percent": 71.95569448219625
     },
     "lines": {
-      "covered": 31055,
-      "total": 40537,
-      "minimum_percent": 76.60902385474998
+      "covered": 33788,
+      "total": 42640,
+      "minimum_percent": 79.24015009380864
     }
   }
 }
